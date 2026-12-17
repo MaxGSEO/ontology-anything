@@ -4,8 +4,16 @@
 //!   `rdfs:label`, one triple per property value, `oa:alias`, `oa:confidence`, every
 //!   distinct quote the verifier did not reject as `oa:evidence` and every distinct
 //!   source location as `oa:locator` (`page 3`, `page 9`).
-//! * Each relation is a direct triple on its source, plus an `rdf:Statement` with its
-//!   locators, evidence, confidence and properties when it has any.
+//! * Each current relation is a direct triple on its source, plus an `rdf:Statement` with
+//!   its locators, evidence, confidence and properties when it has any.
+//! * A superseded or retracted relation (`status`) is never a direct triple: RDF reads a
+//!   triple asserted on its own as current, and a status on an `rdf:Statement` about it
+//!   does not take it back. It goes out only as an `rdf:Statement` (`rdf:subject`,
+//!   `rdf:predicate`, `rdf:object`) with `oa:factStatus`, `oa:retractedReason`, its
+//!   provenance and lineage, so no RDF reader takes it for a current fact. Meta Ontology
+//!   Lean's `meta-ontology oa-loss` (MOL-122, meta-ontology-lean bb1b0c3f) found the old
+//!   output asserting a corrected `Cleo WORKS_FOR Acme` as current. A retracted entity
+//!   keeps its node with `oa:factStatus`, which readers take as retired with its facts.
 //! * Entities and statements carry their lineage: `oa:source_blake3`, `oa:strategy`,
 //!   `oa:model` and `oa:accepted_by`.
 //! * The run is an `oa:ExtractionRun` node whose properties are `meta`
@@ -295,10 +303,22 @@ pub(crate) fn write(
         term("ent", &ns.entity, s)
     };
     let relations = std::mem::take(&mut ir.relations);
+    // Only current relations are asserted as direct triples; a superseded or retracted one
+    // lives in its `rdf:Statement` alone (see the module docs).
     let mut outgoing: HashMap<&str, Vec<&crate::ir::Relation>> = HashMap::new();
+    let mut statement_only = 0usize;
     for r in &relations {
+        if r.status.is_some() {
+            statement_only += 1;
+            continue;
+        }
         outgoing.entry(r.source_id.as_str()).or_default().push(r);
     }
+    tracing::debug!(
+        format = "turtle",
+        statement_only,
+        "superseded or retracted relations written as rdf:Statement only"
+    );
 
     // (locators, evidence quotes) written, for the log.
     let mut written = (0usize, 0usize);

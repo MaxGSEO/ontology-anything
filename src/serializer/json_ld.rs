@@ -4,8 +4,15 @@
 //!   `held`) to an IRI, so an RDF parser keeps names, values and quotes as literals.
 //! * Entity IRIs are `<base>entity/<stable id>` ([`crate::ir::stable_entity_id`]): the
 //!   same entity gets the same IRI in every document, different ones never share one.
-//! * Each relation is a direct edge on its source node and an `rdf:Statement` node that
-//!   carries its evidence, confidence and properties.
+//! * Each current relation is a direct edge on its source node and an `rdf:Statement`
+//!   node that carries its evidence, confidence and properties.
+//! * A superseded or retracted relation (`fact_status`) is no direct edge: RDF reads an
+//!   edge asserted on its own as current whatever an `rdf:Statement` about it says. It
+//!   lives only in its `rdf:Statement` (`rdf:subject`, `rdf:predicate`, `rdf:object`,
+//!   `fact_status`, `retracted_reason`, provenance, lineage). Meta Ontology Lean's
+//!   `meta-ontology oa-loss` (MOL-122, meta-ontology-lean bb1b0c3f) caught the old output
+//!   asserting a corrected edge as current. A retracted entity keeps its node with
+//!   `fact_status`, which readers take as retired with its facts.
 //! * The schema is declared too, under this run's own vocabulary (`<base>vocab:`):
 //!   `rdfs:Class` per entity type, `owl:ObjectProperty` per relation and
 //!   `owl:DatatypeProperty` per property, with `rdfs:subClassOf`, `rdfs:subPropertyOf`,
@@ -192,13 +199,24 @@ pub(crate) fn write(
     let mut items = Items::new();
 
     let relations = std::mem::take(&mut ir.relations);
+    // Only current relations become direct edges (see the module docs).
     let mut outgoing: HashMap<&str, Vec<&crate::ir::Relation>> = HashMap::new();
+    let mut statement_only = 0usize;
     for rel in &relations {
+        if rel.status.is_some() {
+            statement_only += 1;
+            continue;
+        }
         outgoing
             .entry(rel.source_id.as_str())
             .or_default()
             .push(rel);
     }
+    tracing::debug!(
+        format = "json_ld",
+        statement_only,
+        "superseded or retracted relations written as rdf:Statement only"
+    );
 
     for ent in std::mem::take(&mut ir.entities) {
         let mut node = Map::new();

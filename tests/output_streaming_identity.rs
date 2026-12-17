@@ -2,6 +2,8 @@
 //! bytes are the ones the `serde_json::Value` path wrote before streaming: key order,
 //! number text and escapes included. The goldens in `tests/fixtures/output_streaming/`
 //! were written by that Value path (commit 6b2dde5b) and are only ever compared against.
+//! The Turtle and JSON-LD goldens were rewritten once for MOL-122 (OA-259): superseded and
+//! retracted relations lost their direct triple and edge, and nothing else changed.
 //!
 //! * `ir.json` carries sources located by page, cell range, notebook cell, chat
 //!   timestamp, JSON pointer, media time and image box; held facts; superseded and

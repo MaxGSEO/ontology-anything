@@ -1,0 +1,35 @@
+# One schema with every feature Ontology Anything's loss_report counts:
+# entity and relation inheritance, disjoint classes and relations, the five
+# relation characteristics, a temporal qualifier, fact status and a held fact.
+entity_types:
+  - name: Agent
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+  - name: Person
+    subclass_of: Agent
+    keys: [name]
+    disjoint_with: [Organization]
+    properties:
+      name: {type: string, required: true}
+  - name: Organization
+    subclass_of: Agent
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+relation_types:
+  - {name: KNOWS, source: Person, target: Person}
+  - {name: ANCESTOR_OF, source: Person, target: Person}
+  - {name: HAS_PARENT, source: Person, target: Person, disjoint_with: [HAS_SPOUSE]}
+  - {name: HAS_CHILD, source: Person, target: Person}
+  - {name: HAS_BROTHER, source: Person, target: Person}
+  - {name: HAS_SPOUSE, source: Person, target: Person}
+  - {name: HAS_UNCLE, source: Person, target: Person}
+  - {name: AFFILIATED_WITH, source: Person, target: Organization}
+  - {name: WORKS_FOR, source: Person, target: Organization, subclass_of: AFFILIATED_WITH}
+constraints:
+  - {kind: inverse_of, target: HAS_PARENT, params: {relation: HAS_CHILD}}
+  - {kind: symmetric, target: KNOWS}
+  - {kind: transitive, target: ANCESTOR_OF}
+  - {kind: asymmetric, target: HAS_PARENT}
+  - {kind: property_chain, target: HAS_UNCLE, params: {chain: [HAS_PARENT, HAS_BROTHER]}}
