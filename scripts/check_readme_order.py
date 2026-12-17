@@ -27,6 +27,7 @@ ORDER = [
     "Extend It",
     "Development",
     "Scope",
+    "Citation",
     "License",
 ]
 

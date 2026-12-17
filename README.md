@@ -1159,6 +1159,23 @@ It is built to pair with [auto-ontology-mcp](https://github.com/gogoymh/auto-ont
 
 So merging graphs across documents, incremental updates, schemas that grow with the corpus, a SQLite file or SQL dump used as a store (reading one is just another input), live database connections, and graph storage or querying (Cypher, SPARQL) all live in auto-ontology-mcp or your own store, not here. The server takes direct uploads, the CLI can also fetch a URL, and live streams are out of scope. It ships as a CLI and an API with health probes and Prometheus metrics, not a dashboard.
 
+## Citation
+
+Ontology Anything is chapter I of the [Ontology Trilogy](#the-ontology-trilogy); [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) (II) and [Auto Ontology MCP](https://github.com/gogoymh/auto-ontology-mcp) (III) are cited the same way.
+
+If you use it in your work, please cite it as below. GitHub's **Cite this repository** button gives the same entry from [`CITATION.cff`](CITATION.cff).
+
+```bibtex
+@software{ontologyanything2026,
+  author  = {유, 민형},
+  title   = {Ontology Anything: Turn any data into a verified ontology},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/gogoymh/ontology-anything},
+  license = {Apache-2.0}
+}
+```
+
 ## License
 
 Released under the [Apache License 2.0](LICENSE). Commercial use is allowed. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
