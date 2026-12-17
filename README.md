@@ -7,7 +7,8 @@
 ### Turn any data into a verified ontology
 
 Text, documents, images, audio, and video become schema-grounded entities and relations,<br>
-with provenance for every fact, from one stateless Rust microservice.
+with provenance for every fact, from one stateless Rust microservice.<br>
+Reads what it can with zero model calls, sends the rest to an LLM, and keeps only the facts it finds in the source.
 
 [![Rust](https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/) [![API](https://img.shields.io/badge/HTTP%20%2B%20gRPC-0ea5e9?style=for-the-badge)](#api) [![Modalities](https://img.shields.io/badge/Text%20%C2%B7%20Docs%20%C2%B7%20Image%20%C2%B7%20Audio%20%C2%B7%20Video-6366f1?style=for-the-badge)](#supported-inputs) [![License](https://img.shields.io/badge/License-Apache%202.0-d22128?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 

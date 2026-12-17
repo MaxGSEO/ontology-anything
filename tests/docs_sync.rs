@@ -472,6 +472,40 @@ fn readme_badges_fit_on_one_line() {
     }
 }
 
+/// The README header and the PRD goal say in one sentence which inputs Rust
+/// reads with zero model calls and that only facts found in the source stay,
+/// so neither reads as if every input went through a model.
+#[test]
+fn readme_and_prd_state_the_deterministic_first_positioning() {
+    let readme = read("README.md");
+    let header = readme
+        .split("<div align=\"center\">")
+        .nth(1)
+        .and_then(|s| s.split("</div>").next())
+        .expect("README centered header block");
+    let line = "Reads what it can with zero model calls, sends the rest to an LLM, \
+                and keeps only the facts it finds in the source.";
+    assert!(header.contains(line), "README header misses: {line}");
+    for fact in ["provenance for every fact", "stateless Rust microservice", "video"] {
+        assert!(header.contains(fact), "README header lost: {fact}");
+    }
+
+    let prd = read("docs/prd/어떤-데이터든-간에-온톨로지로-만드는-엔진-만들기.md");
+    let goal = prd
+        .split("### 목표")
+        .nth(1)
+        .and_then(|s| s.lines().find(|l| l.starts_with("**")))
+        .expect("PRD goal sentence");
+    assert!(
+        goal.contains("모델 없이 읽을 수 있는 데이터는 Rust가 결정론적으로 읽고"),
+        "PRD goal misses the deterministic-first sentence: {goal}"
+    );
+    assert!(
+        !goal.contains("AI 모델을 활용해"),
+        "PRD goal still implies every input goes through an AI model: {goal}"
+    );
+}
+
 #[test]
 fn docs_describe_schema_driven_extraction_and_model_choice() {
     let readme = read("README.md");
