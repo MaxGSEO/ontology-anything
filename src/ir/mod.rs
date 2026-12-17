@@ -499,6 +499,23 @@ pub struct ExtractionMeta {
     /// `detected`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_encoding_method: Option<String>,
+    /// Counts of an entity-typing run (`entity_typing` option): only on that path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_typing: Option<EntityTypingStats>,
+}
+
+/// What an entity-typing run did with the things it was given: how many were sent to the
+/// model, typed (one class or more), left empty, sent back once for a repair, and
+/// dropped because the repair answer was still wrong.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntityTypingStats {
+    pub sent: usize,
+    pub typed: usize,
+    pub empty: usize,
+    pub sent_back: usize,
+    pub dropped: usize,
+    pub model: String,
+    pub batch_size: usize,
 }
 
 /// Why a candidate fact was withheld from the verified output.

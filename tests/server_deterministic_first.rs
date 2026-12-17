@@ -24,8 +24,9 @@ use ontology_engine::api::OntologyEngine;
 use ontology_engine::config::{EngineConfig, VaultContext};
 use ontology_engine::provider::mock::MockModelProvider;
 use ontology_engine::schema::{
-    AomOnConflict, ExecutionMode, ExtractionOptions, KnownEntity, OntologySchema, OutputFormat,
-    ProviderOptions, SchemaLineage, SchemaMode, VerificationLevel, VerificationPolicy,
+    AomOnConflict, EntityTypingOptions, ExecutionMode, ExtractionOptions, KnownEntity,
+    OntologySchema, OutputFormat, ProviderOptions, SchemaLineage, SchemaMode, VerificationLevel,
+    VerificationPolicy,
 };
 
 const CSV: &[u8] = b"name,organization\nAlice,Acme\nBob,Globex\n";
@@ -515,6 +516,9 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
             path: Some("a.md".into()),
             original: true,
         })),
+        entity_typing: Some(EntityTypingOptions {
+            batch_size: Some(7),
+        }),
     };
     let ExtractionOptions {
         schema_mode,
@@ -547,6 +551,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         vault_root,
         encoding,
         vault,
+        entity_typing,
     } = all;
     macro_rules! one {
         ($field:ident) => {
@@ -584,6 +589,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         one!(vault_root),
         one!(encoding),
         one!(vault),
+        one!(entity_typing),
     ]
 }
 

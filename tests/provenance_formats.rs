@@ -62,6 +62,7 @@ fn merged_ir() -> OntologyIR {
         meta: ExtractionMeta {
             source_encoding: None,
             source_encoding_method: None,
+            entity_typing: None,
             schema_derived_from: None,
             input_modality: Modality::Text,
             schema_mode: SchemaMode::Strict,

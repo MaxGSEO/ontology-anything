@@ -17,8 +17,8 @@ use ontology_engine::config::{EngineConfig, ProviderEntry};
 use ontology_engine::pipeline::plugin::{looks_like_path, PluginStrategyConfig};
 use ontology_engine::provider::offline::OfflineProvider;
 use ontology_engine::schema::{
-    AomOnConflict, ExecutionMode, ExtractionOptions, OutputFormat, ProviderOptions, SchemaMode,
-    VerificationLevel, VerificationPolicy,
+    AomOnConflict, EntityTypingOptions, ExecutionMode, ExtractionOptions, OutputFormat,
+    ProviderOptions, SchemaMode, VerificationLevel, VerificationPolicy,
 };
 use ontology_engine::serializer::json_bytes::{self, MetaEdit, Summary};
 
@@ -254,6 +254,16 @@ struct ExtractArgs {
     /// records before the cut are read and `meta.warnings` says what was lost
     #[arg(long)]
     reject_damaged: bool,
+    /// Type a given entity list (`{"entities":[{key, name, description}]}`, a JSON array
+    /// or JSON Lines of those objects) into the `--schema` classes instead of extracting
+    /// facts: one entity per key and class, keyed by `key`, answers that name an unknown
+    /// class or two disjoint classes sent back to the model once, then dropped and counted
+    /// in `meta.entity_typing`
+    #[arg(long, requires = "schema")]
+    type_entities: bool,
+    /// Things per model request with `--type-entities` [default: 45]
+    #[arg(long, value_name = "N", requires = "type_entities", value_parser = clap::value_parser!(u32).range(1..))]
+    batch_size: Option<u32>,
     /// Entities you already know (JSON or YAML list of {type, name, aliases, keys}): a
     /// match gets your name, keys and a document-independent id
     #[arg(long, value_name = "FILE")]
@@ -667,6 +677,9 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
             }
             l => l.map(str::to_string),
         },
+        entity_typing: args.type_entities.then(|| EntityTypingOptions {
+            batch_size: args.batch_size.map(|n| n as usize),
+        }),
         vault: match (vault_root.as_deref(), note_in_vault) {
             (Some(r), Some(path)) => Some(Arc::new(ontology_engine::config::VaultContext {
                 notes: Some(cli::vault_notes(r)),

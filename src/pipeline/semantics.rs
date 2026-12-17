@@ -923,6 +923,7 @@ pub fn to_ir(ex: &SemanticExtraction) -> OntologyIR {
         meta: crate::ir::ExtractionMeta {
             source_encoding: None,
             source_encoding_method: None,
+            entity_typing: None,
             schema_derived_from: None,
             input_modality: Modality::Text,
             schema_mode: crate::schema::SchemaMode::Auto,

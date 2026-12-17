@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+<!-- Hand-written for tests/entity_typing.rs: a small conference ontology with subclass
+     chains and two owl:disjointWith pairs (Person / Document, Event / Document). -->
+<rdf:RDF xmlns="http://example.org/conf#"
+     xml:base="http://example.org/conf"
+     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+     xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+     xmlns:owl="http://www.w3.org/2002/07/owl#">
+    <owl:Ontology rdf:about="http://example.org/conf"/>
+
+    <owl:Class rdf:about="#Person">
+        <rdfs:comment>A human taking part in the conference</rdfs:comment>
+        <owl:disjointWith rdf:resource="#Document"/>
+    </owl:Class>
+    <owl:Class rdf:about="#Author">
+        <rdfs:subClassOf rdf:resource="#Person"/>
+        <rdfs:comment>A person who wrote a paper</rdfs:comment>
+    </owl:Class>
+    <owl:Class rdf:about="#Chair">
+        <rdfs:subClassOf rdf:resource="#Person"/>
+        <rdfs:comment>A person who chairs a track or session</rdfs:comment>
+    </owl:Class>
+    <owl:Class rdf:about="#Reviewer">
+        <rdfs:subClassOf rdf:resource="#Person"/>
+    </owl:Class>
+    <owl:Class rdf:about="#Document">
+        <owl:disjointWith rdf:resource="#Event"/>
+    </owl:Class>
+    <owl:Class rdf:about="#Paper">
+        <rdfs:subClassOf rdf:resource="#Document"/>
+    </owl:Class>
+    <owl:Class rdf:about="#AcceptedPaper">
+        <rdfs:subClassOf rdf:resource="#Paper"/>
+        <rdfs:comment>A paper the program committee accepted</rdfs:comment>
+    </owl:Class>
+    <owl:Class rdf:about="#Event"/>
+    <owl:Class rdf:about="#Conference">
+        <rdfs:subClassOf rdf:resource="#Event"/>
+    </owl:Class>
+
+    <owl:ObjectProperty rdf:about="#writes">
+        <rdfs:domain rdf:resource="#Author"/>
+        <rdfs:range rdf:resource="#Paper"/>
+    </owl:ObjectProperty>
+    <owl:ObjectProperty rdf:about="#chairs">
+        <rdfs:domain rdf:resource="#Chair"/>
+        <rdfs:range rdf:resource="#Event"/>
+    </owl:ObjectProperty>
+</rdf:RDF>
