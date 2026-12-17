@@ -240,6 +240,11 @@ struct ExtractArgs {
     /// video give what their EXIF, ID3, Vorbis, MP4 or MOV tags say (when, where, with what, by whom)
     #[arg(long)]
     offline: bool,
+    /// Send tables and nested documents read without a schema (CSV, spreadsheets, JSON,
+    /// YAML, TOML, XML) to the model. Without it they are read without a model, whatever
+    /// the provider, with line, cell and JSON Pointer sources
+    #[arg(long, conflicts_with = "offline")]
+    read_tables_with_model: bool,
     /// Leave every position out of photo, audio and video metadata: no GPS coordinates,
     /// `Place` or `CAPTURED_AT` in any output format (a photo's GPS tag can give away a home)
     #[arg(long)]
@@ -655,6 +660,7 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
         current_only: args.current_only,
         no_location: args.no_location,
         reject_damaged: args.reject_damaged,
+        read_tables_with_model: args.read_tables_with_model,
         encoding: match args.encoding.as_deref() {
             Some(l) if ontology_engine::oa_charset::label(l).is_none() => {
                 return Err(ontology_engine::schema::unknown_encoding(l).into());

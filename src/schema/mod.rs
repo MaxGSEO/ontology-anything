@@ -497,6 +497,12 @@ pub struct ExtractionOptions {
     /// before the cut with a `meta.warnings` line. Off by default.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reject_damaged: bool,
+    /// Send a table or a nested document (CSV, TSV, spreadsheets, JSON arrays, nested
+    /// JSON, YAML, TOML, XML) read without a schema to the model. Off by default: such
+    /// input is read without a model, whatever the provider, in a few milliseconds with
+    /// line, cell and JSON Pointer sources.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_tables_with_model: bool,
     /// The user's Obsidian vault folder. A Markdown note named by its path in the vault
     /// (`filename` relative to the vault, or an absolute path inside it) gets that path
     /// as `source.original` and `source.kind: note` in `auto_ontology_mcp`, so
@@ -545,10 +551,43 @@ impl Default for ExtractionOptions {
             current_only: false,
             no_location: false,
             reject_damaged: false,
+            read_tables_with_model: false,
             vault_root: None,
             encoding: None,
             vault: None,
         }
+    }
+}
+
+/// JSON with every object's keys sorted, so equal values write equal text whatever
+/// order a map (a `HashMap`, an insertion-ordered `Map`) kept them in.
+fn write_canonical(v: &Value, out: &mut String) {
+    match v {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(k.clone()).to_string());
+                out.push(':');
+                write_canonical(&map[k], out);
+            }
+            out.push('}');
+        }
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical(item, out);
+            }
+            out.push(']');
+        }
+        other => out.push_str(&other.to_string()),
     }
 }
 
@@ -588,6 +627,71 @@ where
 }
 
 impl ExtractionOptions {
+    /// Digest of every option that can change a result, for the result cache key: the
+    /// options serialized with their object keys sorted, so a new field is keyed without
+    /// anyone listing it. Left out on purpose, each keyed elsewhere or never in a result:
+    /// `ontology_schema` (its canonical hash is keyed), `provider`, `extraction_strategy`
+    /// and `verifier` (the resolved provider, model, strategy and verifier are keyed),
+    /// `loss_report` (kept beside the result under its own key) and `vault` (its digest
+    /// is keyed). `schema_derived_from` is not serialized, so it is added here.
+    pub fn cache_digest(&self) -> String {
+        // Exhaustive on purpose: a new field fails to compile here until it is placed.
+        let Self {
+            schema_mode: _,
+            output_format: _,
+            extraction_strategy: _,
+            provider: _,
+            ontology_schema: _,
+            source_title: _,
+            source_author: _,
+            source_uri: _,
+            pin_models: _,
+            base_iri: _,
+            known_entities: _,
+            verifier: _,
+            source_tags: _,
+            schema_warnings: _,
+            schema_derived_from,
+            check_direction: _,
+            execution_mode: _,
+            verification_level: _,
+            verification_policy: _,
+            prompt_version: _,
+            on_conflict: _,
+            create_missing_refs: _,
+            loss_report: _,
+            current_only: _,
+            no_location: _,
+            reject_damaged: _,
+            read_tables_with_model: _,
+            vault_root: _,
+            encoding: _,
+            vault: _,
+        } = self;
+        const KEYED_ELSEWHERE: [&str; 5] = [
+            "ontology_schema",
+            "provider",
+            "extraction_strategy",
+            "verifier",
+            "loss_report",
+        ];
+        let mut v = serde_json::to_value(self).unwrap_or(Value::Null);
+        if let Value::Object(map) = &mut v {
+            for k in KEYED_ELSEWHERE {
+                map.remove(k);
+            }
+            if let Some(d) = schema_derived_from {
+                map.insert(
+                    "schema_derived_from".into(),
+                    serde_json::to_value(d).unwrap_or_else(|_| Value::String(format!("{d:?}"))),
+                );
+            }
+        }
+        let mut out = String::new();
+        write_canonical(&v, &mut out);
+        blake3::hash(out.as_bytes()).to_hex().to_string()
+    }
+
     /// The encoding `encoding` names; an unknown label is a bad request.
     pub fn forced_encoding(&self) -> Result<Option<&'static oa_charset::Encoding>> {
         let Some(l) = self.encoding.as_deref().filter(|l| !l.trim().is_empty()) else {

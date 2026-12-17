@@ -28,6 +28,9 @@ impl ContentCache {
         }
     }
 
+    /// `request` holds what else the result depends on: the options' digest, the
+    /// upload's name and detected type, and the resolved verifier (see the engine).
+    #[allow(clippy::too_many_arguments)]
     pub fn compute_key(
         content_hash: &str,
         schema_hash: &str,
@@ -36,6 +39,7 @@ impl ContentCache {
         provider: &str,
         model: &str,
         output_format: OutputFormat,
+        request: &str,
     ) -> String {
         let mut hasher = blake3::Hasher::new();
         hasher.update(content_hash.as_bytes());
@@ -51,6 +55,8 @@ impl ContentCache {
         hasher.update(model.as_bytes());
         hasher.update(b"|");
         hasher.update(output_format.as_str().as_bytes());
+        hasher.update(b"|");
+        hasher.update(request.as_bytes());
         hasher.finalize().to_hex().to_string()
     }
 

@@ -486,7 +486,11 @@ fn readme_and_prd_state_the_deterministic_first_positioning() {
     let line = "Reads what it can with zero model calls, sends the rest to an LLM, \
                 and keeps only the facts it finds in the source.";
     assert!(header.contains(line), "README header misses: {line}");
-    for fact in ["provenance for every fact", "stateless Rust microservice", "video"] {
+    for fact in [
+        "provenance for every fact",
+        "stateless Rust microservice",
+        "video",
+    ] {
         assert!(header.contains(fact), "README header lost: {fact}");
     }
 
@@ -837,4 +841,38 @@ fn readme_lists_every_text_table_shape() {
     }
     let skill = read("skills/ontology-anything/SKILL.md");
     assert!(skill.contains("mysql>") && skill.contains("psql") && skill.contains("fixed-width"));
+}
+
+/// The server's model-free path is documented where service users read: the README's
+/// "Run it as a service" section and the agent skill both name the `offline` provider
+/// and the opt-in that sends tables to the model.
+#[test]
+fn docs_describe_the_server_offline_provider_and_deterministic_first() {
+    let readme = read("README.md");
+    let service = readme
+        .split("### Run it as a service")
+        .nth(1)
+        .and_then(|s| s.split("\n### ").next())
+        .expect("README ### Run it as a service section");
+    let skill = read("skills/ontology-anything/SKILL.md");
+    for (name, doc) in [
+        ("README service section", service),
+        ("SKILL.md", skill.as_str()),
+    ] {
+        assert!(
+            doc.contains(r#""provider": {"name": "offline"}"#),
+            "{name} does not name the offline provider"
+        );
+        assert!(
+            doc.contains("read_tables_with_model"),
+            "{name} does not name read_tables_with_model"
+        );
+    }
+    assert!(skill.contains("--read-tables-with-model"));
+    // `offline` is a registered provider, so the example config may pick it.
+    let mut example: ontology_engine::config::EngineConfig =
+        toml::from_str(&read("config.example.toml")).unwrap();
+    example.provider.default_provider = "offline".into();
+    let engine = ontology_engine::api::OntologyEngine::new(example).unwrap();
+    assert_eq!(engine.providers.read().unwrap().default_name(), "offline");
 }
