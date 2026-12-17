@@ -1,0 +1,22 @@
+# Cite this repository. GitHub turns this file into the "Cite this repository" button.
+# The BibTeX in the README's Citation section must say the same; tests/citation.rs checks both.
+cff-version: 1.2.0
+message: "If you use Ontology Anything, please cite it as below."
+type: software
+title: "Ontology Anything: Turn any data into a verified ontology"
+abstract: "Turn any data (text, documents, images, audio, video) into a verified ontology. Chapter I of the Ontology Trilogy, with Meta Ontology Lean (II) and Auto Ontology MCP (III)."
+authors:
+  - family-names: "유"
+    given-names: "민형"
+    alias: gogoymh
+version: 0.1.0
+date-released: 2026-12-13
+license: Apache-2.0
+url: "https://github.com/gogoymh/ontology-anything"
+repository-code: "https://github.com/gogoymh/ontology-anything"
+keywords:
+  - ontology
+  - knowledge-graph
+  - llm
+  - multimodal
+  - extraction
