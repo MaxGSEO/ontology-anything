@@ -10,18 +10,15 @@ Text, documents, images, audio, and video become schema-grounded entities and re
 with provenance for every fact, from one stateless Rust microservice.<br>
 Reads what it can with zero model calls, sends the rest to an LLM, and keeps only the facts it finds in the source.
 
-[![Rust](https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/) [![API](https://img.shields.io/badge/HTTP%20%2B%20gRPC-0ea5e9?style=for-the-badge)](#api) [![Modalities](https://img.shields.io/badge/Text%20%C2%B7%20Docs%20%C2%B7%20Image%20%C2%B7%20Audio%20%C2%B7%20Video-6366f1?style=for-the-badge)](#supported-inputs) [![License](https://img.shields.io/badge/License-Apache%202.0-d22128?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
+[![Rust](https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/) [![API](https://img.shields.io/badge/HTTP%20%2B%20gRPC-0ea5e9?style=for-the-badge)](docs/api.md) [![Modalities](https://img.shields.io/badge/Text%20%C2%B7%20Docs%20%C2%B7%20Image%20%C2%B7%20Audio%20%C2%B7%20Video-6366f1?style=for-the-badge)](#inputs) [![License](https://img.shields.io/badge/License-Apache%202.0-d22128?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
-[Trilogy](#the-ontology-trilogy) &nbsp;·&nbsp;
+[Install](#install) &nbsp;·&nbsp;
 [Start](#quick-start) &nbsp;·&nbsp;
-[Agents](#use-it-from-your-agent) &nbsp;·&nbsp;
-[Inputs](#supported-inputs) &nbsp;·&nbsp;
-[Pipeline](#how-it-works) &nbsp;·&nbsp;
-[Swap](#swap-anything) &nbsp;·&nbsp;
-[Formats](#output-formats) &nbsp;·&nbsp;
+[Inputs](#inputs) &nbsp;·&nbsp;
+[Schemas](#schemas) &nbsp;·&nbsp;
+[Outputs](#outputs) &nbsp;·&nbsp;
 [Benchmarks](#benchmarks) &nbsp;·&nbsp;
-[API](#api) &nbsp;·&nbsp;
-[Extend](#extend-it)
+[Docs](#documentation)
 
 </div>
 
@@ -42,7 +39,175 @@ verifier.py  (verifier.verify:Function) ──CALLS──▶ (engine.quotes.loca
              └─ provenance: verifier.py, line 5 · 0 model calls
 ```
 
-An ontology gives a domain one shared model: what kinds of things exist, how they relate, and which rules they follow. Data from different sources that fits that model joins into one **knowledge graph** that people and programs can query, check, and reason over, and the same graph serves as long-term **agent memory** and as grounded context for **RAG**. The facts for it are spread across documents, diagrams, recordings, and videos, though, and turning them into structured data usually means gluing media preprocessors, ad-hoc prompts, dedup scripts, and schema checks together. **Ontology Anything** does the whole thing in one command, or behind one endpoint when you run it as a service.
+An ontology gives a domain one shared model: what kinds of things exist, how they relate, and which rules they follow. Data that fits that model joins into one **knowledge graph** that people and programs can query and check, and agents read the same graph as **agent memory** and as grounded context for **RAG**. **Ontology Anything** does the whole thing: it reads a file, a folder or a URL, extracts the entities and relations your schema asks for, and keeps the source of each fact, from one command or one endpoint.
+
+## Install
+
+```bash
+cargo install --git https://github.com/gogoymh/ontology-anything   # or download a binary from Releases
+ontology-anything doctor                                           # shows anything your machine is missing
+```
+
+Video also needs **`ffmpeg`** on your `PATH`. The Docker image bundles it and starts the server:
+
+```bash
+docker build -t ontology-anything .
+docker run -p 8080:8080 -p 50051:50051 -e OPENROUTER_API_KEY ontology-anything
+```
+
+## Quick start
+
+No API key needed for tables, records, code, chats, logs, calendars and media tags: Rust reads them with zero model calls. From a clone:
+
+```bash
+ontology-anything extract examples/team.csv --offline                                     # schema induced from the columns
+ontology-anything extract examples/team.csv --schema examples/team.schema.yaml --offline  # or your own types
+ontology-anything extract examples/mixed/ --offline --merge -f mermaid                   # a folder merged into one graph
+```
+
+Prose, images, audio and video go through a model: one on your own machine, or any model on OpenRouter.
+
+```bash
+ontology-anything extract examples/mixed/standup.txt --base-url http://localhost:11434/v1 --model llama3.1   # local Ollama
+
+export OPENROUTER_API_KEY="sk-or-v1-..."
+ontology-anything extract datasets/sample/files/architecture_meeting.txt                           # induces a schema
+ontology-anything extract datasets/sample/files/demo_walkthrough.mp4 -f auto_ontology_mcp -o demo.json
+```
+
+JSON goes to stdout and logs to stderr (`-v` for progress), so it pipes into `jq`. `ontology-anything extract --help` lists every flag.
+
+### Run it as a service
+
+```bash
+ontology-anything serve      # HTTP on :8080, gRPC on :50051 (configure with ONTOLOGY_CONFIG)
+
+curl -X POST http://localhost:8080/v1/ontology/extract \
+  -F "file=@datasets/sample/files/architecture_meeting.txt;type=text/plain" \
+  -F 'options={"schema_mode": "hybrid", "output_format": "property_graph"}'
+```
+
+Tables and nested documents are read without a model here too; send `"read_tables_with_model": true` to have the model read them, or pick `"provider": {"name": "offline"}` to never call one. Async jobs for files up to 512 MB, the gRPC service and the config file: [docs/api.md](docs/api.md).
+
+## Inputs
+
+| Kind | Formats |
+|---|---|
+| Text and data | TXT, Markdown, CSV, TSV, JSON, JSONL, YAML, TOML, XML, HTML, text tables, in UTF-8, UTF-16 or a legacy encoding |
+| Documents | PDF, DOCX, DOC, PPTX, PPT, XLSX, XLS, ODT, ODS, ODP, RTF, EPUB, HWP, HWPX |
+| E-mail | EML, MSG (Outlook), MBOX |
+| Archives | ZIP, TAR, TAR.GZ, and single `.gz`, `.zst`, `.bz2`, `.xz` files |
+| Databases and columnar | SQLite, SQL scripts and dumps, Parquet, Avro, Arrow / Feather |
+| RDF | Turtle, TriG, N-Triples, N-Quads, JSON-LD, RDF/XML |
+| Graphs | GraphML, GEXF, GML, Graphviz DOT, Mermaid, Neo4j admin-import CSV, NetworkX node-link JSON, Cytoscape.js JSON |
+| Code | Python, JavaScript, TypeScript, Rust, Go, Java, C, C++, C#, Kotlin, Swift, Jupyter notebooks |
+| Conversations | Slack, Discord, Telegram, KakaoTalk and WhatsApp exports; SRT, WebVTT and SBV subtitles |
+| Records | Server logs, ICS, vCard, RSS / Atom, BibTeX, GeoJSON, GPX, KML, Obsidian notes |
+| Media | PNG, JPEG, WebP, GIF, BMP, TIFF · WAV, MP3, M4A, OGG, Opus, FLAC · MP4, MOV, WebM, MKV, OGV |
+
+Every fact points back to where it was found: a page, slide, sheet cell, paragraph, line, JSON Pointer, frame or timestamp. What each format gives, and how damaged or truncated files are read: [docs/inputs.md](docs/inputs.md).
+
+## Schemas
+
+Pass a schema with `--schema`, or leave it out and one is induced from the data. The format is read from the content:
+
+- This engine's YAML or JSON, or [plain English sentences](docs/schemas.md#describe-the-schema-in-plain-english)
+- **LinkML**, JSON Schema, GraphQL SDL, SQL DDL
+- OWL (Turtle, RDF/XML, OWL/XML, Functional, Manchester), SHACL shapes, OBO Foundry ontologies
+- A **Neo4j OGS** (Ontology Graph Specification) model
+- A schema exported from auto-ontology-mcp or Meta Ontology Lean
+
+```bash
+ontology-anything schema tests/fixtures/linkml/team.linkml.yaml          # prints the schema it read; exit 1 lists every problem
+ontology-anything schema tests/fixtures/linkml/team.linkml.yaml --ogs    # the same schema as a Neo4j OGS 3.0.0 model
+ontology-anything extract examples/inventory.csv --schema examples/inventory.schema.yaml -m strict --offline
+```
+
+```yaml
+entity_types:
+  - name: Product
+    key: [sku]
+    properties:
+      sku: {type: string, required: true, pattern: "^[A-Z]-\\d+$", unique: true}
+      price: {type: number, minimum: 0}
+      category: {type: string, enum: [tools, toys]}
+  - name: Supplier
+    key: [name]
+    properties:
+      name: {type: string, required: true}
+relation_types:
+  - {name: SUPPLIED_BY, source: Product, target: Supplier, cardinality: many_to_one}
+```
+
+`-m strict` keeps only what the schema defines, `hybrid` also proposes extensions, `auto` induces a schema, and `open` ignores it so you can compare. A fact that breaks a rule goes to `held` with the reason instead of being dropped. Types, units, keys, rules and every format's mapping: [docs/schemas.md](docs/schemas.md).
+
+## Outputs
+
+Pick one with `-f` on the CLI or `output_format` over HTTP and gRPC. Every algorithm fills every format, provenance included.
+
+| Format | Built for |
+|---|---|
+| `property_graph` | JSON for graph APIs, RAG and [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) (default) |
+| `json_ld` | RDF stores, with schema.org links |
+| `turtle` | RDF stores and SPARQL endpoints, with the rules as SHACL shapes |
+| `neo4j_csv` | `neo4j-admin database import full`, plus the schema as a **Neo4j OGS** model (`schema.ogs.json`) |
+| `graphml` | Gephi, yEd, Cytoscape, NetworkX |
+| `mermaid` | Diagrams in Markdown |
+| `auto_ontology_mcp` | An [auto-ontology-mcp](https://github.com/gogoymh/auto-ontology-mcp) knowledge store |
+
+```bash
+ontology-anything extract examples/team.csv --offline -f neo4j_csv -o import/   # nodes.csv, relationships.csv, meta.json, schema.ogs.json
+```
+
+Field by field, with examples, lineage and the loss report: [docs/output-formats.md](docs/output-formats.md).
+
+## How it works
+
+<!-- ontology-trilogy-figure:start -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/trilogy/ontology-anything/how-dark.svg">
+  <img alt="How Ontology Anything works: any file (documents, slides, sheets, images, audio, video, tables, code, chats) is read by the cheapest path first (tables and plain sentences with zero AI calls, prose by a model, media confirmed by two hearings). A fact is kept with its page, cell or time only when its quote is found in the source, and held with a reason otherwise. One flag writes any format, including property_graph for Meta Ontology Lean and auto_ontology_mcp for Auto Ontology MCP." src="docs/trilogy/ontology-anything/how-light.svg" width="100%">
+</picture>
+<!-- ontology-trilogy-figure:end -->
+
+The algorithm, the evidence check and the output format are three separate flags: `--strategy` (17 built-in strategies, `grounded_v17` by default, or your own script), `--verifier` (`exact`, `fuzzy`, `off` or your own) and `-f`. The stages of the default strategy: [docs/how-it-works.md](docs/how-it-works.md). Swapping and writing your own: [docs/extending.md](docs/extending.md).
+
+## Use it from your agent
+
+```bash
+ontology-anything skill install                    # writes ~/.agents/skills plus any detected agent
+ontology-anything skill install --agent claude     # or codex, antigravity, grok, muse, cursor, gemini, opencode, copilot, windsurf, agents, all
+```
+
+The skill follows the open [Agent Skills](https://agentskills.io) format. Paths per agent and the Claude Code plugin: [docs/agents.md](docs/agents.md).
+
+## Benchmarks
+
+On 200 human-annotated public documents in seven languages, with the cache off, the default `grounded_v17` scores:
+
+| Benchmark | Entity F1 | Relation F1 |
+|---|---:|---:|
+| Re-DocRED (English) | 0.889 | 0.620 |
+| KLUE-NER (Korean) | 0.880 | — |
+| CrossRE (English) | 0.895 | 0.586 |
+| RED-FM (German, Spanish, French, Italian, Chinese) | 0.736 | 0.386 |
+
+0 of 2,757 output facts are unsupported by the source, at $0.007389 per document. On 200 held-out documents mean F1 is 0.644, and with a schema of your own relation F1 drops to 0.25–0.30. Every table, the known limits and how to rerun them offline: [docs/benchmarks.md](docs/benchmarks.md).
+
+## Documentation
+
+| Page | What it covers |
+|---|---|
+| [Inputs](docs/inputs.md) | Every input format, what each fact points to, folders, URLs, the `oa-convert` crate |
+| [Schemas](docs/schemas.md) | Schema formats, modes, types, units, keys and rules, plain English schemas |
+| [Output formats](docs/output-formats.md) | The seven formats, lineage, loss report, source tags, examples |
+| [How it works](docs/how-it-works.md) | The default strategy stage by stage, and the earlier ones |
+| [Swap and extend](docs/extending.md) | Strategies, verifiers and formats; bring your own algorithm; Rust traits |
+| [Server and API](docs/api.md) | HTTP, async jobs, gRPC, configuration, local and hosted models |
+| [Agents](docs/agents.md) | Skill install paths for every agent, Claude Code plugin |
+| [Integrations](docs/integrations.md) | auto-ontology-mcp, Meta Ontology Lean, and what stays out of scope |
+| [Benchmarks](docs/benchmarks.md) | Public, held-out, five domains, schema rewrites, OntologyBench T1, runtime |
+| [Development](docs/development.md) | Tests, shipping a new version, repository layout |
 
 <!-- ontology-trilogy:start -->
 <!-- Generated by docs/trilogy/build.py of meta-ontology-lean. Change it there and run install again. -->
@@ -61,1106 +226,6 @@ Ontology Anything is chapter I of the Ontology Trilogy: three open projects that
 | II | [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) | Checks the mappings between groups' ontologies, with Lean as a judge | checked mappings to III |
 | III | [Auto Ontology MCP](https://github.com/gogoymh/auto-ontology-mcp) | Keeps ontologies and facts in a store an AI assistant queries with checked SQL and search | schemas and known keys back to I |
 <!-- ontology-trilogy:end -->
-
-## Highlights
-
-|   |   |
-|---|---|
-| **One endpoint for documents and media** | Upload text, PDF, Word, PowerPoint, Excel (including 97-2003 DOC, PPT and XLS), Outlook MSG, Hancom HWP and HWPX, OpenDocument (ODT, ODS, ODP), RTF, EPUB, e-mail (EML, MBOX), ZIP/TAR/TAR.GZ archives, single `.gz`/`.zst`/`.bz2`/`.xz` files, SQLite databases, SQL schemas and dumps, source code, chat exports, subtitles, server logs (access, syslog, logfmt), calendars, contacts, notebooks, RSS/Atom feeds, BibTeX, maps, Parquet, Avro, Arrow/Feather, images, audio, or video over HTTP or gRPC. Magic-byte detection routes each file to a Rust-native preprocessor. |
-| **Schema-first** | Any domain, not just people and places. Types, descriptions, typed properties, enums, cardinality and constraints all come from your schema. `strict` enforces it, `hybrid` adds model-suggested extensions on the side, `auto` induces one for you, and `open` extracts as if there were no schema, so you can set its facts beside a `strict` run and catch a rule that bent them. |
-| **Grounded provenance** | Every entity and relation keeps its source: character offsets, PDF pages, slides, sheet cells, frame indices, audio and video timestamps. |
-| **Proof before output** | Tables, nested JSON, YAML, TOML or XML, and Parquet, Avro or Arrow files with struct and list columns need no schema and no model: Rust induces one from the columns or the tree (typed properties, repeated values as entities, foreign keys, `HAS_` children, references) and reads every value with zero AI calls, each with its JSON Pointer or XML path. A schema-compiled symbolic pass handles plain declarative sentences the same way. A model's fact survives only if Rust finds it in the cited source; anything else lands in `held` with a reason. |
-| **Accurate on public data, cold** | With the cache off, on 200 human-annotated documents nobody here wrote across 7 languages: Re-DocRED entity F1 `0.889` and relation F1 `0.620` (2.4× the naive baseline), KLUE-NER entity F1 `0.880` (+2.7pp over v16), CrossRE entity F1 `0.895` and relation F1 `0.586` (+3.7pp over v16), RED-FM multilingual entity F1 `0.736` (+1.0pp over v16) and relation F1 `0.386` (**0.7131** mean F1 on strictly fixed `google/gemini-3-flash-preview` + TypeSafe `Jev` at `$0.007389/doc`), with **0.00%** combined unsupported facts (**0 / 2,757**, ∞× lower than v1). On 200 held-out documents no version was tuned on, mean F1 is `0.644` (relation precision `0.553`, 0 unsupported facts). With a schema of your own, relation F1 is `0.25`–`0.30` and `0.5`–`1.6%` of facts are unsupported ([details](#held-out-check)). |
-| **Built for bursts** | Semaphore backpressure answers `429` instead of queuing forever. Large media streams to disk through the async Job API. |
-| **Swap the algorithm** | One flag changes how facts are found: `--strategy grounded_v16`, or `--strategy ./my_algo.py` for [your own algorithm](#bring-your-own-algorithm) in Python, JS, Ruby, shell or a binary. 17 built-in pipelines (`grounded_v17` default, back to `map_reduce_v1`) stay registered side by side. Input handling, caching, evidence checks and output stay the same. [How swapping works](#swap-anything) |
-| **Swap the evidence check** | `--verifier exact` (default) keeps a fact only when its quote is in the source, `fuzzy` forgives case, spacing and Unicode forms, `off` marks every fact unchecked, and `--verifier ./my_check.py` runs your own. Rejected facts land in `held` with the reason. |
-| **Swap the output format** | One flag changes what you get: `-f property_graph` for graph APIs and RAG, `-f json_ld` or `-f turtle` for RDF stores, `-f neo4j_csv` for `neo4j-admin import`, `-f graphml` for Gephi and yEd, `-f mermaid` for diagrams in Markdown, `-f auto_ontology_mcp` for an MCP knowledge store. Every algorithm, yours included, fills every format, provenance and all. |
-| **No model lock-in** | Point `--base-url` at Ollama, vLLM, LM Studio or any OpenAI-compatible server and extract with no API key, nothing leaving your machine. OpenRouter is built in, with `decide()` logprob scoring and the TypeSafe Jev Decisions API. Name more servers as `[[providers]]`, pick one with `--provider`, pin any model with `--model`, or implement `ModelProvider` yourself. |
-
-## Quick Start
-
-```bash
-cargo install --git https://github.com/gogoymh/ontology-anything   # or download a binary from Releases
-ontology-anything doctor                                           # shows anything your machine is missing
-```
-
-You can try it without an API key. From a clone, run it offline and Rust parses CSV, TSV, JSON, JSONL, YAML, TOML, XML, and HTML or Markdown tables and spreadsheets with zero model calls, and nested documents too: API responses, `docker-compose.yml`, config TOML, XML exports. Without `--schema`, the schema comes from the columns or the tree: `organization` values become `Organization` entities, `orders.customer_id` links to `customers.csv`, `parent_id`, `manager_id` or `reports_to` links rows of its own table (a 6-row `categories.csv` with 4 parents gives 4 `Category` → `Category` `HAS_PARENT` relations), `employees` inside a department become `Employee` entities linked by `HAS_EMPLOYEE`, and `manager: "Alice"` becomes a `MANAGER` relation. A cell that lists several values becomes one entity per value, as a JSON array does: `authors` holding `Alice Kim, Bob Lee` (or `;`, `|`, a line break inside a spreadsheet cell) gives two `Author` entities linked by `HAS_AUTHOR`, each citing its own name in the cell, while `Kim, Alice`, `1,200` and `Seoul, Korea` stay one value. A `Weight (g)` column becomes `weight_g` with `unit: g`, and a column that writes `1.5 t` and `300 kg` is read in tonnes. Headings and paragraphs around a table are skipped with a warning. Tables inside HTML, DOCX, PDF, PPTX, HWP, ODT, RTF and EPUB documents read the same way without `--schema`, each citing its page, paragraph or slide. A file declared as CSV or TSV keeps a short row and a long row, skips a title line and a `sep=` line, and gives a blank or repeated header its own name. JSON and JSONL as real pipelines write them read too: a broken or cut-off JSONL line is skipped, `NaN` and `Infinity` become null, `//` and `/* */` comments are ignored, a number past `f64` such as `1e400` stays as written, a document cut off before its closing bracket keeps the records finished before the cut, a repeated key keeps its last value, and a `.json` or `.jsonl` file that reads nowhere fails with the line and column of its first error. `meta.warnings` counts each of those repairs and does not quote a cell:
-
-```bash
-ontology-anything extract examples/team.csv --offline                                 # schema induced from the columns
-ontology-anything extract examples/team.csv --schema examples/team.schema.yaml --offline  # or your own types
-ontology-anything extract ~/Pictures/trip/ --offline --merge --no-location             # who shot what, when, with which camera
-```
-
-Prose, images, audio, and video go through a model: one on your own machine, or any model on OpenRouter. Offline, photos, audio and video give only what their embedded tags say. Video also needs **`ffmpeg`** on your `PATH`.
-
-```bash
-ontology-anything extract notes.md --base-url http://localhost:11434/v1 --model llama3.1   # local Ollama, no key, nothing leaves your machine
-
-export OPENROUTER_API_KEY="sk-or-v1-..."
-
-ontology-anything extract meeting.txt                                    # induces a schema for you
-ontology-anything extract notes.md --schema schema.json -m strict        # only the types you defined
-ontology-anything extract notes.md --schema schema.json -m open          # same input, schema withheld: diff it against strict
-ontology-anything extract orders.txt --schema shop.yaml --model google/gemini-2.5-flash  # any OpenRouter model
-ontology-anything extract demo.mp4 -f auto_ontology_mcp -o demo.json     # ready for auto-ontology-mcp
-cat report.md | ontology-anything extract - --content-type text/markdown # stdin works too
-ontology-anything extract https://example.com/q4.pdf                      # downloads it, then detects the format
-ontology-anything extract contracts/ -o contracts.jsonl                   # a whole folder, one JSON line per file
-ontology-anything extract examples/mixed/ --offline --merge -f mermaid    # merge a folder into one unified graph
-```
-
-JSON goes to stdout and logs go to stderr (`-v` for progress), so it pipes straight into `jq`. Run `ontology-anything extract --help` to see every flag.
-
-For a folder, the CLI walks every subfolder in path order and writes one line per supported file: `{"file": "sub/a.pdf", "ontology": {...}}`, or `{"file": ..., "error": "..."}` when that file fails. Add `--merge` to combine every extracted file into one unified ontology (linking matching people and records across files by name, alias, email, DOI, UID, or schema keys) and write it in any `-f` output format; when files give one key different values, the first file in path order wins and the other lands in `held` as `conflict`. Table files in the folder (CSV, TSV, Excel, JSON arrays) are read together, as they are in a ZIP, so a foreign key such as `orders.customer_id` links to `customers` across files, with each fact citing its relative path (`sales/orders.csv`); key values with no matching row are counted in `meta.warnings`, not invented. It skips hidden files and unknown extensions, logging each one, and the command fails only when it could not extract any file. For a URL, it downloads at most 512 MB and picks the format from the server's `Content-Type`, the URL's extension and the file's magic bytes.
-
-### Run it as a service
-
-```bash
-ontology-anything serve      # HTTP on :8080, gRPC on :50051 (configure with ONTOLOGY_CONFIG)
-```
-
-Or with Docker, which bundles `ffmpeg`:
-
-```bash
-docker build -t ontology-anything .
-docker run -p 8080:8080 -p 50051:50051 -e OPENROUTER_API_KEY ontology-anything
-```
-
-**Extract synchronously** (documents, images, short clips; up to 20 MB / 60 s):
-
-```bash
-curl -X POST http://localhost:8080/v1/ontology/extract \
-  -F "file=@datasets/sample/files/architecture_meeting.txt;type=text/plain" \
-  -F 'options={
-    "schema_mode": "hybrid",
-    "output_format": "property_graph",
-    "extraction_strategy": "grounded_v17",
-    "provider": { "name": "openrouter", "model": "google/gemini-2.5-flash-lite" }
-  }'
-```
-
-Tables and nested documents sent without a schema (CSV, TSV, spreadsheets, JSON, YAML, TOML, XML) are read without a model here too, whatever the provider: 0 model calls, a few milliseconds, and sources down to the line, cell or JSON Pointer. Send `"read_tables_with_model": true` to have the model read them instead. To never call a model, pick `"provider": {"name": "offline"}` in a request, a job or gRPC `options_json`, or set `default_provider = "offline"` in the config.
-
-<details>
-<summary><strong>Large files: async jobs</strong> (long video and audio, up to 512 MB)</summary>
-
-```bash
-# Submit; the upload streams to a disk spool
-JOB_ID=$(curl -s -X POST http://localhost:8080/v1/ontology/jobs \
-  -F "file=@datasets/sample/files/demo_walkthrough.mp4;type=video/mp4" \
-  -F 'options={"schema_mode":"hybrid","output_format":"auto_ontology_mcp"}' | jq -r '.job_id')
-
-curl -s "http://localhost:8080/v1/ontology/jobs/${JOB_ID}" | jq          # status and stage progress
-curl -s "http://localhost:8080/v1/ontology/jobs/${JOB_ID}/result" | jq   # final ontology
-```
-
-</details>
-
-## Use it from your agent
-
-`skills/ontology-anything/SKILL.md` follows the open [Agent Skills](https://agentskills.io) format, so coding agents load the same instructions for flags, schemas, `held` facts, and provenance:
-
-```bash
-ontology-anything skill install                    # writes ~/.agents/skills plus any detected agent
-ontology-anything skill install --agent claude     # or codex, antigravity, grok, muse, cursor, gemini, opencode, copilot, windsurf, agents, all
-ontology-anything skill install --project          # writes .agents/skills in the current repo
-ontology-anything skill install --dir /custom/path # any other skills folder
-```
-
-| Agent | Flag | Personal path | Project path (`--project`) |
-|---|---|---|---|
-| Claude Code | `--agent claude` | `~/.claude/skills/ontology-anything/` | `.claude/skills/ontology-anything/` |
-| OpenAI Codex | `--agent codex` | `~/.codex/skills/ontology-anything/` | `.codex/skills/ontology-anything/` |
-| Google Antigravity | `--agent antigravity` | `~/.gemini/config/skills/ontology-anything/` | `.agents/skills/ontology-anything/` |
-| xAI Grok | `--agent grok` | `~/.grok/skills/ontology-anything/` | `.grok/skills/ontology-anything/` |
-| Meta Muse | `--agent muse` | `~/.muse/skills/ontology-anything/` | `.muse/skills/ontology-anything/` |
-| Cursor | `--agent cursor` | `~/.cursor/skills/ontology-anything/` | `.cursor/skills/ontology-anything/` |
-| Gemini CLI | `--agent gemini` | `~/.gemini/skills/ontology-anything/` | `.gemini/skills/ontology-anything/` |
-| OpenCode | `--agent opencode` | `~/.config/opencode/skills/ontology-anything/` | `.opencode/skills/ontology-anything/` |
-| GitHub Copilot | `--agent copilot` | `~/.copilot/skills/ontology-anything/` | `.github/skills/ontology-anything/` |
-| Windsurf | `--agent windsurf` | `~/.codeium/windsurf/skills/ontology-anything/` | `.windsurf/skills/ontology-anything/` |
-| Agent Skills standard *(any agent that reads `.agents/skills`)* | `--agent agents` | `~/.agents/skills/ontology-anything/` | `.agents/skills/ontology-anything/` |
-
-`ontology-anything doctor` checks all of these paths and reports where the skill is installed. For agents that read a single instruction file instead of `SKILL.md`, run `ontology-anything skill show` and paste the output into `AGENTS.md` or your system prompt.
-
-<details>
-<summary><strong>Claude Code plugin</strong> (optional)</summary>
-
-```text
-/plugin marketplace add gogoymh/ontology-anything
-/plugin install ontology-anything@ontology-anything
-```
-
-</details>
-
-## Supported inputs
-
-| Kind | Formats | Each fact points to |
-|---|---|---|
-| Text | TXT, Markdown, CSV, TSV, JSON, JSONL, YAML, XML, HTML, XHTML, TOML, in UTF-8, UTF-16 or a legacy encoding. CP949, EUC-JP, Shift_JIS, GBK, Big5, KOI8-R/U, Windows-874 (TIS-620) and Windows-1250 to 1258 (ISO-8859-1 included) are told apart by how the text reads; an HTML `<meta charset>` or XML `encoding` wins over the guess, `--encoding windows-1251` forces one, and `meta.source_encoding` names the one used. Tables and records parse deterministically with zero model calls; without a schema, one is induced from the columns. | Character offsets, or line |
-| RDF data | Turtle, TriG, N-Triples, N-Quads, JSON-LD, RDF/XML (`.ttl`, `.trig`, `.nt`, `.nq`, `.jsonld`, `.rdf`, `.owl`; also known by content) | Line (Turtle, TriG, N-Triples, N-Quads), JSON Pointer of the node object (JSON-LD) or element path (RDF/XML), and the named graph as `section`. Triples become entities, typed properties and relations (`foaf:knows` → `KNOWS`) with zero model calls; classes in the same file become the schema, and this engine's own Turtle and JSON-LD output reads back to the same graph. |
-| Graph files | GraphML, GEXF, GML, Graphviz DOT, Mermaid flowcharts, Neo4j admin-import CSV, NetworkX node-link JSON, Cytoscape.js JSON (`.graphml`, `.gexf`, `.gml`, `.dot`, `.gv`, `.mmd`, `.mermaid`; CSV and JSON known by content) | Line, element path (GraphML, GEXF) or JSON Pointer of each node and edge. Nodes become entities and edges relations with zero model calls: node types from `:LABEL`, `labels`, `type` or `kind`, edge types from `:TYPE`, `label`, `type` or `relation`. A Neo4j folder or ZIP links `:START_ID` and `:END_ID` across files, and this engine's own `graphml`, `neo4j_csv` and `mermaid` output reads back to the same graph, its lineage kept in `lineage.derived_from`. |
-| Documents | PDF | Page, in reading order across columns; table rows as `cell \| cell`. Charts, diagrams and photos on a text page go to the vision model with their page, picture number and box (`image`, `image_bbox`); icons, thin rules and a logo repeated on every page are skipped. A scanned page goes through the image path. |
-| | DOCX | Paragraph and the heading above it. Multi-row tables go through the table parser with zero model calls. |
-| | DOC (Word 97-2003) | Paragraph. Table rows come out as `cell \| cell`, including empty cells, and go through the table parser with zero model calls. A link or other field keeps only its visible text. |
-| | PPTX | Slide, slide tables, or speaker notes |
-| | PPT (PowerPoint 97-2003) | Slide (placeholders and text boxes) or speaker notes |
-| | XLSX, ODS | Sheet and cell range. Rust parses each sheet as a CSV table, decodes Excel serial dates to ISO 8601, and keeps the leading zeros of a number format that is only zeros (`00000` shows 123 as `00123`). |
-| | XLS (Excel 97-2003 and 5/95) | Sheet and cell range, the same as XLSX: one CSV table per sheet, dates in ISO 8601, cached formula results, and text in the workbook's code page (CP949 included) |
-| | HWP, HWPX | Paragraph and the outline heading above it. Multi-row tables go through the table parser with zero model calls. |
-| | EPUB | Chapter |
-| | EML | The `From`, `To` and `Cc` header line of each person, body (UTF-8, EUC-KR/CP949, Shift_JIS, GBK, Latin-1), and each attachment as a file of its own (`deal.eml/orders.csv`, then that file's lines or cells). People, the message, replies and attachments come with zero model calls, so `--offline` works without a schema. |
-| | MSG (Outlook) | Same as EML: header block (sender, To and Cc recipients, sent time, subject), body (plain text, else HTML as text), and each attachment's bytes read as a file of its own; an embedded message is read as a forwarded mail |
-| | MBOX | File, header line and timestamp. Email threads (`In-Reply-To`), senders, recipients, CC and attachments (read as files of their own, like EML) with zero model calls. |
-| | ODT, ODP, RTF | Paragraph, slide, speaker notes and the heading above them. Tables go through the table parser. |
-| Merged cells, two-row headers | HTML `rowspan`/`colspan`, DOCX `gridSpan`/`vMerge`, XLSX `mergeCells`, XLS `MERGEDCELLS`, ODS and ODT spanned cells; CSV, sheets and document tables whose header is written over two or three rows, or whose first column names a group once and leaves the rows below it blank | The cell where the value is written: a merged cell repeats in every row and column it covers, and each copy cites the merged cell itself (`A2`, its line or paragraph). `지역 \| 2023 \| \| 2024` over `\| 매출 \| 이익 \| 매출 \| 이익` gives the columns `2023 매출` … `2024 이익`, and the sub-header row is no record. Two tables next to each other stay two tables. With zero model calls; `meta.warnings` counts the cells expanded, the header rows merged and the blank cells filled. |
-| Tables in documents | HTML, DOCX, DOC, PDF, PPTX, HWP, HWPX, ODT, RTF, EPUB, Markdown | The document's own place: page, paragraph, slide or chapter, else character offsets and line. With `--offline` and no schema, each table next to headings and paragraphs is carved out and read like a CSV file: named after the heading or `<caption>` above it or its section heading, with typed columns, and foreign keys between tables of the same document as relations. The prose is skipped, and `meta.warnings` gives how many characters were not read. |
-| Text tables | ASCII box/MySQL (`+---+` borders, `mysql>` sessions), psql (`---+---`), Org (`\|---+---\|`), GFM without outer pipes (`a \| b` over `---\|---`), reST simple (`===  ===`), reST grid (`+===+`) and fixed-width columns aligned with spaces, in TXT, Markdown, `.rst`, `.org`, files without an extension, e-mail bodies and text converted from PDF, DOCX and other documents | Line and character offsets of each cell as written, never of a cleaned-up copy. They read like a Markdown pipe table with zero model calls, with or without `--schema`: borders, `mysql>` and `postgres=#` prompts and `N rows in set` / `(N rows)` footers are no records, and `meta.warnings` names the shapes read, how many, and the lines skipped. A fixed-width table needs a header of column names over two rows or more that split at the same blank columns; aligned paragraphs, indented code, logs, number grids and CSV are not read as tables. |
-| Archives | ZIP, TAR, TAR.GZ / TGZ (nested up to 3 levels) | Path of the file inside the archive, then that file's own locator. At most 10,000 entries and 512 MB unpacked; entries compressed more than 250:1, `../` paths and absolute paths are skipped. |
-| Compressed files | `.gz`, `.zst`, `.bz2`, `.xz` holding one file (`orders.csv.gz`, `events.jsonl.zst`, `dump.json.bz2`, `sitemap.xml.xz`) | The inner file's own locator: lines and offsets count in the decompressed text, so they match the plain file. Read as the name without the compression extension (else the gzip header's name, else its bytes); the same size, 250:1 ratio and 3-level limits as archives. |
-| Files cut short | XLSX, DOCX, PPTX, ODF, HWPX, EPUB and ZIP without their central directory; `.gz`, `.zst`, `.bz2`, `.xz` without their end | The same locators as the whole file. A truncated file is read up to its last complete record (row, line, element) and `meta.warnings` says where it ends and which entries were dropped; the half record is never read. `--reject-damaged` (HTTP/gRPC `"reject_damaged": true`) refuses such files instead. |
-| Databases & SQL | SQLite 3 (`.sqlite`, `.sqlite3`, `.db`), SQL scripts and dumps (`.sql`: pg_dump, mysqldump, `sqlite3 .dump`) | Table (`sheet`) and row or line. Pure-Rust B-tree reader extracts tables, rows, views and declared foreign-key relations with zero model calls. Dumps keep their data: `INSERT`, `REPLACE` and pg_dump `COPY ... FROM stdin` rows become the same row entities, linked by foreign keys declared inline or added later by `ALTER TABLE`, each citing the line its row starts on; statements it cannot read, binary values and keys that match no row are counted in `meta.warnings`. A partitioned table is one table, as auto-ontology-mcp `b4600930` (AOM-243) catalogues it: `PARTITION OF`, pg_dump's `ATTACH PARTITION` and nested partitions fold into the top table, so rows inserted or copied into `events_2024` are `Event` entities with the parent's foreign keys (`partition` names where they were written), and the `PARTITION BY` key becomes the type's `partition_key`. |
-| Source code | Python, JavaScript, TypeScript, Rust, Go, Java, C, C++, C#, Kotlin, Swift | File and line. Modules, classes, functions, `EXTENDS`, `CALLS` and `IMPORTS` come from a built-in parser with zero model calls. |
-| Chat exports | Slack (export JSON), Discord (DiscordChatExporter JSON), Telegram (Desktop JSON), KakaoTalk (PC, mobile and macOS CSV, Korean and English), WhatsApp (Android, iOS and ISO dates) | File, line, message time and thread. Speakers, messages, replies and threads with zero model calls. |
-| Subtitles & transcripts | SRT, WebVTT (`.vtt`, Teams `<v Name>` voices), YouTube SBV, from Zoom, Teams, Google Meet, YouTube and Whisper | File, cue line and time span (`start_ms`, `end_ms`; `_locator` reads `00:00:05-00:00:08`). Speakers, utterances, `SPOKE`, `PART_OF` and `NEXT` with zero model calls; with `--offline --schema`, facts in the spoken text keep their cue's time. |
-| Logs | Apache and nginx access logs (Common, Combined), syslog (RFC 3164, RFC 5424, ISO-timestamped rsyslog), logfmt (`key=value`), as `.log`, `.txt`, rotated `access.log.1`, no extension, `.log.gz` or inside a ZIP; known by content when 80% of the first 20 lines follow one grammar | File, line and the log's own `timestamp` (`_locator` reads `access.log, line 2, 2026-10-10T13:56:01+09:00`). Requests, clients, users, endpoints and user agents (`SENT`, `REQUESTED`, `MADE_BY`), or log entries, processes and hosts (`LOGGED_BY`, `RUNS_ON`) with zero model calls; logfmt rows go through the table schema induction. An RFC 3164 time has no year, so it stays as written; tokens, keys, passwords and `Bearer` credentials become `REDACTED`, and `meta.warnings` counts both, plus any line that fit no grammar. |
-| Obsidian notes | Markdown (`.md`, `.markdown`) with YAML frontmatter or `[[wikilinks]]`, a folder or ZIP of notes, or any Markdown file under `--vault-root` | File, line and the heading above it (`section`). Each note is a `Note` (frontmatter `aliases` as aliases, frontmatter and body `#tags` as `tags`). `[[Note]]`, `[[Note\|alias]]`, `[[Note#Heading]]`, `![[Embed]]` and `[text](Note.md)` become `LINKS_TO`, with the link's `#Heading` as `heading`, and each heading section becomes a passage (`line N`, `lines A-B`), all with zero model calls. Links resolve the way Obsidian resolves them (name without extension, shortest path) across a folder, ZIP or vault. Links inside code, the `.obsidian/` and `.trash/` folders and links to missing notes are skipped, and `meta.warnings` counts the missing ones. |
-| Calendars, contacts | ICS (`VEVENT`, `VTODO`), vCard (including Quoted-Printable) | File and line. Events, tasks, organizers, attendees, places, people, organizations and titles with zero model calls. |
-| Feeds & citations | RSS 2.0, Atom, BibTeX (`.bib`) | File, line and timestamp. Feeds, articles, publications, authors, venues, publishers and topics with zero model calls. |
-| Notebooks | Jupyter `.ipynb` | Cell and line. Code cells go through the code parser, Markdown cells through the model. |
-| Maps | GeoJSON, GPX, KML | Feature pointer, or file and line. Features, placemarks, waypoints, tracks, routes and point-in-polygon `LOCATED_IN` with zero model calls. |
-| Columnar data | Parquet, Avro object container files (null, deflate, snappy, zstandard codecs), Arrow IPC files (`.arrow`, Feather v2 `.feather`, `.ipc`) and streams (`.arrows`); known by their magic bytes, inside a ZIP or a `.gz` too | Row as `line` and, for nested values, a JSON Pointer (`/0/items/0/sku`). Struct, list and map columns read like the same records written as JSON: `HAS_` children, repeated values as entities, references. A flat file reads like a CSV file (line 1 is its header) with foreign keys between files. Every row is read, row group by row group, block by block, batch by batch, with zero model calls; decimals keep their scale, dates and timestamps are ISO 8601 with their offset. A file cut short keeps its complete row groups, blocks or batches and `meta.warnings` names the byte or block where it ends; Feather v1 is refused with the reason. |
-| Images | PNG, JPEG, WebP, GIF, BMP, TIFF | OCR line box. A file named as a diagram (`architecture.png`, `org-chart.jpg`, `조직도.png`) is read with its arrows and lines as relations. EXIF and PNG text tags (`exif:IFD0/Model`, `exif:GPS/GPSLatitude`): a `Photo` with its capture time, `Device`, `Place` and `Person`, with zero model calls. |
-| Audio | WAV, MP3, M4A, OGG, Opus, FLAC | Timestamps. ID3, Vorbis comments, MP4 and RIFF tags (`id3:TPE1`, `vorbis:ALBUM`): a `Recording` with its `Person`, `Album` and `Genre`, with zero model calls. |
-| Video | MP4, MOV, WebM, MKV, OGV | Keyframe and timestamps. `mvhd`, `ilst` and QuickTime tags (`mp4:moov/mvhd/creation_time`, `mp4:moov/udta/©xyz`): a `Video` with its capture time, length, `Device` and `Place`, with zero model calls. |
-
-Each provenance records where the fact came from (`page`, `image`, `image_bbox`, `slide`, `sheet`, `cell_range`, `paragraph`, `chapter`, `section`, `file`, `line`, `cell`, `timestamp`, `thread`, `pointer`, `start_ms`, `end_ms`), and every output format includes it, down to `_locator` for auto-ontology-mcp. The [`oa-convert`](crates/oa-convert) crate reads the documents. It is pure Rust and needs no system libraries. With `--offline` there is no vision model, so pictures inside a document are skipped, the text is still read, and `meta.warnings` says how many were skipped. A photo, recording or video on its own still gives what its tags say offline, each fact citing its tag as `pointer`; a file with no tags gives an empty result and a warning. A photo's GPS tag can give away a home address: `--no-location` (HTTP and gRPC `options.no_location`) leaves every position, `Place` and `CAPTURED_AT` out of every format, and when positions are kept `meta.warnings` says how many files carried one.
-
-### Use the converter on its own
-
-`oa-convert` turns a document into located segments without running any model. It is a separate crate in this workspace, so other projects can depend on it alone.
-
-```bash
-cargo install --git https://github.com/gogoymh/ontology-anything oa-convert
-oa-convert report.pdf --text     # [page 1] ... lines; --json (default) or --jsonl for tools
-```
-
-```rust
-let doc = oa_convert::convert(&std::fs::read("deck.pptx")?, None)?;
-for seg in &doc.segments {
-    println!("{} => {:?}", seg.locator.describe(), seg.as_text()); // "slide 2, notes" => Some("...")
-}
-```
-
-## How It Works
-
-<!-- ontology-trilogy-figure:start -->
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/trilogy/ontology-anything/how-dark.svg">
-  <img alt="How Ontology Anything works: any file (documents, slides, sheets, images, audio, video, tables, code, chats) is read by the cheapest path first (tables and plain sentences with zero AI calls, prose by a model, media confirmed by two hearings). A fact is kept with its page, cell or time only when its quote is found in the source, and held with a reason otherwise. One flag writes any format, including property_graph for Meta Ontology Lean and auto_ontology_mcp for Auto Ontology MCP." src="docs/trilogy/ontology-anything/how-light.svg" width="100%">
-</picture>
-<!-- ontology-trilogy-figure:end -->
-
-Identical requests are served from a BLAKE3 result cache. On a miss, the default `grounded_v17` strategy keeps the exact same fixed model backbone as `grounded_v14`, `grounded_v15`, and `grounded_v16` (**`google/gemini-3-flash-preview` (LLM/VLM)** and **TypeSafe `Jev` (`typesafe/jev-1.14`, System One Decision Model via OpenRouter Decisions API `Choice`, `Noul`, and ordinal `Score`)**), sending each part of the input down the cheapest path that can prove it. Rust handles tables (including qualified `<qualifier> <alias>` headers such as `office city` and `hq city`) and declarative sentences on its own (preserving exact Korean stems, conjunction clauses, and clause-boundary splits without greedy cross-comma capture), while images, audio, and video run through VLM extraction (`google/gemini-3-flash-preview`) with a two-hearing media consensus and a lightweight transcript-only third hearing for disputed speech names. For residual prose, a **Jev Discourse Mode Router** (`ModelProvider::decide_structured()`, with a single-line paragraph heuristic up to 1,600 chars) routes *before* extraction into four specialized regimes: `Coherent` narratives run two-pass extraction, `closure_v5`, Stage-4 adjudication, **3-View Coherent Consensus** (Direct + Coherent Few-Shot CoT + 3 Focused Entity-Anchored Geo/Org/Bio passes), and a deterministic 3-sentence geographic/nationality closure & same-window pair verifier scored by Jev `Noul` + `Score`; non-Hangul `Independent` collections run **Dual-View Diverse Extraction (Direct + Few-Shot CoT) + Entity-First 2-Stage Contrastive Relation Extraction with Sentence-Local Jev Fusion** (`Choice` + `Noul` + `Score`); Hangul `Independent` collections run zero-call Korean title/case-particle/parenthetical normalization, Native Korean Few-Shot CoT, and Sentence-Local Jev `Choice` entity fusion with Country→Organization reclassification; and `Snippet` paragraphs run **Translate-and-Align (English Gloss)** + zero-call multilingual hygiene (bilingual parentheticals, corporate suffixes, leading articles, celestial bodies, life-date places) + English-glossed Jev `Score` & `Noul` fusion. All modes finish with zero-call graph hygiene & mention review and a strict zero-UFR grounding gate, driving unsupported facts to **0.000%** while lifting public benchmark mean F1 to **`0.7131`** (**+1.10pp** over v16's `0.7020`, with CrossRE relation F1 jumping **+3.7pp** to `0.586`, KLUE-NER entity F1 **+2.7pp** to `0.880`, RED-FM entity F1 **+1.0pp** to `0.736`, and Re-DocRED relation F1 **+0.3pp** to `0.620`).
-
-### Your schema, your model
-
-The tuned regimes below were calibrated on one benchmark schema (`Person`, `Organization`, `Location` and nine relations), so they only run when your schema is exactly that, or when a run pins them. Every other schema (products, orders, contracts, clinical events, anything) takes the **schema-driven path**:
-
-- The prompt is built from your schema alone: types and their descriptions and synonyms, every property with its type, `required` flag and `enum_values`, relation endpoints, cardinality and constraints.
-- Values are coerced to the declared type (`"$1,299"` → `1299.0`, `"1,5"` → `1.5`, `"1.200,50"` → `1200.5`, `"yes"` → `true`, `"March 3, 2024"` → `2024-03-03`). A column that contains a decimal comma reads `1.200` as 1200 and `1,200` as 1.2. Enums snap to your spelling (`"In Stock"` → `in_stock`).
-- Every fact needs its quote in the source, and a relation's quote (or its sentence) must name both ends. Reversed edges are flipped, one repair call fills missing required properties, and anything that still breaks the schema goes to `held` as `schema_violation`.
-- A value that does not fit its property (wrong type, enum, range or pattern) is held, not dropped: `kind: property`, `schema_violation`, with `detail: {property, value, expected, rule}` and the row or quote it came from. `N/A`, `-`, `없음` and blank cells mean no value. Keys written in NFD (macOS) and NFC are one entity.
-- Two current values for a one-to-one or many-to-one slot, or two values for one property, are not settled by a guess: both go to `held` as `conflict` with their quotes (for a property, the later value is kept and the other is shown). `valid_from` / `valid_until` keep past relations beside current ones.
-- Relation rules hold too. An `asymmetric` relation stated both ways, or two `disjoint_with` relations on the same pair, go to `held` as `conflict` when their times overlap. A `property_chain` (`HAS_PARENT ∘ HAS_BROTHER ⊑ HAS_UNCLE`) is checked against the target's own rules but never writes an edge the source did not state, and neither do `symmetric`, `transitive` or `inverse_of` relations: the reverse, chained and inverse edges are left to downstream reasoners.
-- Chunks and document parts merge on your `keys` and `unique` properties, so the same order or SKU is one node. Later chunks are told the names found so far, a surname alone merges into the one full name it belongs to, an entity named only by a pronoun is held as `unresolved_reference`, and ids are hashes of type and key, the same in every document.
-- Give employees `keys: [employee_id]` and two people named Alex Kim keep separate departments, even across CSV files. Composite keys such as `[name, office]` match only when every field matches. A name or alias can fill a gap when there’s one match. If two records disagree on a key or a `unique` property, the engine keeps them separate.
-- A property's `unit` converts what the source writes: `3 lb`, `1.5 t`, a `Weight (g)` header or a `(단위: g)` title converts to the declared `kg` (symbols, names, UCUM codes and QUDT IRIs all count), while `2 m` or `$5` for a `KRW` property goes to `held` with rule `unit` instead of being stored as if it were in the declared unit.
-- A table whose headers are one type's properties is read with zero model calls: units in headers (`Price (USD)`), totals rows skipped, other-type columns become entities and relations, and pivot tables are unpivoted. Headers don't have to be spelled like the schema: `Full Name`, `Employee Name` and `이름` match `name`, `Job Title` matches `title`, `E-mail` matches `email`, `Start Date` matches `started`, and `Employer` finds `Company` through `EMPLOYED_BY`. A `Date` column with two date properties to choose from stays unmatched rather than guessed. Write the spellings your files use as `aliases: [Gehalt, 연봉]` on the property (Turtle reads and writes them as `skos:altLabel`). Strict mode names each column it leaves out in `meta.warnings` (`column "Salary" matches nothing in the schema`), never its cells. A reply cut off at the output limit splits its chunk in half and retries; a part that still fails is held as `chunk_failed` with its character range, and the CLI exits with status `3`.
-- Rules can sit next to the property they govern, the way JSON Schema and Pydantic users write them. `enum`, `pattern`, `minimum` / `maximum` (or `min` / `max` and the exclusive bounds), `min_length` / `max_length`, `unique`, `less_than`, `format`, and a type's `key`, `required` or `unique` list compile into the same `constraints`, so validation, `held`, SHACL and every output format see one rule, and the cache key does not depend on which way you wrote it. `price: number` is a property too ([full example](examples/inventory.schema.yaml)):
-
-  ```yaml
-  entity_types:
-    - name: Product
-      key: [sku]
-      properties:
-        sku: {type: string, required: true, pattern: "^[A-Z]-\\d+$", unique: true}
-        price: {type: number, minimum: 0}
-        category: {type: string, enum: [tools, toys]}
-        name: string
-  ```
-- Schemas come as YAML or JSON, or straight from the ontology or database you already have: Turtle, N-Triples, RDF/XML (`pizza.owl`, `wine.rdf`), JSON-LD, OWL/XML, OWL 2 Functional Syntax, Manchester OWL Syntax, SQL DDL, JSON Schema, GraphQL SDL (`.graphql`, `.gql`), LinkML, a Neo4j OGS model and [plain English sentences](#describe-the-schema-in-plain-english). The format is read from the content, not the extension, and every one lands in the same schema: in SQL DDL a table is an entity type, a column a property, `PRIMARY KEY` the key, `FOREIGN KEY ... REFERENCES` a many-to-one relation named after the column (a key over several columns is one relation that keeps every column pair in `key_columns` and auto-ontology-mcp's name for it in `key_name`, such as `lines(a, b) → pairs(x, y)`; `UNIQUE (a, b)` is one `unique` rule), `CHECK (col IN (...))` an enum, PostgreSQL `INHERITS` a subtype, `PARTITION BY RANGE|LIST|HASH|KEY (...)` (PostgreSQL and MySQL, inline partition lists and mysqldump's `/*!50100 ... */` included) the type's `partition_key` (a column by name, an expression such as `YEAR(created)` as its SQL text) and a partition no type of its own (lookup tables that share only generic columns such as `id`, `code` and `name` are not reported as parallel copies); in JSON Schema each `$defs` object is an entity type, a `$ref` a relation (one-to-many inside an array), `allOf` with a `$ref` the parent, `enum` an enum and `x-key` the key; in GraphQL SDL `type` and `interface` become entity types, `implements` and `union` set `subclass_of`, `enum` sets `enum_values`, `ID!` / `@key` / `@unique` set `keys`, and object-typed fields become relations (`many_to_one` or `many_to_many` for lists). A misspelled key fails with the closest known one (`unknown key 'cardinalty' (did you mean 'cardinality'?)`), `subclass_of` passes properties and relation ends down to subtypes, and `iri` / `same_as` tie a type to a public vocabulary. An OBO Foundry ontology (BFO, RO, CL-base) reads in seconds: a class or relation with a numbered IRI (OBO `CL_0000084`, or a local id such as NCI `C12401`) goes by its `rdfs:label`, else its `skos:prefLabel`, else its first exact synonym (`CL_0000084` is `TCell`, `BFO_0000050` is `PART_OF`), keeps the IRI in `iri` and the label text as written in `label`, its `IAO:0000115` definition is the description, oboInOwl exact synonyms are its `synonyms`, and related, broad and narrow synonyms its `related_synonyms`. Turtle and JSON-LD output write them back as `skos:prefLabel`, `oboInOwl:hasExactSynonym` and `oboInOwl:hasRelatedSynonym`, so `--schema` reads the same names from the output. OWL rules are kept: `owl:disjointWith` and `owl:AllDisjointClasses` become `disjoint_with`, `owl:equivalentClass` / `owl:sameAs` / `owl:equivalentProperty` to a named term become `same_as`, `owl:hasKey` sets `keys`, `owl:oneOf` on a datatype range sets `enum_values`, a QUDT or schema.org unit sets `unit`, `owl:InverseFunctionalProperty` sets cardinality, `owl:IrreflexiveProperty` and cardinality restrictions become `constraints`, `owl:AsymmetricProperty` becomes an `asymmetric` constraint, `owl:propertyChainAxiom` (`ObjectPropertyChain`, Manchester `SubPropertyChain: p o q`) becomes a `property_chain` constraint, `owl:propertyDisjointWith` and `owl:AllDisjointProperties` (`DisjointObjectProperties`, Manchester `DisjointWith:` and `DisjointProperties:`) set `disjoint_with` on relation types, and `owl:differentFrom` / `owl:AllDifferent` become a `different_from` constraint when the individuals share a class (Turtle and JSON-LD write that constraint back as `owl:AllDifferent` with `owl:distinctMembers`, and the property rules back as `owl:propertyDisjointWith`, `owl:propertyChainAxiom` and `owl:AsymmetricProperty` on the run's own vocabulary). SHACL shapes are read the same way: a `sh:NodeShape` with `sh:targetClass` (or a class that is its own shape) gives its type typed properties from `sh:datatype`, relations from `sh:class` and `sh:node`, `required` from `sh:minCount 1`, a `many_to_one` cardinality from `sh:maxCount 1` on a relation, a `relation_count` constraint from other counts (`sh:inversePath` counts incoming edges) and, with a `class`, from `sh:qualifiedValueShape [ sh:class C ]` and `sh:qualifiedMinCount` / `sh:qualifiedMaxCount`, `enum_values` from `sh:in`, a `pattern` constraint from `sh:pattern` and `sh:flags`, and a `range` constraint from `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength` and `sh:maxLength`, and a `less_than` constraint from `sh:lessThan` and `sh:lessThanOrEquals` (numbers and ISO dates compare as values, other values as text, and values that cannot be compared break it). OWL classes and shapes in one file merge into one schema; where a shape gives a different type, the OWL definition stays and the clash is a warning. Turtle and JSON-LD output write the run's `required`, `enum`, `range`, `pattern`, `less_than`, `relation_count` (class-qualified ones too) and cardinality rules back as `sh:NodeShape`s on the run's own vocabulary, so pySHACL or TopBraid can check the output, and `--schema` reads the same rules from it. In strict `property_graph` output, a `name` copied from a key is left out when the type and its parents do not declare `name`. A meta-ontology `key_attributes` list is the key when `keys` is empty. In LinkML a class is an entity type (`is_a` its parent; `mixins` fold into the classes that use them, as ohi's Neo4j generator does), a slot whose range is a class is a relation named after the slot in UPPER_SNAKE (`many_to_one`, or `many_to_many` when `multivalued`; `required` and `minimum_cardinality` / `maximum_cardinality` a `relation_count` rule; `inverse`, `symmetric`, `transitive`, `asymmetric` and `irreflexive` the matching rules), and any other slot is a property (`identifier` or `key` the key, an enum range its `enum_values`, `pattern` and `minimum_value` / `maximum_value` its rules), after `slot_usage` and `attributes` are applied. A Neo4j OGS model reads back as the schema it was written from. What the schema still cannot hold (`owl:inverseOf`, a class defined by an `owl:Restriction`, SHACL `sh:or`, `sh:xone`, `sh:and`, `sh:not`, `sh:sparql`, `sh:closed`, `sh:qualifiedValueShapesDisjoint` and complex paths, SQL triggers, JSON Schema `oneOf`, GraphQL `input`/`scalar`/`directive`, LinkML `abstract`, `any_of` ranges and `multivalued` value slots) is printed on stderr and listed in `meta.warnings` by kind, count and target.
-
-```yaml
-entity_types:
-  - name: Product
-    properties:
-      sku: { type: string }
-      price: { type: number }
-      stock_status: { type: string, enum_values: [in_stock, back_order] }
-relation_types:
-  - name: PLACED_BY
-    source: Order
-    target: Customer
-    cardinality: many_to_one        # one_to_one | one_to_many | many_to_one | many_to_many
-    properties:
-      placed_on: { type: date }
-constraints:                        # unique | required | enum | range | pattern | less_than | cardinality | irreflexive | asymmetric | symmetric | transitive | inverse_of | property_chain | relation_count | different_from
-  - { kind: unique, target: Product.sku }
-  - { kind: range, target: Product.price, params: { min: 0 } }
-  - { kind: less_than, target: Order.placed_on, params: { other: shipped_on } }   # or_equals: true allows the same value
-  - { kind: relation_count, target: Order, params: { relation: CONTAINS, min: 1 } }
-```
-
-#### Describe the schema in plain English
-
-No YAML needed. Write the schema as sentences in a `.txt` file and pass it to `--schema` (or as the `ontology_schema` string over HTTP and gRPC). Rust reads it with zero model calls:
-
-```text
-A Customer has a name, an email (key) and a tier (one of gold, silver or bronze).
-An Order has an order id (key), a total (number, in USD) and a placed date.
-An Order is placed by one Customer.
-An Order contains many Products.
-A Wholesale Customer is a kind of Customer.
-```
-
-Capitalized words are types (`Wholesale Customer` → `WholesaleCustomer`) and lowercase words are properties (`order id` → `order_id`). A `(…)` note sets the type, `key`, `required`, `unique`, a unit (`in kg`) or an enum (`one of …`); with no note, the type comes from the name (`placed date` is a date, `stock count` an integer). The verb names the relation (`is placed by` → `PLACED_BY`), `one` makes it many-to-one and `many` many-to-many. `A Product's status is one of …`, `A Shipment is identified by its tracking number` and `A Customer is a person who buys from us` (the description) read too.
-
-There is no preview step for a person to fix. Every sentence has to read, so the reader itself does the checking: an unreadable sentence, a note it does not know, two lines that disagree (`total` is a number on line 2 and a date on line 5), a verb reused for another pair of types, a subtype cycle, or a type named once and one letter off a declared one (`Custmer`) stops the run before extraction, and every problem is listed with its line. A type without a key is a warning. Check a schema on its own with:
-
-```bash
-ontology-anything schema shop.txt          # prints the schema it read as JSON (--yaml for YAML); exit 1 lists every problem
-ontology-anything extract orders.csv --schema shop.txt --offline
-```
-
-Calls go to the model you ask for (`--model`, or `"provider": {"model": ...}` in HTTP and gRPC options), else to `text_model` / `vision_model` / `audio_model` from your config. The Decisions API is optional: set `decision_model` (default `typesafe/jev-1.14`) to get a calibrated relation check, or `decisions_enabled = false` (env `OPENROUTER_DECISION_MODEL=off`). When the gateway has no Decisions API, the first 404 turns it off for the process and extraction continues LLM-only. Benchmark runs pass `pin_models` (`--pin-models` on the CLI, set by `ontology_bench`) to keep the fixed backbone below.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/how-it-works-dark.png">
-  <img src="docs/assets/how-it-works-light.png" alt="grounded_v17 pipeline: upload, backpressure and a BLAKE3 result cache; on a miss, preprocess, then a routing ladder of streaming structured parsers with qualified header resolution, a symbolic fast path with exact Korean stems and clause-boundary parsing, fixed google/gemini-3-flash-preview VLM media consensus with a transcript-only third hearing and two-pass prose extraction with closure_v5 and Stage-4 adjudication, TypeSafe Jev System One Decisions API stages (Discourse Mode Router, 4-regime multi-view self-consistency with Translate-and-Align on Snippet, Entity-First Contrastive + Dual-View Few-Shot CoT + Sentence-Local Jev fusion on Independent EN, Native Korean Few-Shot CoT + Country-to-Org Jev Choice on Independent KO, 3-View Coherent Consensus + geo/nationality pair verifier on Coherent, batched Entity Classifier, batched Relation Verifier, and ordinal Score rubrics), held facts with reasons, Union-Find resolution, zero-call graph hygiene, and a strict zero-UFR grounding gate, into the output format" width="100%">
-</picture>
-
-<details>
-<summary><strong>Stage details</strong></summary>
-
-0. **Preprocess.** Documents become located segments (charts and diagrams on a PDF text page become picture segments that keep their page and box), text is split into sentences, images are downscaled, audio is windowed, and `ffmpeg` pulls keyframes and the audio track from video. Your schema is compiled as given (`strict`, `hybrid`), or induced once from the first chunk (`auto`).
-1. **Structured parsers.** Rust streams CSV, TSV, JSON, JSONL, YAML, TOML, XML, HTML tables and Markdown tables row by row, without loading the whole table. Columns keep the order the author wrote them in, so a `project, lead, organization, tool` row links through `project`, and qualified `<qualifier> <alias>` headers (`office city`, `hq city`) map deterministically to schema entity columns. A model is asked at most once to map headers Rust can't place. Everything else costs zero AI calls.
-2. **Symbolic fast path.** In `strict` mode, the schema compiles into English and Korean rules that pull declarative facts ("Alex Chen leads Core Platform") straight from each sentence, preserving exact Korean stems, conjunctions, and clause boundaries without greedy cross-comma capture. The same pass drops prompt injections, protocol spoofs and metric filler. If a rule matches but a name fails the entity-boundary check, the whole sentence is marked residual instead of half-extracted.
-3. **Media consensus (VLM path).** Images, video keyframes, and audio all use fixed `google/gemini-3-flash-preview`. For audio, a second hearing must confirm each name. For video, a name heard only in the soundtrack must be confirmed by the audio model or spelled the same on screen. A product, project or company name the second hearing spells a few edits apart still counts (`ClaimDesk` / `claim task`). Any disputed name that the two hearings spell differently (`Sarah Cant` / `Sarah Kent`) goes to a lightweight **transcript-only** third hearing: the spelling it shares with a full-size hearing wins, and with no such majority the name stays held. Symbolic rules then run over verified OCR and transcript lines to recover relations without another call.
-4. **Two-pass prose extraction, `closure_v5` & Stage-4 adjudication.** Residual prose runs `google/gemini-3-flash-preview` across Pass 1 (`compact_v4`) and Pass 2 (entity-conditioned relation gleaning + adversarial self-critic), with SimHash near-duplicate skipping and BLAKE3 chunk caching. Every cited entity must appear in its evidence unit, `closure_v5` adds transitive containment, place-event, demonym–country, and org-hierarchy links, and Stage-4 adversarial evidence adjudication prunes unanchored non-entities and unsupported cross-sentence guesses.
-5. **Graph hygiene, nested names & mention review.** With zero AI calls, Rust cleans the graph: anonymized initials keep only the initial (`A 씨` → `A`, `K기자` → `K`), same-type article and initialism variants merge (`the United States`, `U.S.` → `United States`), self-loops and pronoun-only entities of any type move to `held`, Korean titles/possessives/stacked prefixes become verbatim aliases (`김` → `김 선수`, `박씨의 딸` → `박`, `전 전 청장` → `전`), leading Person titles yield bare-name aliases (`Engineer Ingrid Holm` → `Ingrid Holm`), and entities that only ever appear inside a longer extracted name (`Canada` inside `Liberal Party of Canada`, `인천` inside `인천국제공항`) move to `held` with their relations.
-6. **Jev Discourse Mode Router (Stage-5A).** Short single-line paragraphs (`≤ 2` sentences, or `≤ 6` sentences and `≤ 800` chars) route directly to `Snippet` with zero AI calls. Longer prose invokes TypeSafe Jev (`typesafe/jev-1.14`, `ModelProvider::decide_structured()` via OpenRouter `/api/alpha/decisions`) with a `choice` question separating `Coherent` narratives from `Independent` collections of standalone sentences.
-7. **Mode-adaptive recall refinement & Dual-View Few-Shot CoT fusion (Stage-5B).** Using fixed `google/gemini-3-flash-preview`, `Coherent` narratives run document-level missed verbatim entity (`+E`) and missed relation (`+R`) recovery plus CoT relation recovery verified by Jev dual-consensus; `Independent` collections run per-sentence missed verbatim entity (`+E`) recovery without cross-sentence links, and on non-Hangul collections add a diverse Few-Shot CoT View B whose consensus ($A \cap B$) is kept directly while disagreements ($A \triangle B$) are adjudicated sentence-locally by `typesafe/jev-1.14`; `Snippet` paragraphs skip broad recall passes to preserve precision.
-8. **Jev Calibrated Entity Classifier (Stage-5C).** Existing and newly proposed entities are scored in parallel batches of up to 20 `choice` questions over `[schema entity types..., None]` via `typesafe/jev-1.14`. New `+E` additions are admitted only when verbatim-grounded, non-nested inside an existing longer entity, and confirmed with high Jev probability; high-confidence non-entities move to `held` (`low_agreement`) and high-confidence type confusions are retyped.
-9. **Locality filter, Jev Calibrated Relation Verifier & zero-UFR gate (Stage-5D/5E).** On `Independent` collections, cross-sentence relations are dropped with zero AI calls. All remaining existing and newly proposed relations are scored in parallel batches of up to 20 `noul` questions via `typesafe/jev-1.14` using mode- and type-calibrated probability thresholds. Finally, `review_v11::apply` re-verifies grounding within the three-sentence window, achieving **0.000% UFR** across all public benchmarks.
-10. **Held facts, resolve & serialize.** Anything failing evidence, agreement, confidence or schema checks moves to `held` with a structured reason (`evidence_not_found`, `type_conflict`, `low_agreement`, `inferred_only`, `escalation_cap`, `schema_violation`), so nothing is dropped silently. Union-Find merges same-type names and aliases. A `--verifier` other than `exact` re-checks the text facts here, every fact is stamped with its lineage, and common types get their schema.org IRI. Rust-only graphs stream `property_graph` JSON straight from the arena.
-
-Earlier strategies stay registered as baselines: `grounded_v16` (Dual-View Few-Shot CoT + Sentence-Local Jev on `Independent` EN only, without v17's Entity-First Contrastive view, Native Korean Country→Org Jev Choice, Snippet Translate-and-Align, or Coherent 3-View + pair verifier), `grounded_v15` (single-view direct extraction on `Independent` collections without Dual-View Few-Shot CoT + Sentence-Local Jev fusion), `grounded_v14` (first fixed `gemini-3-flash-preview` + TypeSafe `Jev` pipeline before v15's mode-adaptive critics and v16's dual-view fusion), `grounded_v13` (single-family `gemini-3-flash-preview` prose + Stage-5 cross-family adjudicator and disputed-relation logprob verifier), `grounded_v12` (no Stage-5 cross-family adjudicator or calibrated logprob Decision Model), `grounded_v11` (no Stage-4 adversarial evidence adjudication, qualified table-header resolution, or Korean clause-boundary guard), `grounded_v10` (full-schema tie-break prompt, no Korean conjunction stem preservation or zero-UFR grounding gate), `grounded_v9` (no exact Korean symbolic stems, discourse-component gleaning or general mention review), `grounded_v8` (no nested-name check), `grounded_v7` (two-sentence window for every gleaned relation, no tie-break hearing and no possessive or former/current aliases), `grounded_v6` (no relation gleaning, Korean boundary aliases or near-match second hearing), `grounded_v5` (no graph hygiene, alphabetical JSONL columns), `grounded_v4` (single-pass `compact_v4` prose with v4 closure), `grounded_v3` (zero-LLM structured/symbolic fast path + lite prose model), `grounded_v2` (evidence verifier without the symbolic pass or media consensus), and `map_reduce_v1` (two verbose JSON calls per chunk with self-repair). Pick one with `"extraction_strategy"`.
-
-Edit the figure in [docs/how-it-works.html](docs/how-it-works.html) and re-render it with `scripts/render_how_it_works.sh`. New versions ship through `scripts/next_version.sh` (see [Development](#development)).
-
-</details>
-
-## Swap Anything
-
-The algorithm, the evidence check and the output format are three separate dials. Everything between them stays put: file detection, preprocessing, the result cache, schema validation and `held` facts. Trying a new extraction idea, a looser or stricter check, or a new store is one flag, not a migration.
-
-```text
- any input                       any algorithm                                    any output
- text · PDF · HWP · tables  ──▶  grounded_v17 (default)       ──▶  OntologyIR  ──▶  property_graph     → graph APIs, RAG
- code · chats · ZIP · ICS        grounded_v16 … map_reduce_v1                       json_ld · turtle   → RDF triple stores
- image · audio · video           ./my_algo.py · .js · binary                        neo4j_csv          → neo4j-admin import
-                                                                                    graphml · mermaid  → Gephi, yEd, Markdown
-                                                                                    auto_ontology_mcp  → MCP knowledge store
-```
-
-```bash
-# Same file, another algorithm
-ontology-anything extract notes.txt --strategy grounded_v16
-ontology-anything extract notes.txt --strategy ./my_algo.py
-
-# Same file, another evidence check
-ontology-anything extract notes.txt --verifier fuzzy
-ontology-anything extract notes.txt --verifier ./my_check.py
-
-# Same file, another output
-ontology-anything extract notes.txt -f json_ld
-ontology-anything extract notes.txt -f turtle -o notes.ttl
-ontology-anything extract notes.txt -f neo4j_csv -o import/       # nodes.csv, relationships.csv, meta.json, schema.ogs.json
-ontology-anything extract notes.txt --strategy ./my_algo.py -f auto_ontology_mcp
-```
-
-| | Algorithm | Evidence check | Output format |
-|---|---|---|---|
-| **Per request** | `--strategy` on the CLI, `extraction_strategy` over HTTP and gRPC | `--verifier` on the CLI, `verifier` over HTTP and gRPC | `-f` on the CLI, `output_format` over HTTP and gRPC |
-| **What you can pick** | 17 built-in strategies, plus any program registered in the config | `exact`, `fuzzy`, `off`, plus any program registered in the config | `property_graph`, `json_ld`, `turtle`, `neo4j_csv`, `graphml`, `mermaid`, `auto_ontology_mcp` |
-| **Make it the default** | `[pipeline] default_strategy` or `ONTOLOGY_DEFAULT_STRATEGY` | `exact` unless the request names another | `property_graph` unless the request names another |
-| **Add your own** | A script in any language that reads JSON on stdin and prints entities and relations. No rebuild. [Guide](#bring-your-own-algorithm) | A script that reads the source text and the claims as JSON and prints a verdict per claim. [Protocol](examples/plugins/README.md#verifiers) | One serializer in `src/serializer/` that reads `OntologyIR`, plus an `OutputFormat` variant and its `-f` value. HTTP and gRPC take it by name, and no strategy changes. |
-
-`exact` is the check every strategy already runs, so choosing it changes nothing. Any other verifier re-checks each text fact against the source after the strategy is done, and can also bring back a fact the strategy held only because its quote was not found word for word. Facts read from pictures, audio and video are not text quotes, so they pass through unchanged.
-
-Every algorithm writes the same `OntologyIR`, and every format reads only that, so any pairing works. [`tests/swap_matrix.rs`](tests/swap_matrix.rs) runs built-in and bring-your-own strategies into all seven formats, offline, on every CI run.
-
-## Output Formats
-
-One internal `OntologyIR`, seven projections. Pick with `-f` on the CLI or `output_format` over HTTP and gRPC. Each serializer reads only the IR, so every algorithm fills every format.
-
-| Format | Built for | What you get |
-|---|---|---|
-| `property_graph` | Graph APIs, RAG, general use | JSON: `meta` `schema` `entities` `relations` `proposed_extensions`. `meta.contract` and `meta.contract_version` name the shape ([pinned example](tests/fixtures/property_graph/example.json)). Since 1.1 each `schema.entity_types[]` also has `auto_ontology_mcp: {table, columns}`, the table and column names the same input gets in auto-ontology-mcp. Since 1.2 each `held[]` relation names both ends: `source_name`, `target_name`, `source_type`, `target_type`, and `source_id` / `target_id` when that end is in `entities`. Since 1.3 an entity or relation the source corrected or withdrew has `status` (`superseded` or `retracted`) and, when withdrawn, `retracted_reason`; a current fact has neither |
-| `json_ld` | Semantic Web, RDF triple stores (`--base-iri` sets the namespace) | JSON: `@context` `meta` `schema` `@graph` |
-| `turtle` | RDF triple stores, SPARQL endpoints (`--base-iri` sets the namespace) | Turtle text: an `oa:ExtractionRun` node for the run, one subject per entity, relations as predicates and as `rdf:Statement`s. Every source location is an `oa:locator` value and every verified quote an `oa:evidence` value, on entities and statements alike |
-| `neo4j_csv` | `neo4j-admin database import full` | `nodes.csv` (`id:ID`, `:LABEL`, typed properties) and `relationships.csv` (`:START_ID`, `:END_ID`, `:TYPE`), each ending in `locators` and `evidences` columns (JSON lists of every source location and quote), plus `meta.json` with the run's meta and `schema.ogs.json`, the schema as a [Neo4j Ontology Graph Specification](https://neo4j.com/docs/ontology-graph-spec/) 3.0.0 model: labels with their parents as implied labels, relationship types with their properties, property types, keys, `must_exist`, `unique`, `pattern`, `one_of` and the relationship counts of a cardinality. What Neo4j has no field for (relation inheritance, `disjoint_with`, `same_as`, units, the other rules) goes under `extensions.custom.ontology_anything`, so `--schema` reads the file back as the same schema. `schema my.linkml.yaml --ogs` writes the same model from any schema, without data. With `-o DIR` the CLI writes the files and logs the import command. |
-| `graphml` | Gephi, yEd, Cytoscape, NetworkX | GraphML XML with declared keys, run metadata on the graph. Nodes and edges carry `locators` and `evidences` keys (JSON lists) next to the first `locator` and `evidence` |
-| `mermaid` | Diagrams in Markdown, GitHub, docs | `graph LR` text with `%%` metadata lines and a `%% provenance.<node or edge>: page 3; page 9` line per fact (quotes are left out) |
-| `auto_ontology_mcp` | [auto-ontology-mcp](https://github.com/gogoymh/auto-ontology-mcp) knowledge stores | JSON: `meta` `source` `entities` `records` `concepts` `passages` `glossary` |
-
-### Lineage and source tags
-
-Every entity and relation, in every format, says where it came from and what let it through:
-
-| Field | What it holds |
-|---|---|
-| `source_blake3` | BLAKE3 hash of the input bytes |
-| `strategy` | The algorithm that found the fact |
-| `models` | Every model the fact's part of the input was sent to (`deterministic` when no model was called) |
-| `accepted_by` | The check that kept it: `symbolic_parser`, `exact_quote_verifier`, `fuzzy_quote_verifier`, `vision_model`, `media_model`, `decision_model`, `unchecked`, or `plugin:<name>` |
-
-It is `lineage` in `property_graph` and `json_ld`, `oa:source_blake3` / `oa:strategy` / `oa:model` / `oa:accepted_by` in `turtle`, extra columns in `neo4j_csv`, extra keys in `graphml`, `%% lineage.` comments in `mermaid`, and a `_note` on each `auto_ontology_mcp` record plus a Lineage section in each concept. All of it is additive: readers of the old output keep working.
-
-A fact merged from page 3 and page 9 keeps both pages in every format, and so does each relation:
-
-| Format | Every source location | Every verified quote |
-|---|---|---|
-| `property_graph`, `json_ld` | `provenance[]` | `provenance[].evidence` |
-| `turtle` | `oa:locator` (one value each) | `oa:evidence` (one value each) |
-| `neo4j_csv` | `locators` column | `evidences` column |
-| `graphml` | `locators` key | `evidences` key |
-| `mermaid` | `%% provenance.` comment | not carried |
-| `auto_ontology_mcp` | first one only (`_locator` is one string by contract) | first one only |
-
-What a format cannot carry is counted, not guessed. `--loss-report` prints a JSON report to stderr and leaves the output as it is; over HTTP and gRPC, `"loss_report": true` in the options puts it in `meta.loss_report` (an HTTP text format then answers with its JSON envelope). The report reads the output back fact by fact and gives `kept` of `total` for `provenance_locators`, `provenance_evidence`, `temporal` and `inheritance`, with a `losses[]` item for each shortfall:
-
-```bash
-ontology-anything extract examples/team.csv --offline -f mermaid --loss-report > team.mmd
-# {"format":"mermaid","lossless":false,"provenance_locators":{"kept":17,"total":17},
-#  "provenance_evidence":{"kept":0,"total":17},"losses":[{"feature":"provenance_evidence","count":17,...}],...}
-```
-
-For `neo4j_csv` the report also has an `ogs` section. For each schema feature (entity and relation types, properties, relation properties, keys, `required`, enums, units, inheritance, cardinality, rules and so on) it gives `kept` of `total`, read back from `schema.ogs.json`, and `native`: how many of them sit in Neo4j's own fields rather than only in `extensions.custom.ontology_anything`, which Neo4j itself does not read.
-
-Without the flag, the output bytes and the cache key are the same as before.
-
-`--source-tag key=value` (repeat it for more, or `"source_tags": {...}` in HTTP and gRPC options) labels the input, for example `--source-tag kind=web --source-tag trust=low`. The tags come back unchanged in `meta.source_tags` and in each format's run metadata, including `source.tags` for auto-ontology-mcp. The engine never reads them, so they never change what is extracted: weighing sources against each other is the store's job.
-
-Common types are linked to [schema.org](https://schema.org) from a built-in table with no model call (`Person` is `https://schema.org/Person`, `WORKS_FOR` is `https://schema.org/worksFor`). An `iri` you set in the schema always wins. Each `iri` in the output schema says where it came from: `"iri_source": "user"` for one you wrote, `"builtin"` for a guess from the table, so two groups that use the same name for different things can tell a declared mapping from a guess. JSON-LD declares every type and relation under your own vocabulary (`<base>vocab:`) and puts subclass, domain and range there; the public term is joined by one `owl:equivalentClass` / `owl:equivalentProperty` line and never gets a rule schema.org did not state.
-
-Text formats come back raw from the CLI and from HTTP sync calls (`text/turtle`, `application/graphml+xml`, `text/vnd.mermaid`). Async jobs and gRPC return them in a JSON envelope (`format`, `media_type`, `meta`, `content`; `files` for `neo4j_csv`), so results stay one type everywhere. Ids in the graph formats are hashes of type and key, the same in every document.
-
-Sample input for the outputs below:
-
-```text
-Alex Chen (CTO) architected the Rust-based Ontology Engine v1, and the Core Platform Team
-took ownership of the end-to-end multimodal pipeline powered by OpenRouter.
-```
-
-<details>
-<summary><strong><code>property_graph</code></strong> example</summary>
-
-```json
-{
-  "meta": {
-    "contract": "ontology-anything-property-graph",
-    "contract_version": "1.3",
-    "input_modality": "text",
-    "schema_mode": "hybrid",
-    "extraction_strategy": "grounded_v17",
-    "cache_hit": false,
-    "provider": "openrouter",
-    "model_used": "google/gemini-2.5-flash-lite",
-    "elapsed_ms": 380,
-    "ai_calls": 1,
-    "route": "small"
-  },
-  "schema": {
-    "entity_types": [
-      { "name": "Person", "iri": "https://schema.org/Person", "iri_source": "builtin", "keys": ["name"], "properties": { "name": { "type": "string", "required": true } },
-        "auto_ontology_mcp": { "table": "persons", "columns": { "name": "name" } } }
-    ],
-    "relation_types": [{ "name": "DESIGNS", "source": "Person", "target": "Project" }],
-    "constraints": []
-  },
-  "entities": [
-    {
-      "id": "ent_1",
-      "type": "Person",
-      "properties": { "name": "Alex Chen", "role": "CTO" },
-      "provenance": [
-        { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
-    },
-    {
-      "id": "ent_2",
-      "type": "Project",
-      "properties": { "name": "Ontology Engine", "language": "Rust", "status": "active" },
-      "provenance": [
-        { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
-    },
-    {
-      "id": "ent_3",
-      "type": "Organization",
-      "properties": { "name": "Core Platform Team", "kind": "engineering" },
-      "provenance": [
-        { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
-    }
-  ],
-  "relations": [
-    {
-      "id": "rel_1",
-      "type": "DESIGNS",
-      "source_id": "ent_1",
-      "target_id": "ent_2",
-      "properties": {},
-      "provenance": [
-        { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
-    },
-    {
-      "id": "rel_2",
-      "type": "OWNED_BY",
-      "source_id": "ent_2",
-      "target_id": "ent_3",
-      "properties": {},
-      "provenance": [
-        { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
-    }
-  ],
-  "proposed_extensions": {
-    "entity_types": [
-      {
-        "name": "ExternalService",
-        "description": "External AI model router",
-        "suggested_entities": [{ "name": "OpenRouter" }]
-      }
-    ],
-    "relation_types": [
-      { "name": "USES_SERVICE", "source": "Project", "target": "ExternalService" }
-    ]
-  },
-  "held": [
-    {
-      "kind": "relation",
-      "type": "OWNED_BY",
-      "name": "OpenRouter Adapter -> Core Platform Team",
-      "reason": "schema_violation",
-      "source_name": "OpenRouter Adapter",
-      "source_type": "ExternalService",
-      "target_id": "ent_3",
-      "target_name": "Core Platform Team",
-      "target_type": "Organization",
-      "provenance": { "modality": "text", "chunk_id": 0, "evidence": "the OpenRouter Adapter, owned by the Core Platform Team", "verified": true }
-    }
-  ]
-}
-```
-
-</details>
-
-<details>
-<summary><strong><code>json_ld</code></strong> example</summary>
-
-Every key maps to an IRI through `@context`, so an RDF parser keeps every value and quote. Entity IRIs are `<base>entity/<type>_<hash of type and key>`: the same company gets the same IRI in every document. Each relation is also an `rdf:Statement` that carries its quote and confidence, and the schema is declared as `rdfs:Class` / `owl:ObjectProperty` / `owl:DatatypeProperty` with domain and range, all under your own vocabulary. Facts read the public term (`"@type": "Person"` is `schema:Person`), which the class joins with one `owl:equivalentClass` line.
-
-```json
-{
-  "@context": {
-    "@vocab": "https://kg.example.com/vocab#",
-    "Person": "https://schema.org/Person",
-    "Project": "https://kg.example.com/vocab#Project",
-    "leads": { "@id": "https://kg.example.com/vocab#leads", "@type": "@id" },
-    "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
-    "owl": "http://www.w3.org/2002/07/owl#",
-    "xsd": "http://www.w3.org/2001/XMLSchema#"
-  },
-  "meta": { "extraction_strategy": "grounded_v17", "schema_mode": "hybrid", "ai_calls": 0, "route": "deterministic" },
-  "@graph": [
-    {
-      "@id": "https://kg.example.com/entity/person_30b089fe0016",
-      "@type": "Person",
-      "name": "Alex Chen",
-      "role": "CTO",
-      "leads": [{ "@id": "https://kg.example.com/entity/project_77f7d7a58fac" }],
-      "provenance": [{ "modality": "text", "char_start": 42, "char_end": 51, "evidence": "Alex Chen", "verified": true }]
-    },
-    {
-      "@id": "https://kg.example.com/relation/rel_1",
-      "@type": "rdf:Statement",
-      "rdf:subject": { "@id": "https://kg.example.com/entity/person_30b089fe0016" },
-      "rdf:predicate": { "@id": "https://kg.example.com/vocab#leads" },
-      "rdf:object": { "@id": "https://kg.example.com/entity/project_77f7d7a58fac" },
-      "evidence": "Alex Chen | Ontology Engine",
-      "confidence": 1.0
-    },
-    {
-      "@id": "https://kg.example.com/vocab#Person",
-      "@type": ["rdfs:Class", "owl:Class"],
-      "owl:equivalentClass": [{ "@id": "https://schema.org/Person" }]
-    },
-    {
-      "@id": "https://kg.example.com/vocab#leads",
-      "@type": ["rdf:Property", "owl:ObjectProperty"],
-      "rdfs:domain": { "@id": "https://kg.example.com/vocab#Person" },
-      "rdfs:range": { "@id": "https://kg.example.com/vocab#Project" }
-    }
-  ]
-}
-```
-
-</details>
-
-<details>
-<summary><strong><code>auto_ontology_mcp</code></strong> example</summary>
-
-```json
-{
-  "meta": {
-    "input_modality": "text",
-    "schema_mode": "hybrid",
-    "extraction_strategy": "grounded_v17",
-    "cache_hit": false,
-    "provider": "openrouter",
-    "model_used": "google/gemini-2.5-flash-lite",
-    "elapsed_ms": 380,
-    "ai_calls": 1,
-    "route": "small",
-    "contract": "auto-ontology-mcp",
-    "contract_version": "1.6"
-  },
-  "source": {
-    "title": "Architecture Review Note",
-    "kind": "text",
-    "author": "Alex Chen"
-  },
-  "entities": [
-    {
-      "name": "Person",
-      "table": "persons",
-      "description": "Team member or stakeholder mentioned in the source",
-      "keys": ["name"],
-      "columns": [
-        { "name": "name", "type": "text", "display_name": "Name", "required": true },
-        { "name": "role", "type": "text", "display_name": "Role", "required": false }
-      ]
-    }
-  ],
-  "records": [
-    {
-      "entity": "Person",
-      "on_conflict": "update",
-      "create_missing_refs": true,
-      "records": [
-        {
-          "name": "Alex Chen",
-          "role": "CTO",
-          "_locator": "chars 0-165",
-          "_evidence": "Alex Chen (CTO) architected the Rust-based Ontology Engine v1."
-        }
-      ]
-    }
-  ],
-  "concepts": [
-    {
-      "name": "Alex Chen",
-      "description": "Alex Chen (Person)",
-      "locator": "chars 0-165",
-      "evidence": "Alex Chen (CTO) architected the Rust-based Ontology Engine v1.",
-      "relations": [
-        {
-          "relation": "designs",
-          "target": "Ontology Engine",
-          "description": "designs -> Ontology Engine"
-        }
-      ]
-    }
-  ],
-  "passages": [],
-  "glossary": []
-}
-```
-
-</details>
-
-## Works with auto-ontology-mcp
-
-[**auto-ontology-mcp**](https://github.com/gogoymh/auto-ontology-mcp) gives Claude, ChatGPT, Codex, and any MCP client a knowledge store they can count, search, and cite with SQL. Ontology Anything fills it. Ask for `"output_format": "auto_ontology_mcp"` and every key in the response is already the argument of an auto-ontology-mcp tool: no glue code, no prompt to rewrite it.
-
-```text
-meeting.txt · diagram.png · standup.wav · demo.mp4
-        │
-        ▼  Ontology Anything  ──"output_format": "auto_ontology_mcp"──▶  auto-ontology-mcp
-                                                                    └─ SQL · full-text search · Obsidian vault
-```
-
-| Response key | auto-ontology-mcp tool | What lands in the store |
-|---|---|---|
-| `entities` | `define_entity` | Typed tables with natural keys |
-| `records` | `add_records` | Rows that upsert by key, each with `_locator` and `_evidence` |
-| `concepts` | `save_concept` | Linked concepts with typed relations, and on each entity Term its relation types, `is_a` for `subclass_of` and the IRIs you declared |
-| `passages` | `save_passages` | Full-text indexed excerpts |
-| `glossary` | `save_glossary` | Abbreviations and jargon |
-| `source` | `source` of `add_records`, `save_concept`, `save_passages` | Where every fact came from |
-
-**A versioned contract.** Every `auto_ontology_mcp` response carries `meta.contract: "auto-ontology-mcp"` and `meta.contract_version: "1.6"` (1.1 adds lineage notes and `source.tags`; 1.2 adds the schema on the entity Terms and lists in `meta.warnings` what the store cannot keep; 1.3 adds `define_entity.ontology` for type-level rules, column `key` and `constraints`, `source.authority` when `source.tags` contains `authority`, `source.uri` from `--source-uri` / `options.source_uri` / URL inputs / `source.tags.uri`, record `_valid_from` / `_valid_until` metadata, and narrows `meta.warnings` to rules the store still drops such as non-ref relation cardinality and relation-level constraints; 1.4 adds fact status, synced with auto-ontology-mcp `3db7a228`: a record the source corrected carries `_status: "superseded"`, one it withdrew `_status: "retracted"` and `_retracted_reason`, and a `save_concept` relation carries `status`, `retracted_reason`, `valid_from` and `valid_until`; 1.5, synced with auto-ontology-mcp `a6b38a2` (AOM-231), sends each superseded or retracted version as its own row with `_superseded_by`; 1.6, synced with auto-ontology-mcp `6fe8bc3` (AOM-239), gives an Obsidian note `source.kind: "note"`, `source.original` set to its path in your vault, and passages and `links_to` relations shaped like those `index_vault` writes; every older field is unchanged). A status comes from the document, never from the model alone: the model is asked for it only when the document has correction or withdrawal words (`corrected`, `amendment`, `withdrawn`, `정정`, `취소`, `철회`), and a mark stays only when its quote or sentence says so; a relation or record version whose `valid_until` ends where another of its key starts is marked `superseded` without a model. Each `add_records` batch sends the current records first, then every superseded or retracted version as a row of its own with its `_status`, `_retracted_reason`, `_valid_from` / `_valid_until` and `_superseded_by: {"keys": {"name": "Rent"}}`, naming the current record of its key. The store matches keys to the current row only, so an old value never overwrites it: `trilogy ingest` lists it in `stale_facts`. A retired row lands only on a retired row with the same values, so every `--on-conflict` mode sends it. In the store the old rent is a `superseded` row that points at the current one, the withdrawn fare a `retracted` row, and `WHERE _status NOT IN ('superseded','retracted')` (or `run_sql(current=true)`) sums only the current facts. [`tests/trilogy_fact_status.rs`](tests/trilogy_fact_status.rs) checks this on a month of expenses: rent corrected from 1,000 to 1,200 and a 50 taxi fare withdrawn add up to 1,500, not 2,550. A table's partition key, synced with auto-ontology-mcp `b4600930` (AOM-243), travels the same way as `{"kind": "partition_key", "params": {"properties": ["created_at"]}}`; it is a storage hint, not a rule, so `property_graph` writes it as `partition_key` on `schema.entity_types[]` (omitted when empty, never in `schema.constraints[]`), both shapes read back through `--schema`, and neither contract version changes, since only a schema that states it gets the key. A foreign key over several columns travels in the source type's `define_entity.ontology.constraints` as `{"kind": "foreign_key", "params": {"relation", "references", "constraints": ["lines(a, b) → pairs(x, y)"], "key_columns"}}`, which the store keeps as given and `--schema` reads back onto the relation; an `export_ontology` whose `relationships` name their keys under `constraints` gives one relation type per key. [`tests/aom_contract.rs`](tests/aom_contract.rs) checks each emitted object against the real argument schemas of `define_entity`, `add_records`, `save_concept`, `save_passages`, `save_glossary`, `ingest_ontology_anything` and `export_ontology`, copied from the auto-ontology-mcp repository into `tests/fixtures/aom/`, verifies the `trilogy.parse_payload` ingestion invariants, and checks that the same company named in two different documents gets the same key and the same id.
-
-**Your Obsidian vault, read once.** A note with frontmatter or `[[wikilinks]]` is read with zero model calls: `[[links]]` become `links_to`, heading sections become passages that line up with the store's `[[Note#Heading]]` links. Point `--vault-root` at your vault (HTTP/gRPC: `options.vault_root`, with the note named by its vault path; the CLI also uses `AUTO_ONTOLOGY_VAULT` when that folder holds the input). The note then carries its vault path as `source.original`, and `index_vault` lists it under `already_modeled` instead of adding it a second time. A note outside the vault gets no `original`.
-
-```bash
-ontology-anything extract ~/vault/Projects/Alpha.md --offline -f auto_ontology_mcp --vault-root ~/vault -o alpha.json
-auto-ontology-mcp trilogy ingest alpha.json
-auto-ontology-mcp index-vault   # Projects/Alpha.md: already_modeled, not indexed twice
-```
-
-**Keys it already knows.** Pass the entities your store already holds and the same thing comes back under the same name and key, whatever the document called it:
-
-```bash
-ontology-anything extract minutes.pdf --known-entities known.yaml -f auto_ontology_mcp
-```
-
-```yaml
-# known.yaml
-- type: Organization
-  name: Acme Corporation
-  aliases: [Acme, ACME Corp]
-  keys: { ticker: ACME }
-```
-
-Over HTTP and gRPC the same list goes in `"known_entities"` of the options. Both `--known-entities` and API `"known_entities"` also unwrap `export_ontology(known_entities=true)` tool replies (`{"format": "json"|"yaml", "document": "..."}`). The export's `retired_entities` (superseded or retracted rows) never become current known entities: an old name that differs from its successor's becomes an alias of the successor, the rest are only counted, and `meta.warnings` gives both counts. `--schema` also takes a schema exported from auto-ontology-mcp (`export_ontology`, a list of `define_entity` objects, or a whole `auto_ontology_mcp` response): columns become properties, `keys` stay keys, `enum_values` stay enum values, and each `ref:<Entity>` column becomes a relation. Links between entity Terms come back too: `is_a` as `subclass_of`, `same_as` as `same_as` (the mappings Meta Ontology Lean writes), and any other verb as a relation type. So a store that took this tool's output gives back the same relation types, and extracting again yields the same relations. Rules come along too: a Term, its `spec`, or its `ontology` block may write `subclass_of`, `disjoint_with`, `same_as`, `iri`, `key`, `enum`, `unit`, `cardinality` and `constraints`, a column `key`, `enum`, `unit`, `unique`, `pattern`, `min`, `max`, `constraints`, `iri`, `same_as`, `subclass_of` and, on a ref column, `cardinality` (string or `{min, max}`), and a join between two entity tables gives its ref column's cardinality. Whatever the export holds that the reader skips, such as an unknown rule key, a free-text constraint the schema cannot check or links between concepts, is printed on stderr and listed in `meta.warnings` by kind and count.
-
-**Single-call ingestion, revision tracking and conflict policy.** Pass `--source-uri` (or `"source_uri"` in HTTP/gRPC options; URL inputs set it automatically) so `auto-ontology-mcp` deduplicates sources by `source.uri` first and tracks document revisions when a file is re-extracted. Control batch ingestion behavior with `--on-conflict <update|skip|error|flag>` (use `flag` to preserve cross-source conflicts and mark rows disputed; default `update`) and `--create-missing-refs <true|false>` (or `--no-create-missing-refs`; default `true`), or pass `"on_conflict"` and `"create_missing_refs"` in HTTP/gRPC options. Load the entire `auto_ontology_mcp` JSON in one step with the `ingest_ontology_anything` MCP tool or the CLI:
-
-```bash
-ontology-anything extract datasets/sample/files/architecture_meeting.txt \
-  -f auto_ontology_mcp \
-  --title "Architecture Review" \
-  --source-uri https://docs.example.com/architecture-review \
-  --on-conflict flag \
-  --create-missing-refs false \
-  -o review.json
-
-auto-ontology-mcp trilogy ingest review.json
-```
-
-Or over HTTP:
-
-```bash
-curl -X POST localhost:8080/v1/ontology/extract \
-  -F "file=@datasets/sample/files/architecture_meeting.txt;type=text/plain" \
-  -F 'options={"output_format":"auto_ontology_mcp","source_title":"Architecture Review","source_uri":"https://docs.example.com/architecture-review","on_conflict":"flag","create_missing_refs":false}' > review.json
-```
-
-Once ingested, `auto-ontology-mcp` can run `audit_rules` against column constraints (including Rust Unicode category patterns), trace downstream changes with `analyze_impact`, and selectively refresh affected records with `revalidate_impacted`. Every row keeps the locator and quote it came from, so later answers cite the original. [Full example](#output-formats)
-
-### Meta Ontology Lean
-
-[**Meta Ontology Lean**](https://github.com/gogoymh/meta-ontology-lean) reads the `property_graph` output of several groups and checks the mappings that connect their ontologies with Lean. It keeps [`tests/fixtures/property_graph/example.json`](tests/fixtures/property_graph/example.json) as its copy of the contract, and [`tests/property_graph_contract.rs`](tests/property_graph_contract.rs) fails here before the shape can drift from it. It reads each `different_from` constraint in `schema.constraints` as one `diffInd` rule per pair of members, and `meta-ontology export --to ontology-anything` writes `different_from`, `unique` and `irreflexive` constraints back, which `--schema` loads without warnings ([`different_from.json`](tests/fixtures/property_graph/different_from.json) is the pinned copy). `ontology-anything` also reads `meta-ontology concepts` outputs directly: pass the exported shared schema (`schema.json` or `concepts.json`, including `relation_types`) to `--schema` or `ontology_schema`, and pass the canonical entity list (`known_entities.json` or `concepts.json`, including `member_types`) to `--known-entities` or `known_entities`. Since MOL-100 (`2e759b67`) Meta Ontology Lean's judge and KB search infer over symmetric, transitive and inverse properties, and the Turtle and JSON-LD outputs now declare them (`owl:SymmetricProperty`, `owl:TransitiveProperty`, `owl:inverseOf` from the `symmetric`, `transitive` and `inverse_of` constraints), so those rules reach MOL's reasoner. Since MOL-116 (`d78686c6`) MOL's `property_graph` reader also reads the `symmetric`, `transitive`, `inverse_of`, `asymmetric` and `property_chain` constraints and relation `disjoint_with` as rules, and gives a `one_to_one` or `one_to_many` relation an inverse with at most one value per target. `meta-ontology export --to ontology-anything` writes them all back, and `--schema` loads that export without a warning ([`relation_characteristics/`](tests/fixtures/meta_ontology/relation_characteristics/) is the pinned export).
-
-Since MOL-96 (`918be7a`) Meta Ontology Lean reads the SHACL shapes the Turtle output writes (`sh:minCount`, `sh:maxCount`, `sh:class`, `sh:datatype`, `sh:in`) and checks `property_graph` `required` properties, relation `cardinality` and `relation_count` constraints in closed world. The Lean kernel proves each output's whole break list as a theorem, with no break missing and none extra. Every item of `constraint_violations` carries a `level` (`kernel proof` or `execution check`) and a `witness` whose `fact` is the position of the breaking fact in the graph; the same input writes `entities` and `relations` in the same order on every run, so that position does not move. An output with more than 300 facts, more than 2,500 for facts × (shapes + 1), or more than 100 breaks stays at `execution check`. MOL's shapes read back through `--schema` with no warning ([`closed_world/`](tests/fixtures/property_graph/closed_world/)). Since MOL-95 (`f97976a`) MOL also checks the `sh:pattern` / `sh:flags`, date and string bounds, `sh:qualifiedValueShape` and `sh:lessThan` rules in those shapes, and the Turtle output now writes them: a class-qualified `relation_count` as `sh:qualifiedValueShape`, `less_than` as `sh:lessThan` or `sh:lessThanOrEquals`, and a pattern's leading `(?i)` as `sh:flags`. A pattern with syntax MOL's XPath regex does not read (`\p{..}`, `\b`, backreferences, lazy quantifiers, lookaround, named groups) gets a `warn` log line and a `#` comment above its shape. Since MOL-116 (`d78686c6`) MOL leaves `superseded` and `retracted` facts, and the relations that end at them, out of every check and counts them in `retired_facts` of its `report.json`; this engine's validator leaves them out of cardinality, disjoint relation, asymmetric, irreflexive, `property_chain`, `relation_count` and `different_from` checks the same way. `--current-only` (`"current_only": true` over HTTP and gRPC) is only needed for consumers that ignore `status`: it drops those facts from `property_graph`, and one `meta.warnings` line counts what was left out.
-
-Since MOL-118 (`c0fdada9`) Meta Ontology Lean also checks real data, 540 ESWC 2023 things its `bench/realdata` typed into each OAEI Conference ontology with a one-off script; `extract entities.json --type-entities --schema conference.owl` makes those cases here, one `property_graph` entity per key and class, keyed by `key`. Answers that name an unknown class or two disjoint classes go back to the model once and are dropped if still wrong, with the counts in `meta.entity_typing` (HTTP and gRPC: `"entity_typing": {"batch_size": 45}`).
-
-## Benchmarks
-
-> [!NOTE]
-> We're still improving the extraction algorithms, and we update the scores below whenever a release moves them, so expect them to keep going up. Full results and methodology are in [docs/benchmark-results.md](docs/benchmark-results.md).
-
-### Public Benchmarks (Re-DocRED · KLUE-NER · CrossRE · RED-FM)
-
-To test generalization on real-world prose nobody here authored, we score every strategy on **200 human-annotated documents from four established public benchmarks across seven languages**: the first 60 English Wikipedia documents of the [Re-DocRED](https://github.com/tonytan48/Re-DocRED) test set (666 entities, 641 relations), 200 Korean sentences from [KLUE-NER](https://github.com/KLUE-benchmark/KLUE) dev, five per document (331 entities), 250 English Wikipedia sentences from [CrossRE](https://github.com/mainlp/CrossRE) test across politics, natural science, music, literature and AI, five per document (790 entities, 145 relations), and 50 multilingual Wikipedia paragraphs from [RED-FM](https://huggingface.co/datasets/Babelscape/REDFM) test across German, Spanish, French, Italian and Chinese (155 entities, 36 relations). Documents are taken in file order, never cherry-picked. Real OpenRouter responses are recorded once into `datasets/open/cassettes` and replayed offline.
-
-| Strategy | Re-DocRED Ent F1 | Re-DocRED Rel F1 | KLUE-NER Ent F1 | CrossRE Ent F1 | CrossRE Rel F1 | RED-FM Ent F1 | RED-FM Rel F1 | Relaxed Ent F1 (Re-DocRED / KLUE / CrossRE / RED-FM) | Unsupported facts | AI cost / doc |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `map_reduce_v1` (v1) | 0.711 | 0.256 | 0.696 | 0.748 | 0.303 | 0.676 | 0.198 | 0.756 / 0.814 / 0.769 / 0.702 | 10.09% | $0.005990 |
-| `grounded_v2` (v2) | 0.695 | 0.241 | 0.553 | 0.685 | 0.214 | 0.550 | 0.143 | 0.752 / 0.691 / 0.735 / 0.572 | **0.00%** | **$0.000177** |
-| `grounded_v3` (v3) | 0.697 | 0.240 | 0.553 | 0.685 | 0.214 | 0.550 | 0.143 | 0.754 / 0.691 / 0.735 / 0.572 | **0.00%** | **$0.000177** |
-| `grounded_v4` (v4) | 0.865 | 0.507 | 0.771 | 0.780 | 0.329 | 0.670 | 0.250 | 0.877 / 0.847 / 0.810 / 0.705 | 1.15% *(0.00% KO)* | $0.001423 |
-| `grounded_v5` (v5) | 0.866 | 0.512 | 0.783 | 0.777 | 0.338 | 0.682 | 0.192 | 0.880 / 0.848 / 0.804 / 0.723 | 0.03% *(0.00% KO)* | $0.002387 |
-| `grounded_v6` (v6) | 0.867 | 0.515 | 0.793 | 0.776 | 0.337 | 0.682 | 0.193 | 0.882 / 0.848 / 0.803 / 0.723 | 0.03% *(0.00% KO)* | $0.002387 |
-| `grounded_v7` (v7) | 0.867 | 0.544 | 0.811 | 0.776 | 0.303 | 0.682 | 0.174 | 0.882 / 0.848 / 0.803 / 0.723 | 0.03% *(0.00% KO)* | $0.002836 |
-| `grounded_v8` (v8) | 0.867 | 0.549 | 0.817 | 0.776 | 0.312 | 0.682 | 0.178 | 0.882 / 0.848 / 0.803 / 0.723 | 0.03% *(0.00% KO)* | $0.002836 |
-| `grounded_v9` (v9) | 0.872 | 0.558 | 0.829 | 0.782 | 0.323 | 0.681 | 0.180 | 0.885 / 0.851 / 0.809 / 0.722 | 0.03% *(0.00% KO)* | $0.002836 |
-| `grounded_v10` (v10) | 0.874 | 0.559 | 0.829 | 0.782 | 0.326 | 0.681 | 0.182 | 0.885 / 0.851 / 0.809 / 0.722 | 0.03% *(0.00% KO)* | $0.002836 |
-| `grounded_v11` (v11) | 0.874 | 0.560 | 0.829 | 0.782 | 0.326 | 0.681 | 0.182 | 0.885 / 0.851 / 0.809 / 0.722 | **0.00%** *(0.00% KO)* | $0.002836 |
-| `grounded_v12` (v12) | 0.876 | 0.563 | 0.829 | 0.802 | 0.336 | 0.691 | 0.216 | 0.887 / 0.852 / 0.830 / 0.734 | **0.00%** *(0.00% KO)* | $0.003621 |
-| `grounded_v13` (v13) | 0.876 | 0.564 | 0.830 | 0.804 | 0.338 | 0.693 | 0.218 | 0.887 / 0.853 / 0.833 / 0.735 | **0.00%** *(0.00% KO)* | $0.004208 |
-| `grounded_v14` (v14) | 0.888 | 0.599 | 0.835 | 0.871 | 0.455 | 0.710 | 0.360 | **0.899** / 0.889 / 0.905 / 0.748 | **0.00%** *(0.00% KO)* | $0.002490 |
-| `grounded_v15` (v15) | **0.889** | 0.618 | 0.854 | 0.886 | 0.488 | 0.726 | **0.386** | 0.898 / 0.884 / 0.920 / 0.765 | **0.00%** *(0.00% KO)* | $0.003326 |
-| `grounded_v16` (v16) | **0.889** | 0.618 | 0.854 | 0.894 | 0.549 | 0.726 | **0.386** | 0.898 / 0.884 / 0.917 / 0.765 | **0.00%** *(0.00% KO)* | $0.004456 |
-| **`grounded_v17` (default)** | **0.889** | **0.620** | **0.880** | **0.895** | **0.586** | **0.736** | **0.386** | 0.898 / **0.910** / **0.923** / **0.775** | **0.00%** *(0.00% KO)* | $0.007389 |
-
-Entity and relation F1 use exact name matching, as the benchmarks do. The relaxed column also accepts a name that contains the gold one or sits inside it (`박씨` for gold `박`). CrossRE and RED-FM labels are mapped onto the same nine-relation schema, and every other label is dropped, so a correct unmapped relation still counts against precision. **`grounded_v17`** keeps the exact same fixed model backbone as `grounded_v14`, `grounded_v15`, and `grounded_v16` (**`google/gemini-3-flash-preview`** + **TypeSafe `Jev` `typesafe/jev-1.14`** via OpenRouter's Decisions API `Choice`, `Noul`, and ordinal `Score`) and upgrades all four prose regimes: (1) **CrossRE (`Independent` EN)** adds Entity-First 2-Stage Contrastive relation extraction + Sentence-Local Jev `Choice`/`Noul`/`Score` fusion (**Rel F1 `0.549` → `0.586`, +3.7pp**; **Ent F1 `0.894` → `0.895`**); (2) **KLUE-NER (`Independent` KO)** adds Korean title/case-particle/parenthetical normalization + Native Korean Few-Shot CoT + Sentence-Local Jev `Choice` Country→Organization reclassification (**Ent F1 `0.854` → `0.880`, +2.7pp**); (3) **RED-FM (`Snippet`)** adds Translate-and-Align (English Gloss) + zero-call multilingual hygiene + English-glossed Jev `Score` fusion (**Ent F1 `0.726` → `0.736`, +1.0pp**; Rel F1 `0.386`); and (4) **Re-DocRED (`Coherent`)** adds 3-View Coherent Consensus + deterministic 3-sentence geographic/nationality closure & pair verification (**Rel F1 `0.618` → `0.620`, +0.3pp**; Ent F1 `0.889`). Against `grounded_v16`, **`grounded_v17` lifts mean F1 from `0.7020` to `0.7131` (+1.10pp) with zero regressions across all 7 metrics and 0 / 2,757 = 0.00% UFR**.
-
-```bash
-cargo run --release --bin ontology_bench -- --compare --gold datasets/open/manifest.json --cassettes datasets/open/cassettes --check
-```
-
-**What the columns mean.** An *unsupported fact* is an output relation that is not in the gold and whose two names do not appear within three sentences of each other in the source, so nothing in the text could back it. Relation precision is the share of output relations that are in the gold: `0.615` for `grounded_v17` on this test split.
-
-### Held-out check
-
-Every version above was developed while its test scores were visible, so those scores flatter it. `datasets/open-holdout` holds the next 200 documents from the same four source files (Re-DocRED test 60–119, KLUE-NER 70–109, CrossRE and RED-FM test 10–19 per domain or language), built by `scripts/build_open_holdout.py` with the same mapping. No version was tuned or chosen on them. Promotion now uses the 150-document dev split (`datasets/open/dev`), the test split is only reported, and the held-out split checks that the reported numbers generalize.
-
-| Strategy | Re-DocRED Ent / Rel F1 | KLUE-NER Ent F1 | CrossRE Ent / Rel F1 | RED-FM Ent / Rel F1 | Mean F1, held-out | Mean F1, test | Unsupported facts |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `grounded_v4` | 0.841 / 0.500 | 0.792 | 0.817 / 0.399 | 0.704 / 0.211 | 0.609 | 0.596 | 1.02% |
-| `grounded_v14` | 0.852 / 0.497 | 0.840 | 0.846 / 0.541 | 0.718 / 0.175 | 0.638 | 0.674 | 0.00% |
-| `grounded_v16` | 0.852 / 0.523 | 0.864 | 0.865 / 0.543 | 0.718 / 0.156 | 0.646 | 0.702 | 0.00% |
-| **`grounded_v17` (default)** | 0.852 / 0.523 | 0.884 | 0.869 / 0.565 | 0.708 / 0.110 | 0.644 | 0.713 | 0.00% (0 / 2,653) |
-
-`grounded_v17`'s relation precision is `0.553` held out against `0.615` on test. Its responses are committed in `datasets/open-holdout/cassettes`, and `cargo test --test field_regressions holdout` replays them and fails on any cassette miss or any count that differs from `datasets/open-holdout/results.json`. The other rows were recorded once with the same fixed models.
-
-**Known limits.**
-
-- The gains from v14 to v17 shrink from 3.9 points of mean F1 on test to 0.6 held out, and `grounded_v17` is not better than `grounded_v16` held out (`0.644` vs `0.646`). On the dev split it would not have passed today's gate either: CrossRE entity F1 `0.889` → `0.888`, every other metric up.
-- RED-FM relations stay weak: F1 `0.110` held out (`0.386` on test).
-- With a schema of your own (the schema-driven path below), relation F1 is `0.25`–`0.30` against `0.602` on the tuned benchmark schema, and `0.5`–`1.6%` of output facts are unsupported. Under the `inverted` schema it keeps 88.9% of the canonical relation F1, below the 90% gate. Relations whose two ends sit in different sentences are mostly held rather than guessed.
-
-### Your Schema, Five Domains (self-authored gold)
-
-The public benchmark asks for people, organizations and places. Most users ask for something else, so `datasets/domains` holds five schemas a user in each domain might write, each with six documents (one of them in Korean) and hand-written gold: contracts (`Contract`, `Party`, `Clause`, `PARTY_TO`, `HAS_CLAUSE`, `GOVERNED_BY`, ...), orders and products (`Order`, `Product`, `Supplier`, `Warehouse`, `CONTAINS`, `STOCKED_AT`, ...), research papers (`Paper`, `Author`, `Method`, `Dataset`, `PROPOSES`, `EVALUATED_ON`, ...), medical records (`Patient`, `Clinician`, `Condition`, `Medication`, `DIAGNOSED_WITH`, `PRESCRIBED`, ...) and meeting notes (`Meeting`, `Decision`, `ActionItem`, `ASSIGNED_TO`, `CONCERNS`, ...). The documents and gold are written for this project (Apache-2.0), and `scripts/build_domain_bench.py` rebuilds them. Every run takes the schema-driven path on `google/gemini-3-flash-preview` with the TypeSafe `Jev` check, in `strict` mode. *Before* is the same path as it was before this benchmark existed, frozen in `datasets/domains/baseline.json`.
-
-| Domain | Docs | Gold relations | Ent F1 | Rel F1, before | Rel F1, now | Unsupported facts | Model calls / doc |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Contracts | 6 | 86 | 0.904 | 0.533 | **0.835** | 0.00% | 3.3 |
-| Orders and products | 6 | 88 | 0.986 | 0.732 | **0.882** | 0.00% | 3.5 |
-| Research papers | 6 | 88 | 0.887 | 0.354 | **0.671** | 0.00% | 3.3 |
-| Medical records | 6 | 83 | 0.894 | 0.257 | **0.623** | 1.98% | 3.0 |
-| Meeting notes | 6 | 89 | 0.881 | 0.667 | **0.759** | 0.00% | 3.3 |
-| **Mean** | 30 | 434 | 0.911 | 0.509 | **0.754** | 0.31% (before 2.87%) | |
-
-What moved relation F1: a relation whose quote calls one end by a short form ("the Agreement", "Mr. Marsh", "TideNet" for the paper titled "TideNet: ..."), or names it only in a nearby header or list, is no longer dropped outright; Jev's `Noul` check decides it. Quotes the model ends with a period the source does not have are still found, courtesy titles leave names (`Dr. Naomi Castell` is `Naomi Castell`), and a second look per chunk lists the relations the first reply missed between the entities it found. Relation precision stays between `0.86` and `0.97` per domain. Most of the remaining misses are relations the model never proposes, such as a drug that `TREATS` a condition named two sentences away.
-
-```bash
-cargo test --release --test domain_bench   # replays datasets/domains/cassettes, no network
-```
-
-#### When the schema has a relation backwards
-
-A schema can be wrong in a way the model hides. Given `TAKES (Medication -> Patient)`, a model writes `ticagrelor TAKES Elliot Marsh`: the fact now fits, passes the strict check, and nothing reaches `held`, even when the prompt tells it not to flip anything. `--check-direction` reads the document once more with every relation type's ends hidden, so the model sees only its name and description, and holds each relation that read states against the schema as `schema_violation` (`detail.check: "direction"`, both ends named and typed). The first read's facts are written out unchanged.
-
-On the five domains above, with the two most frequent relation types of each domain swapped (10 relations, 30 documents, `strict`, [`examples/plugins/claude_cli.py`](examples/plugins/claude_cli.py) on Claude Haiku), a swapped relation counts as caught when at least two `schema_violation` facts of its type are held:
-
-Swapped relation ends caught in `held`: 3/10 before, 10/10 with `--check-direction`
-
-The check doubles the model calls (30 → 60 here), so it is off unless asked for; plain runs make the same calls and write the same output as before. Per-relation counts are in [`docs/direction-bench.json`](docs/direction-bench.json).
-
-```bash
-python3 scripts/direction_bench.py --replay --check   # replays datasets/direction/cassettes, no network
-```
-
-### Charts on Text Pages and Swapping the Verifier
-
-`datasets/figures` holds four synthetic PDFs, each a page of text with an org chart, a bar chart or a partner map drawn on it, plus a company logo on every page. 9 of the 16 gold entities and 7 of the 10 gold relations appear only in a picture, so reading the text alone caps recall at 7/16 and 3/10. `python3 scripts/build_figure_bench.py` rebuilds the PDFs, the gold and the schema with the Python standard library alone.
-
-One command scores every verifier on both sets, offline when `OPENROUTER_API_KEY` is not set:
-
-```bash
-ontology_bench --verifiers        # exact, fuzzy and off on datasets/domains and datasets/figures
-ontology_bench --figures          # the figure set alone
-```
-
-| Set | Verifier | Ent F1 | Rel F1 | Unsupported facts |
-|---|---|---:|---:|---:|
-| Five domains (recorded model replies) | `exact` (default) | 0.911 | 0.754 | 0.31% |
-| Five domains (recorded model replies) | `fuzzy` | 0.909 | 0.766 | 2.75% |
-| Five domains (recorded model replies) | `off` | 0.909 | 0.765 | 2.86% |
-| Charts on text pages (recorded model replies) | `exact` (default) | 0.941 | 0.857 | 0.00% |
-| Charts on text pages (recorded model replies) | `fuzzy` | 0.941 | 0.909 | 0.00% |
-| Charts on text pages (recorded model replies) | `off` | 0.941 | 0.909 | 0.00% |
-
-The `exact` row on the five domains is the published table above, number for number. `fuzzy` and `off` bring back relations whose quote the model reworded; on the five domains they pay for that recall in unsupported facts, while on the four PDFs with charts they recover a reworded quote with 0.00% unsupported facts. Real OpenRouter responses (`google/gemini-3-flash-preview` with the TypeSafe `Jev` check) are recorded in `datasets/figures/cassettes` (re-record with `ontology_bench --figures --live`). [`tests/figure_bench.rs`](tests/figure_bench.rs) replays both sets offline, checks chart-only fact recall, and verifies the table above against `docs/verifier-bench.json`.
-
-### Seven Ways to Write the Schema (same documents, same gold)
-
-Nobody will hand the engine the benchmark's schema word for word. So we take the same 200 public benchmark documents and extract them under seven schemas that ask for the same three entity types and nine relations, each written differently. Every output is mapped back to the benchmark labels and scored against the same human gold, so the only thing that changes between rows is how the schema is written. All seven take the schema-driven path, the one every non-benchmark schema takes. The first row is the benchmark-tuned regime on the benchmark's own schema, for reference. Scores are pooled over all 200 documents (1,942 gold entities, 822 gold relations).
-
-| Schema | How it is written | Ent F1 | Rel F1 | Unsupported facts | Off-schema facts |
-|---|---|---:|---:|---:|---:|
-| *reference:* `grounded_v17` tuned | Benchmark schema on the benchmark-tuned regime (reference) | 0.876 | 0.602 | 0.00% | 0 |
-| `canonical` | The benchmark schema as is | 0.756 | 0.294 | 0.91% | 0 |
-| `renamed` | Every name changed: `Human`, `Institution`, `Place`; `MEMBER_OF`, `BIRTHPLACE`, ... | 0.766 | 0.308 | 0.86% | 0 |
-| `korean` | Names, descriptions and synonyms in Korean: `인물`, `조직`, `장소`; `소속`, `출생지`, ... | 0.763 | 0.308 | 1.81% | 0 |
-| `snake_case_yaml` | YAML with lowercase snake_case names: `person`, `works_for`, ... | 0.760 | 0.290 | 0.64% | 0 |
-| `minimal` | Names only, every description and synonym removed | 0.752 | 0.297 | 1.73% | 0 |
-| `extended` | Three distractor types (`CreativeWork`, `Event`, `Product`), four extra relations, an optional `Person.occupation` | 0.786 | 0.285 | 0.98% | 0 |
-| `inverted` | Four relations asked the other way round: `CONTAINS`, `EMPLOYS`, `PARENT_OF`, `FOUNDED` | 0.751 | 0.266 | 0.79% | 0 |
-
-Across the seven schemas, entity F1 stays between 0.751 and 0.786 (a 3.5-point spread) and relation F1 between 0.266 and 0.308 (4.3 points). The worst schema keeps 99.3% of the canonical entity F1 and 90.2% of its relation F1 (`inverted`), passing both the 90% relative floor and the absolute quality floors with 0 cassette misses across two consecutive offline replays; not one output fact uses a type or relation endpoint its own schema doesn't define. The gap to the 0.60 relation F1 target (and to the 0.602 tuned reference row) is tracked explicitly: single-pass `v1` recordings miss multi-sentence gold relations that the tuned 4,046-call path captures, so canonical relation F1 is currently 0.294 (precision 0.460, recall 0.217) with UFR reported separately at 0.91%.
-
-```bash
-cargo run --release --bin ontology_bench -- --schema-robustness --check --repro-check   # offline replay x2, 0 misses
-```
-
-### OntologyBench T1 (data lake → Apache Ossie ontology)
-
-`ontology-anything ossie` turns a masked enterprise data lake (CSV, TSV, JSON, JSONL, Parquet) into the three-layer [Apache Ossie](https://github.com/apache/ossie) + EOB ontology that [OntologyBench](https://arxiv.org/abs/2612.10226v1) T1 asks for, with zero model calls. Every output passes the official Ossie validator and `check_eob.py`, and two runs are byte-identical. Scored by the official 11-metric scorer on 12 units (10 BI-Bench, RelBench `rel-f1`, KramaBench `legal`):
-
-| Objective | S (semantic) | M (mapping) | O (ontology) | BI-Bench | RelBench | KramaBench |
-|---:|---:|---:|---:|---:|---:|---:|
-| **0.400** | 0.407 | 0.481 | 0.313 | 0.469 | 0.679 | 0.052 |
-
-The comparison with the paper's 12 released builders on the same units, per-metric scores and known limits are in [docs/ontologybench-results.md](docs/ontologybench-results.md).
-
-```bash
-ontology-anything ossie eob-lake/relbench/rel-f1 --dataset relbench -o out/   # one unit
-scripts/ontologybench/run_t1.sh                                              # rebuild the lake and score every unit
-```
-
-### Runtime, Scale & Stress Microbenchmarks (10 Suites)
-
-`cargo run --release --bin ontology_bench -- --check` on Apple M5 Max (offline deterministic provider, `simulated_ai_ms=5ms`):
-
-| Suite | Result |
-|---|---|
-| **1 · Multimodal E2E & BLAKE3 Cache** | **100%** warm hit rate (70/70), **0** warm AI calls, up to **1,109×** faster (`89.45 ms` → `0.081 ms` on video) |
-| **2 · Preprocessing (CPU-only)** | text `0.013 ms` (409 MB/s) · 1080p PNG `40.69 ms` · 3 s WAV `0.003 ms` · 3 s MP4 `65.77 ms` |
-| **3 · Entity Resolution & Validation (50 → 5,000)** | 500 entities in **`9.51 ms`** · **5,000 entities** in **`22.61 ms`** (**99.0%** dedup, `0.011 ms` validate, **0** violations) |
-| **4 · Concurrency & Backpressure** | 24 concurrent vs. limit 8: **8** OK, **16** `429`, **0** errors · **977.9 req/s** · p95 `24.42 ms` |
-| **5 · Deterministic Parsers & Verifier** | CSV **2.14M rows/s** · Markdown **1.68M rows/s** · JSONL **560K rows/s** · YAML **303K rows/s** · Evidence Verifier **1.87M checks/s** |
-| **6 · Incremental Chunk Cache & SimHash** | 10-chunk doc (1 chunk edited): 10 → **1** AI call (**10.1×** faster) · SimHash **287K ops/s** |
-| **7 · Multi-Format Serialization (500 ents)** | `property_graph` `0.214 ms` (4,664 ops/s) · `json_ld` `0.272 ms` (3,676 ops/s) · `auto_ontology_mcp` `0.234 ms` (4,281 ops/s) |
-| **8 · Symbolic Fast Path & Injection Filter** | 2,000 EN/KO sentences in `20.02 ms` (**99.9K sents/s**) · **100%** covered · **400** injections blocked |
-| **9 · Extended Structured Parsers** | XML **2.03M rows/s** · HTML tables **2.92M rows/s** · TOML **2.65M rows/s** · streaming CSV **4.68M rows/s** |
-| **10 · 10,000-Entity Graph & Streaming Heap** | 10,000 entities → 52 merged in `34.17 ms` · 1,000-row CSV peak heap `2,853 KiB` (v2) → **`1,757 KiB`** (v3, **1.62×** smaller) |
-
-Full per-modality breakdown, scale tables, and methodology: [docs/benchmark-results.md](docs/benchmark-results.md) · Sample guide: [docs/benchmark.md](docs/benchmark.md)
-
-## API
-
-<details>
-<summary><strong>HTTP REST</strong> (default <code>0.0.0.0:8080</code>)</summary>
-
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/healthz` | Liveness probe |
-| `GET` | `/readyz` | Readiness, default provider, cache entry count |
-| `GET` | `/metrics` | Prometheus metrics |
-| `GET` | `/v1/strategies` | Extraction strategies, built-in and yours, with the default |
-| `POST` | `/v1/ontology/extract` | Synchronous extraction (`multipart/form-data`: `file`, `options`) |
-| `POST` | `/v1/ontology/jobs` | Submit an async job (streamed spool, returns `job_id`) |
-| `GET` | `/v1/ontology/jobs/{job_id}` | Job status and stage progress |
-| `GET` | `/v1/ontology/jobs/{job_id}/result` | Completed ontology JSON |
-| `DELETE` | `/v1/ontology/jobs/{job_id}` | Cancel a job and clean up its spool file |
-
-</details>
-
-<details>
-<summary><strong>gRPC</strong> (default <code>0.0.0.0:50051</code>, schema in <a href="proto/ontology.proto">proto/ontology.proto</a>)</summary>
-
-| RPC (`ontology.v1.OntologyService`) | Request → Response | Description |
-|---|---|---|
-| `ExtractOntology` | `ExtractOntologyRequest` → `ExtractOntologyResponse` | Synchronous extraction |
-| `SubmitExtractionJob` | `stream SubmitJobChunk` → `JobStatusResponse` | Client-streaming upload for async jobs |
-| `GetJobStatus` | `JobIdRequest` → `JobStatusResponse` | Job status |
-| `WatchJob` | `JobIdRequest` → `stream JobStatusResponse` | Live job updates |
-| `GetJobResult` | `JobIdRequest` → `ExtractOntologyResponse` | Final ontology payload |
-| `CancelJob` | `JobIdRequest` → `JobStatusResponse` | Cancel a job |
-
-</details>
-
-<details>
-<summary><strong>Configuration</strong> (TOML or YAML via <code>ONTOLOGY_CONFIG</code>)</summary>
-
-Excerpt from [config.example.toml](config.example.toml):
-
-```toml
-[server]
-http_addr = "0.0.0.0:8080"
-grpc_addr = "0.0.0.0:50051"
-
-[limits]
-sync_max_bytes = 20971520       # 20 MB
-async_max_bytes = 536870912     # 512 MB
-sync_max_media_secs = 60
-max_concurrent_requests = 16
-max_concurrent_ai_calls = 8
-max_concurrent_jobs = 8
-job_ttl_secs = 3600
-
-[cache]
-max_entries = 1024
-
-[preprocessing]
-text_chunk_chars = 3000
-text_overlap_ratio = 0.12
-image_max_dimension = 1280
-audio_window_secs = 30
-audio_overlap_secs = 3
-video_keyframe_interval_secs = 5
-
-[provider]
-default_provider = "openrouter"
-
-[provider.openrouter]
-base_url = "https://openrouter.ai/api/v1"
-api_key_env = "OPENROUTER_API_KEY"
-text_model = "google/gemini-3-flash-preview"
-vision_model = "google/gemini-3-flash-preview"
-audio_model = "google/gemini-3-flash-preview"
-fallback_models = ["openai/gpt-4o-mini", "google/gemini-2.5-flash-lite"]
-decision_model = "typesafe/jev-1.14"   # Decisions API model; optional
-decisions_enabled = true               # false: never call the Decisions API
-timeout_secs = 60
-max_retries = 3
-base_backoff_ms = 200
-
-# A local OpenAI-compatible server (Ollama, vLLM, LM Studio): no key, nothing leaves the
-# machine. Pick it with --provider ollama, "provider": {"name": "ollama"}, or
-# default_provider = "ollama". Fallbacks stay on this server.
-[[providers]]
-name = "ollama"
-kind = "openai_compatible"
-base_url = "http://localhost:11434/v1"
-text_model = "llama3.1"
-# vision_model = "llava"            # left out: text_model
-# api_key_env = "VLLM_API_KEY"      # left out: no Authorization header
-# fallback_models = ["qwen2.5"]
-# timeout_secs = 300
-```
-
-A server that rejects `response_format: json_schema` is asked for `json_object`, then for plain JSON, once; the provider remembers what worked and logs the switch. `doctor` checks that each `[[providers]]` server answers `GET /models` and serves its `text_model`.
-
-</details>
-
-## Extend It
-
-### Bring your own algorithm
-
-Have your own extraction idea? Write it in any language and swap it in for the built-in pipeline. Your program reads one JSON request on stdin (chunks of text, images or audio, plus the schema) and prints entities and relations on stdout. The engine still handles everything around it: file detection, preprocessing, caching, output formats, and the same checks a built-in strategy gets.
-
-```bash
-ontology-anything extract notes.txt --strategy examples/plugins/cooccurrence.py   # .py, .js, .rb, .sh or a binary
-ontology-anything strategies                                                      # built-in and yours, default marked
-```
-
-Name it once in the config and it works by name from the CLI, HTTP and gRPC, or becomes the default for everyone:
-
-```toml
-[pipeline]
-default_strategy = "my_algo"     # or ONTOLOGY_DEFAULT_STRATEGY=my_algo
-
-[[strategies]]
-name = "my_algo"
-command = ["python3", "plugins/my_algo.py"]   # relative to this config file
-timeout_secs = 300
-```
-
-Your algorithm doesn't get a free pass. Each `evidence` quote must appear in the source, `strict` mode holds anything that breaks the schema, and relations need both ends; whatever fails moves to `held` with a reason. Bad JSON, a non-zero exit or a timeout fails the request and the error names the cause. Requests can pick a registered name but can never run a path. The full protocol and a working example are in [`examples/plugins/`](examples/plugins/README.md).
-
-### Rust traits
-
-Both the AI backend and the pipeline are async traits. Ollama, vLLM, LM Studio and other OpenAI-compatible servers need no code: list them as `[[providers]]` (see Configuration). A native cloud API or a local ONNX/Candle runtime is one `ModelProvider` impl, without touching the server or serializers.
-
-```rust
-// src/provider/mod.rs: register with ProviderRegistry
-#[async_trait]
-pub trait ModelProvider: Send + Sync {
-    fn name(&self) -> &str;
-    fn capabilities(&self, _model: Option<&str>) -> ProviderCapabilities { ProviderCapabilities::default() }
-    fn default_model_for(&self, modality: Modality) -> String;
-    async fn complete(&self, request: CompletionRequest) -> Result<CompletionResponse>;
-}
-
-// src/pipeline/mod.rs: engine.register_strategy(Arc::new(MyStrategy)); engine.set_default_strategy("mine")?;
-#[async_trait]
-pub trait ExtractionStrategy: Send + Sync {
-    fn name(&self) -> &str;
-    async fn extract(&self, input: &PreprocessedInput, options: &ExtractionOptions, ctx: &PipelineContext)
-        -> Result<OntologyIR>;
-}
-```
-
-`SchemaInducer`, `EntityResolver`, and `SchemaValidator` are exposed as separate traits too, so you can swap or benchmark a single stage.
-
-## Development
-
-Every test and benchmark runs offline with deterministic mock providers. No API key needed.
-
-```bash
-cargo test --workspace                                   # unit, integration, CLI and oa-convert
-cargo test --test cli                                    # the ontology-anything binary, end to end
-cargo test --test dataset_benchmark                      # 7-sample multimodal dataset
-cargo run --release --bin ontology_bench -- --check      # 10-suite runtime & scale benchmark with thresholds
-cargo run --release --bin ontology_bench -- --schema-robustness --check  # same 200 docs under 7 schema rewrites
-```
-
-### Shipping a new version
-
-A new extraction strategy becomes the default only when it beats the current one on the dev split of the public benchmarks (`datasets/open/dev`: 150 documents of Re-DocRED, KLUE-NER, CrossRE, RED-FM). The test split is what this README reports, and `datasets/open-holdout` checks that it holds up on documents nobody looked at. `scripts/next_version.sh` enforces that:
-
-```bash
-scripts/next_version.sh gate grounded_v17    # replays datasets/open/dev; exits 1 unless the candidate wins
-scripts/next_version.sh promote grounded_v17 # gate, then make it the default and rewrite docs/open-benchmark.json
-scripts/next_version.sh verify               # the default beats the previous version, docs and figure match
-```
-
-A strategy wins when its mean per-category F1 is strictly higher, no category F1 drops, and it emits no more unsupported facts. Anything else is rejected, and the default stays where it is.
-
-<details>
-<summary><strong>Repository layout</strong></summary>
-
-```text
-.
-├── .claude-plugin/          # Optional Claude Code plugin and marketplace manifests
-├── .github/workflows/       # CI (Linux, macOS, Windows), benchmark gates, release binaries
-├── config.example.toml      # Reference config
-├── crates/oa-convert/       # PDF, DOCX, PPTX, XLSX, DOC, PPT, XLS, MSG, HWP, HWPX, EPUB and EML to located segments (lib + CLI)
-├── Dockerfile               # Server image with ffmpeg
-├── examples/                # Sample table and YAML schema to try --offline
-├── skills/ontology-anything # Cross-agent Agent Skill (SKILL.md), embedded in the binary
-├── proto/ontology.proto     # gRPC service definition
-├── datasets/sample/         # 7-sample multimodal dataset, manifest, schemas
-├── datasets/open/           # Public benchmarks: dev (gate) and test (reported) splits, recorded responses
-├── datasets/open-holdout/   # 200 held-out public documents and their recorded responses
-├── docs/                    # Benchmark guide, results, PRD, assets
-├── scripts/                 # Banner and How It Works renderers, gold builders
-├── src/
-│   ├── api/                 # OntologyEngine, Axum HTTP, Tonic gRPC
-│   ├── cache/               # BLAKE3-keyed LRU cache
-│   ├── ir/                  # OntologyIR and provenance models
-│   ├── jobs/                # Async jobs, disk spooling, TTL cleanup
-│   ├── pipeline/            # grounded_v17 (default), grounded_v16, grounded_v15, grounded_v14, grounded_v13, grounded_v12, grounded_v11, grounded_v10, grounded_v9, grounded_v8, grounded_v7, grounded_v6, grounded_v5, grounded_v4, grounded_v3, grounded_v2, map_reduce_v1, resolver, validator
-│   ├── preprocess/          # Modality detection, media and document preprocessors
-│   ├── provider/            # ModelProvider, OpenRouter, OpenAI-compatible, offline, mock
-│   ├── schema/              # Ontology schema parser
-│   ├── serializer/          # property_graph, json_ld, auto_ontology_mcp
-│   ├── cli.rs               # doctor, skill install, schema loading
-│   ├── main.rs              # ontology-anything CLI (extract, serve, doctor, skill)
-│   └── bin/ontology_bench/  # Accuracy, efficiency and runtime benchmarks
-└── tests/                   # CLI, HTTP/gRPC, dataset, multimodal E2E, pluggability
-```
-
-</details>
-
-## Scope
-
-Ontology Anything is stateless: one input goes in, and verified facts with provenance come out. It owns three things: how many kinds of input it reads, how accurate the facts are, and how many formats it writes. It keeps nothing between requests, so the same input under the same options always gives the same facts.
-
-It is built to pair with [auto-ontology-mcp](https://github.com/gogoymh/auto-ontology-mcp), which is the stateful side. The line between them:
-
-| | Ontology Anything | auto-ontology-mcp |
-|---|---|---|
-| State | None. One request, one input, one result | A store that grows with every document |
-| Same entity across documents | Gives it the same key and id every time; takes `--known-entities` to reuse your names | Upserts by that key, so the rows merge |
-| Schema | Takes yours, or one exported from auto-ontology-mcp, per request | Keeps it, and lets it grow as documents arrive |
-| Databases and SQL | None | Database connections, Terms, joins, `validate_sql` |
-| Search and export | None | Full-text search, Obsidian vault export, lint |
-
-So merging graphs across documents, incremental updates, schemas that grow with the corpus, a SQLite file or SQL dump used as a store (reading one is just another input), live database connections, and graph storage or querying (Cypher, SPARQL) all live in auto-ontology-mcp or your own store, not here. The server takes direct uploads, the CLI can also fetch a URL, and live streams are out of scope. It ships as a CLI and an API with health probes and Prometheus metrics, not a dashboard.
 
 ## Citation
 
@@ -1184,11 +249,6 @@ If you use it in your work, please cite it as below. GitHub's **Cite this reposi
 Released under the [Apache License 2.0](LICENSE). Commercial use is allowed. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to help, and [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
 We built the HWP reader using the HWP document file (.hwp) format that Hancom Inc. publishes as a reference. (본 제품은 한글과컴퓨터의 한/글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다.)
-
-<div align="center">
-<br>
-<sub>If this saves you a pipeline, a star helps others find it.</sub>
-</div>
 
 ---
 
