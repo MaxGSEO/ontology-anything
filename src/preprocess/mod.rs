@@ -492,6 +492,10 @@ pub struct Prebuilt {
     /// Facts the reader withheld (a second, different value of a graph node declared
     /// twice), kept in the result's `held`.
     pub held: Vec<crate::ir::HeldFact>,
+    /// The facts are the objects of a nested JSON, YAML, TOML or XML document: the edge
+    /// names and some entity names come from the document's shape, not from a statement in
+    /// it, so a user schema may rename them.
+    pub nested: bool,
 }
 
 thread_local! {

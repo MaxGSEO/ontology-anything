@@ -1,0 +1,5 @@
+digraph {
+  a [type=Customer, email="a@x.com", name="Ann"];
+  o [type=Order, order_no="O-1"];
+  o -> a [label="REFUSED_BY"];
+}

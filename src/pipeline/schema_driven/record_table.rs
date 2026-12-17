@@ -1087,7 +1087,13 @@ fn parse_tables(
     columns: Option<&Columns>,
 ) -> Option<ParsedTables> {
     let mut tables = if let Some(parsed) = structured_ext::detect_and_parse_extended(text, mime) {
-        (stitch_tables(parsed.tables), parsed.prose)
+        let tables = match parsed.kind {
+            structured_ext::ExtendedKind::Toml => {
+                structured_ext::parse_toml_tables_by_name(text).unwrap_or(parsed.tables)
+            }
+            _ => parsed.tables,
+        };
+        (stitch_tables(tables), parsed.prose)
     } else {
         parse_pipe_tables(text, schema)?
     };
