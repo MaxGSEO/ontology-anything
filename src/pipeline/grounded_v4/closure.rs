@@ -479,6 +479,7 @@ mod tests {
                     key_columns: Vec::new(),
                     key_name: None,
                     label: None,
+                    separator: None,
                 },
                 RelationTypeDef {
                     iri: None,
@@ -495,6 +496,7 @@ mod tests {
                     key_columns: Vec::new(),
                     key_name: None,
                     label: None,
+                    separator: None,
                 },
             ],
             constraints: vec![],

@@ -344,6 +344,7 @@ fn entity_from_columns(
                     key_columns: Vec::new(),
                     key_name: None,
                     label: None,
+                    separator: None,
                 });
             }
             if let Some(cons) = c.get("constraints") {
@@ -1030,6 +1031,7 @@ fn relations_from_keys(
             key_name: composite.then(|| key.name.clone()),
             label: None,
             key_columns,
+            separator: None,
         });
     }
 }
@@ -1120,6 +1122,7 @@ fn apply_links(
                         key_columns: Vec::new(),
                         key_name: None,
                         label: None,
+                        separator: None,
                     });
                 }
             }
@@ -1457,6 +1460,7 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             });
         }
     }

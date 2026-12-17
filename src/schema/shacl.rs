@@ -638,6 +638,7 @@ fn read_block(
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             });
             rel = Some(rts.len() - 1);
         }

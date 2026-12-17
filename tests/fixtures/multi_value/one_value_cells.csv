@@ -1,0 +1,5 @@
+id,title,person,amount,price,address,description
+1,Graph Paper,"Kim, Alice","1,200","$1,234.56","Seoul, Korea","A small tool, written in Rust."
+2,Rust Notes,"Lee, Bob","3,400","$99.00","Busan, Korea","Reads tables, writes graphs"
+3,Deep Seas,"Park, Carol","12,000","$5,000.00","Tokyo, Japan","Fast, safe, and simple."
+4,Tide Tables,"Kim, Dana","800","$12.50","Daegu, Korea","Small, fast"
