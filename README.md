@@ -1169,7 +1169,7 @@ If you use it in your work, please cite it as below. GitHub's **Cite this reposi
 
 ```bibtex
 @software{ontologyanything2026,
-  author  = {유, 민형},
+  author  = {Yu, Minhyeong},
   title   = {Ontology Anything: Turn any data into a verified ontology},
   year    = {2026},
   version = {0.1.0},

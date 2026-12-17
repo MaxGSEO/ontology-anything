@@ -6,9 +6,8 @@ type: software
 title: "Ontology Anything: Turn any data into a verified ontology"
 abstract: "Turn any data (text, documents, images, audio, video) into a verified ontology. Chapter I of the Ontology Trilogy, with Meta Ontology Lean (II) and Auto Ontology MCP (III)."
 authors:
-  - family-names: "유"
-    given-names: "민형"
-    alias: gogoymh
+  - family-names: Yu
+    given-names: Minhyeong
 version: 0.1.0
 date-released: 2026-12-13
 license: Apache-2.0
