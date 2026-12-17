@@ -450,14 +450,19 @@ fn write_stripped<W: std::io::Write + ?Sized>(
         if i > 0 {
             out.write_all(b",")?;
         }
-        let last = e.status.is_none() && e.retracted_reason.is_none();
-        let has = e.lineage.is_some();
+        // A reader's `derived_from` is kept: such a fact is stamped through `set`.
+        let pending = e.lineage.as_ref().is_some_and(|l| l.is_pending());
+        let last = e.status.is_none() && e.retracted_reason.is_none() && !pending;
+        let has = e.lineage.is_some() && !pending;
         stamper.write(
             out,
             &mut e,
             last,
             |e: &Entity| &e.provenance,
-            |e, l| e.lineage = Some(Box::new(l)),
+            |e, mut l| {
+                l.derived_from = e.lineage.take().and_then(|o| o.derived_from);
+                e.lineage = Some(Box::new(l))
+            },
             has,
         )?;
     }
@@ -489,14 +494,19 @@ fn write_stripped<W: std::io::Write + ?Sized>(
         if i > 0 {
             out.write_all(b",")?;
         }
-        let last = r.status.is_none() && r.retracted_reason.is_none();
-        let has = r.lineage.is_some();
+        // A reader's `derived_from` is kept: such a fact is stamped through `set`.
+        let pending = r.lineage.as_ref().is_some_and(|l| l.is_pending());
+        let last = r.status.is_none() && r.retracted_reason.is_none() && !pending;
+        let has = r.lineage.is_some() && !pending;
         stamper.write(
             out,
             &mut r,
             last,
             |r: &Relation| &r.provenance,
-            |r, l| r.lineage = Some(Box::new(l)),
+            |r, mut l| {
+                l.derived_from = r.lineage.take().and_then(|o| o.derived_from);
+                r.lineage = Some(Box::new(l))
+            },
             has,
         )?;
     }

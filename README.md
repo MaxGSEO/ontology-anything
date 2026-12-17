@@ -99,6 +99,7 @@ Tables and nested documents are read without a model here too; send `"read_table
 | Archives | ZIP, TAR, TAR.GZ, and single `.gz`, `.zst`, `.bz2`, `.xz` files |
 | Databases and columnar | SQLite, SQL scripts and dumps, Parquet, Avro, Arrow / Feather |
 | RDF | Turtle, TriG, N-Triples, N-Quads, JSON-LD, RDF/XML |
+| Graphs | GraphML, GEXF, GML, Graphviz DOT, Mermaid, Neo4j admin-import CSV, NetworkX node-link JSON, Cytoscape.js JSON |
 | Code | Python, JavaScript, TypeScript, Rust, Go, Java, C, C++, C#, Kotlin, Swift, Jupyter notebooks |
 | Conversations | Slack, Discord, Telegram, KakaoTalk and WhatsApp exports; SRT, WebVTT and SBV subtitles |
 | Records | Server logs, ICS, vCard, RSS / Atom, BibTeX, GeoJSON, GPX, KML, Obsidian notes |

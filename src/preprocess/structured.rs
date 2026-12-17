@@ -209,6 +209,15 @@ fn parts_of_entries<B: AsRef<[u8]>>(
     if let Some(vault) = super::obsidian::take_vault(&mut entries, outer) {
         parts.push(vault);
     }
+    // Neo4j CSV files are read together, so relationships link nodes of other files.
+    match super::graph::take_neo4j(&mut entries) {
+        Some(Ok(graph)) => parts.push(graph),
+        Some(Err(e)) => {
+            warn!(archive = label, error = %e, "neo4j csv files not read");
+            warnings.push(format!("{label}: {e}"));
+        }
+        None => {}
+    }
     walk.depth += 1;
     for (entry_path, data) in entries {
         // Inside a nested archive, paths start with the archive's own path.

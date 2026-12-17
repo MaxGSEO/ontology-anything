@@ -474,6 +474,11 @@ pub async fn apply(
             }
             Some(_) => {
                 let l = e.lineage.get_or_insert_with(|| Box::new(lineage.clone()));
+                if l.is_pending() {
+                    let derived = l.derived_from.take();
+                    **l = lineage.clone();
+                    l.derived_from = derived;
+                }
                 l.accepted_by = check.clone();
                 keep_e.push(e);
             }
@@ -506,6 +511,11 @@ pub async fn apply(
         }
         if verdict.is_some() {
             let l = r.lineage.get_or_insert_with(|| Box::new(lineage.clone()));
+            if l.is_pending() {
+                let derived = l.derived_from.take();
+                **l = lineage.clone();
+                l.derived_from = derived;
+            }
             l.accepted_by = check.clone();
         }
         keep_r.push(r);

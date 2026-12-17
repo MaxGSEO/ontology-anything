@@ -634,7 +634,7 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
              Arrow/Feather, and tables inside HTML, DOCX, PDF and other documents), text tables (MySQL, psql, ASCII box, \
              fixed-width, reST, Org, GFM), nested JSON, YAML, \
              TOML and XML documents, RDF data (Turtle, N-Triples, N-Quads, TriG, JSON-LD, \
-             RDF/XML), databases, code, subtitles, logs (Apache/nginx access, syslog, logfmt), Obsidian notes (frontmatter or [[wikilinks]]), e-mail (.eml, .msg, mbox), photos, audio, video and archives work without one; for prose pass the types to extract (see examples/team.schema.yaml)"
+             RDF/XML), graph files (GraphML, GEXF, GML, Graphviz DOT, Mermaid, Neo4j CSV, node-link and Cytoscape JSON), databases, code, subtitles, logs (Apache/nginx access, syslog, logfmt), Obsidian notes (frontmatter or [[wikilinks]]), e-mail (.eml, .msg, mbox), photos, audio, video and archives work without one; for prose pass the types to extract (see examples/team.schema.yaml)"
                 .into(),
         );
     }
@@ -1476,6 +1476,84 @@ const MAX_JOINED_TABLE_BYTES: u64 = 64 << 20;
 #[cfg(feature = "documents")]
 type TableBundle = Vec<(String, PathBuf, bytes::Bytes)>;
 
+/// Takes a Neo4j admin-import export out of `files`: its CSV files with a `:ID` header
+/// (nodes) and a `:START_ID` and `:END_ID` header (relationships), with the `meta.json`
+/// and `schema.ogs.json` this engine writes beside them, so they are read as one graph
+/// and relationships link nodes across files. Needs a nodes file and a relationships
+/// file; with a forced `--content-type` none is taken.
+#[cfg(feature = "documents")]
+fn neo4j_bundle(
+    root: &Path,
+    files: &mut Vec<(PathBuf, Option<&'static str>)>,
+    forced_type: bool,
+) -> TableBundle {
+    use oa_convert::graph_file::Neo4jFile;
+    use ontology_engine::preprocess::graph::{is_export_sidecar, neo4j_kind};
+    if forced_type {
+        return Vec::new();
+    }
+    let rel_of = |path: &Path| {
+        path.strip_prefix(root)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    // The header is enough to tell: only the first bytes are read before a file is taken.
+    let head = |path: &Path| -> Option<Vec<u8>> {
+        let mut buf = vec![0u8; 8192];
+        let mut f = std::fs::File::open(path).ok()?;
+        let n = f.read(&mut buf).ok()?;
+        buf.truncate(n);
+        Some(buf)
+    };
+    let mut found: Vec<&Path> = Vec::new();
+    let (mut nodes, mut rels) = (false, false);
+    for (p, _) in files.iter() {
+        if !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) {
+            continue;
+        }
+        match head(p).as_deref().and_then(neo4j_kind) {
+            Some(Neo4jFile::Nodes) => nodes = true,
+            Some(Neo4jFile::Relationships) => rels = true,
+            None => continue,
+        }
+        found.push(p);
+    }
+    if !(nodes && rels) {
+        return Vec::new();
+    }
+    let dirs: std::collections::HashSet<&Path> = found.iter().filter_map(|p| p.parent()).collect();
+    let mut taken: Vec<PathBuf> = found.iter().map(|p| p.to_path_buf()).collect();
+    for (p, _) in files.iter() {
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        if matches!(name.as_ref(), "meta.json" | "schema.ogs.json")
+            && p.parent().is_some_and(|d| dirs.contains(d))
+            && std::fs::read(p).is_ok_and(|d| is_export_sidecar(&name, &d))
+        {
+            taken.push(p.clone());
+        }
+    }
+    let mut bundle: TableBundle = Vec::new();
+    for p in &taken {
+        // A file that cannot be read is left to the per-file loop, which reports it.
+        if let Ok(data) = std::fs::read(p) {
+            bundle.push((rel_of(p), p.clone(), bytes::Bytes::from(data)));
+        }
+    }
+    let kept: std::collections::HashSet<&Path> =
+        bundle.iter().map(|(_, p, _)| p.as_path()).collect();
+    files.retain(|(p, _)| !kept.contains(p.as_path()));
+    info!(
+        files = bundle.len(),
+        bytes = bundle.iter().map(|(_, _, b)| b.len()).sum::<usize>(),
+        "neo4j csv export of the folder read as one graph"
+    );
+    bundle
+}
+
 /// Takes the folder's table files (CSV, TSV, spreadsheets, JSON arrays and the like: see
 /// [`cli::table_file`]) out of `files`, so they are read as one input and foreign keys
 /// link tables across files the way they do inside one ZIP archive. Needs two or more of
@@ -1586,9 +1664,11 @@ async fn extract_dir_merged(
         .unwrap_or_default();
     #[cfg(feature = "documents")]
     let mut bundle = {
+        let mut graph = neo4j_bundle(&args.file, &mut files, args.content_type.is_some());
         let (bundle, note) = table_bundle(&args.file, &mut files, args.content_type.is_some());
         notes.extend(note);
-        bundle
+        graph.extend(bundle);
+        graph
     };
     // A folder of tables only is one input, read and written like a ZIP of it: streamed
     // into the output, never parsed back from JSON nor merged, so it takes no more memory.

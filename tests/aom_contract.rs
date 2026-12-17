@@ -2930,6 +2930,7 @@ fn empty_passages_source_fallback_uri_only_and_concept_bodies_pass_contract() {
             strategy: "grounded_v17".into(),
             models: vec!["mock".into()],
             source_blake3: "deadbeef".into(),
+            derived_from: None,
         })),
         status: None,
         retracted_reason: None,
