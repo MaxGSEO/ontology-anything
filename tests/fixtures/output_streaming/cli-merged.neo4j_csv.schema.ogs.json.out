@@ -1,0 +1,114 @@
+{
+  "schema": "https://neo4j.com/docs/ontology-graph-spec/3.0.0/schema.json",
+  "version": "1",
+  "id": "ontology-anything",
+  "nodes": {
+    "customer": {
+      "label": "Customer",
+      "description": "A row of table orders, induced without a model",
+      "properties": {
+        "amount": {
+          "type": "FLOAT"
+        },
+        "city": {
+          "type": "STRING"
+        },
+        "date": {
+          "type": "DATE"
+        },
+        "name": {
+          "type": "STRING",
+          "must_exist": true
+        },
+        "order_id": {
+          "type": "INTEGER",
+          "key": true
+        }
+      }
+    },
+    "city": {
+      "label": "City",
+      "description": "A value of column city of table orders",
+      "reference": "https://schema.org/City",
+      "properties": {
+        "name": {
+          "type": "STRING",
+          "must_exist": true,
+          "key": true
+        }
+      },
+      "extensions": {
+        "custom": {
+          "ontology_anything": {
+            "iri_source": "builtin"
+          }
+        }
+      }
+    },
+    "person": {
+      "label": "Person",
+      "description": "A row of table people, induced without a model",
+      "reference": "https://schema.org/Person",
+      "properties": {
+        "city": {
+          "type": "STRING"
+        },
+        "email": {
+          "type": "STRING"
+        },
+        "name": {
+          "type": "STRING",
+          "must_exist": true
+        }
+      },
+      "constraints": {
+        "person-key": {
+          "type": "KEY",
+          "properties": [
+            "name",
+            "email"
+          ]
+        }
+      },
+      "extensions": {
+        "custom": {
+          "ontology_anything": {
+            "iri_source": "builtin"
+          }
+        }
+      }
+    },
+    "team": {
+      "label": "Team",
+      "description": "An object under `teams` in teams.json, induced without a model",
+      "properties": {
+        "lead": {
+          "type": "STRING"
+        },
+        "name": {
+          "type": "STRING",
+          "must_exist": true
+        },
+        "size": {
+          "type": "FLOAT"
+        },
+        "team": {
+          "type": "STRING"
+        }
+      }
+    }
+  },
+  "relationships": {
+    "has-city": {
+      "type": "HAS_CITY",
+      "from": {
+        "node": "customer",
+        "max_count": 1
+      },
+      "to": {
+        "node": "city"
+      },
+      "description": "Column city of table orders"
+    }
+  }
+}

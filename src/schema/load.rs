@@ -6,8 +6,9 @@
 use serde_json::Value;
 
 use super::{
-    aom, graphql, jsonld, jsonschema, owl, prose, rdfxml, sql, turtle, xml, EntityTypeDef,
-    IriSource, OntologySchema, PropertyDef, RelationTypeDef, SchemaConstraint, SchemaLineage,
+    aom, graphql, jsonld, jsonschema, linkml, ogs, owl, prose, rdfxml, sql, turtle, xml,
+    EntityTypeDef, IriSource, OntologySchema, PropertyDef, RelationTypeDef, SchemaConstraint,
+    SchemaLineage,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +30,10 @@ pub enum SchemaFormat {
     GraphqlSdl,
     /// Plain English sentences (`A Customer has a name and an email (key).`).
     Prose,
+    /// A LinkML schema (YAML or JSON).
+    LinkMl,
+    /// A Neo4j Ontology Graph Specification (OGS) model (YAML or JSON).
+    Ogs,
 }
 
 impl SchemaFormat {
@@ -48,6 +53,8 @@ impl SchemaFormat {
             Self::JsonSchema => "json schema",
             Self::GraphqlSdl => "graphql sdl",
             Self::Prose => "plain english",
+            Self::LinkMl => "linkml",
+            Self::Ogs => "neo4j ogs",
         }
     }
 }
@@ -55,7 +62,7 @@ impl SchemaFormat {
 /// What a schema file can be, for error messages and `--help`.
 pub const FORMATS_HELP: &str = "this engine's schema (JSON or YAML), an auto-ontology-mcp export, \
 Turtle, N-Triples, RDF/XML, JSON-LD, OWL/XML, OWL Functional Syntax, Manchester OWL Syntax, \
-SQL DDL, JSON Schema, GraphQL SDL or plain English sentences (`A Customer has a name and an email (key).`)";
+SQL DDL, JSON Schema, GraphQL SDL, LinkML, a Neo4j OGS model or plain English sentences (`A Customer has a name and an email (key).`)";
 
 const MANCHESTER_FRAMES: &[&str] = &[
     "Prefix:",
@@ -108,6 +115,10 @@ pub fn value_format(v: &Value, yaml: bool) -> SchemaFormat {
         SchemaFormat::AomExport
     } else if jsonschema::looks_like_json_schema(v) {
         SchemaFormat::JsonSchema
+    } else if linkml::looks_like_linkml(v) {
+        SchemaFormat::LinkMl
+    } else if ogs::looks_like_ogs(v) {
+        SchemaFormat::Ogs
     } else if yaml {
         SchemaFormat::Yaml
     } else {
@@ -289,6 +300,13 @@ pub fn schema_from_text_with_lineage(
         SchemaFormat::GraphqlSdl => graphql::schema_from_graphql_with_warnings(raw)
             .map_err(|e| format!("GraphQL SDL: {e}"))?,
         SchemaFormat::Prose => prose::schema_from_prose(raw)?,
+        // Read from the text itself so classes and nodes keep the file's order.
+        SchemaFormat::LinkMl => {
+            linkml::schema_from_linkml_text(raw).map_err(|e| format!("LinkML: {e}"))?
+        }
+        SchemaFormat::Ogs => {
+            ogs::schema_from_ogs_text(raw).map_err(|e| format!("Neo4j OGS: {e}"))?
+        }
         SchemaFormat::Json
         | SchemaFormat::Yaml
         | SchemaFormat::AomExport
@@ -458,10 +476,14 @@ fn lowest_common_ancestor(entity_types: &[EntityTypeDef], types: &[String]) -> O
         .map(str::to_string)
 }
 
-fn merge_meta_ontology_relations(
+/// Relation types of one name (one per source type that states it) merged into one: the
+/// ends become the lowest common ancestor of theirs, or `*` with a warning that starts
+/// with `source`.
+pub(super) fn merge_relations_by_name(
     entity_types: &[EntityTypeDef],
     raw: Vec<RelationTypeDef>,
     warnings: &mut Vec<String>,
+    source: &str,
 ) -> Vec<RelationTypeDef> {
     let mut order: Vec<String> = Vec::new();
     let mut groups: std::collections::HashMap<String, Vec<RelationTypeDef>> =
@@ -529,7 +551,7 @@ fn merge_meta_ontology_relations(
                 Some(lca) => lca,
                 None => {
                     warnings.push(format!(
-                        "meta-ontology schema: relation '{}' widened {} to '*' from [{}]",
+                        "{source}: relation '{}' widened {} to '*' from [{}]",
                         name,
                         side,
                         endpoints.join(", ")
@@ -723,8 +745,12 @@ fn meta_ontology_schema_from_value(v: &Value) -> Result<(OntologySchema, Vec<Str
         _ => Vec::new(),
     };
     let mut warnings = Vec::new();
-    let relation_types =
-        merge_meta_ontology_relations(&entity_types, raw_relation_types, &mut warnings);
+    let relation_types = merge_relations_by_name(
+        &entity_types,
+        raw_relation_types,
+        &mut warnings,
+        "meta-ontology schema",
+    );
     let constraints: Vec<SchemaConstraint> = match obj.get("constraints") {
         Some(v) if !v.is_null() => serde_json::from_value(v.clone())
             .map_err(|e| format!("meta-ontology constraints: {e}"))?,
@@ -764,6 +790,14 @@ pub fn schema_from_value(
             .map_err(|e| format!("auto-ontology-mcp export: {e}"))?,
         SchemaFormat::JsonSchema => jsonschema::schema_from_json_schema_with_warnings(v)
             .map_err(|e| format!("JSON Schema: {e}"))?,
+        SchemaFormat::LinkMl | SchemaFormat::Ogs => {
+            let doc = serde_yaml::to_value(v).map_err(|e| e.to_string())?;
+            if format == SchemaFormat::LinkMl {
+                linkml::schema_from_linkml(&doc).map_err(|e| format!("LinkML: {e}"))?
+            } else {
+                ogs::schema_from_ogs(&doc).map_err(|e| format!("Neo4j OGS: {e}"))?
+            }
+        }
         _ if is_meta_ontology_schema(v) => meta_ontology_schema_from_value(v)?,
         _ => {
             let mut v = v.clone();

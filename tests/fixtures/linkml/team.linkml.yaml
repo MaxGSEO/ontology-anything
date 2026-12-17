@@ -1,0 +1,82 @@
+# The team ontology of examples/team.schema.yaml, written in LinkML. team.schema.yaml in
+# this folder states the same schema in this engine's YAML; both must extract alike.
+id: https://example.org/team
+name: team
+title: Team ontology
+prefixes:
+  linkml: https://w3id.org/linkml/
+  schema: http://schema.org/
+  team: https://example.org/team/
+default_prefix: team
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  Named:
+    mixin: true
+    description: Anything known by a name.
+    slots:
+      - name
+    slot_usage:
+      name:
+        identifier: true
+  Agent:
+    abstract: true
+    mixins:
+      - Named
+    description: Someone or something that acts.
+  Person:
+    is_a: Agent
+    class_uri: schema:Person
+    description: A member of a team.
+    slots:
+      - role
+      - seniority
+      - leads
+      - works_at
+  Project:
+    mixins:
+      - Named
+    slots:
+      - language
+      - tags
+      - owned_by
+  Organization:
+    is_a: Agent
+    class_uri: schema:Organization
+    attributes:
+      size:
+        range: integer
+        minimum_value: 1
+
+slots:
+  name:
+    range: string
+    required: true
+    description: The display name.
+  role:
+    range: string
+  seniority:
+    range: Seniority
+  language:
+    range: string
+    pattern: "^[A-Z]"
+  tags:
+    range: string
+    multivalued: true
+  leads:
+    range: Project
+    multivalued: true
+  works_at:
+    range: Organization
+    required: true
+  owned_by:
+    range: Organization
+
+enums:
+  Seniority:
+    permissible_values:
+      junior:
+      senior:
+        description: Ten years or more.
