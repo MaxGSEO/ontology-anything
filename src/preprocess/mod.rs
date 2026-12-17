@@ -473,26 +473,27 @@ pub fn preprocess_parts_named(
 /// container (Parquet, SQLite, ZIP, TAR, a compressed stream), a document, or e-mail,
 /// whose parts name their own charsets.
 fn reads_whole_text(mime: &str) -> bool {
-    if mime == parquet::PARQUET_MIME {
-        return false;
-    }
-    #[cfg(feature = "documents")]
-    {
-        if [
-            structured::SQLITE_MIME,
-            structured::ZIP_MIME,
-            structured::TAR_MIME,
-            structured::TAR_GZ_MIME,
-        ]
-        .contains(&mime)
-            || structured::compressed_codec(mime).is_some()
-            || oa_convert::Format::from_mime(mime).is_some()
-            || oa_convert::Kind::from_mime(mime) == Some(oa_convert::Kind::Mbox)
-        {
-            return false;
-        }
-    }
-    true
+    mime != parquet::PARQUET_MIME && !is_document_container(mime)
+}
+
+/// A binary container, document or mailbox only the `documents` readers open.
+#[cfg(feature = "documents")]
+fn is_document_container(mime: &str) -> bool {
+    [
+        structured::SQLITE_MIME,
+        structured::ZIP_MIME,
+        structured::TAR_MIME,
+        structured::TAR_GZ_MIME,
+    ]
+    .contains(&mime)
+        || structured::compressed_codec(mime).is_some()
+        || oa_convert::Format::from_mime(mime).is_some()
+        || oa_convert::Kind::from_mime(mime) == Some(oa_convert::Kind::Mbox)
+}
+
+#[cfg(not(feature = "documents"))]
+fn is_document_container(_mime: &str) -> bool {
+    false
 }
 
 /// Text input decoded once, as UTF-8, before any reader sees it: every reader after

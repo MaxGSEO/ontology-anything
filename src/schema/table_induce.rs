@@ -731,7 +731,7 @@ fn is_generic(header: &str) -> bool {
     c.is_empty()
         || c.starts_with("column")
         || GENERIC_HEADERS.iter().any(|g| *g == c)
-        || oa_convert::sqlite::ROW_NAME_COLUMNS
+        || oa_names::ROW_NAME_COLUMNS
             .iter()
             .chain(NAME_HEADERS)
             .any(|n| compact(n) == c)
@@ -952,10 +952,7 @@ fn pick_name(raw: &RawTable, prof: &TableProfile, wide: &[(usize, usize)]) -> Na
             && wide[i].0 <= MAX_NAME_CHARS
             && !table_rows::quantities(raw.values[i].iter().flatten().map(String::as_str))
     };
-    for wanted in oa_convert::sqlite::ROW_NAME_COLUMNS
-        .iter()
-        .chain(NAME_HEADERS)
-    {
+    for wanted in oa_names::ROW_NAME_COLUMNS.iter().chain(NAME_HEADERS) {
         let w = compact(wanted);
         if let Some(i) = raw
             .columns
@@ -1002,10 +999,10 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
     for (t, (raw, prof)) in raws.iter().zip(&profiles).enumerate() {
         let wide = widths(raw);
         let name_col = pick_name(raw, prof, &wide);
-        let table_type = oa_convert::sqlite::table_entity_type(&sources[t].name);
+        let table_type = oa_names::table_entity_type(&sources[t].name);
         let row_type = match name_col {
             NameCol::Value(i) if !is_generic(&raw.columns[i]) => {
-                oa_convert::sqlite::table_entity_type(&raw.columns[i])
+                oa_names::table_entity_type(&raw.columns[i])
             }
             _ => table_type,
         };
@@ -1069,10 +1066,7 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
             if matches!(plans[j.from].name_col, NameCol::Value(c) if c == ci) {
                 continue;
             }
-            let rel = oa_convert::sqlite::fk_relation_name(
-                &raws[j.from].columns[ci],
-                &sources[j.to].name,
-            );
+            let rel = oa_names::fk_relation_name(&raws[j.from].columns[ci], &sources[j.to].name);
             debug!(
                 from = %sources[j.from].name,
                 to = %sources[j.to].name,
@@ -1102,7 +1096,7 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
             let Some(evidence) = self_reference(raw, prof, ci, pk) else {
                 continue;
             };
-            let rel = oa_convert::sqlite::fk_relation_name(&raw.columns[ci], &sources[t].name);
+            let rel = oa_names::fk_relation_name(&raw.columns[ci], &sources[t].name);
             debug!(
                 table = %sources[t].name,
                 column = %raw.columns[ci],
@@ -1148,7 +1142,7 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
             {
                 continue;
             }
-            let ty = oa_convert::sqlite::table_entity_type(h);
+            let ty = oa_names::table_entity_type(h);
             if ty == plans[t].row_type {
                 continue;
             }
@@ -1159,7 +1153,7 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
                 }
                 types.push(ty.clone());
             }
-            let rel = oa_convert::sqlite::fk_relation_name(h, h);
+            let rel = oa_names::fk_relation_name(h, h);
             dims.push((i, ty, rel));
         }
         plans[t].dims = dims;

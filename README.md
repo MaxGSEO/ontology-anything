@@ -886,15 +886,15 @@ Nobody will hand the engine the benchmark's schema word for word. So we take the
 | Schema | How it is written | Ent F1 | Rel F1 | Unsupported facts | Off-schema facts |
 |---|---|---:|---:|---:|---:|
 | *reference:* `grounded_v17` tuned | Benchmark schema on the benchmark-tuned regime (reference) | 0.876 | 0.602 | 0.00% | 0 |
-| `canonical` | The benchmark schema as is | 0.756 | 0.292 | 0.90% | 0 |
-| `renamed` | Every name changed: `Human`, `Institution`, `Place`; `MEMBER_OF`, `BIRTHPLACE`, ... | 0.766 | 0.310 | 0.86% | 0 |
-| `korean` | Names, descriptions and synonyms in Korean: `인물`, `조직`, `장소`; `소속`, `출생지`, ... | 0.763 | 0.305 | 1.81% | 0 |
-| `snake_case_yaml` | YAML with lowercase snake_case names: `person`, `works_for`, ... | 0.760 | 0.289 | 0.64% | 0 |
-| `minimal` | Names only, every description and synonym removed | 0.752 | 0.292 | 1.58% | 0 |
-| `extended` | Three distractor types (`CreativeWork`, `Event`, `Product`), four extra relations, an optional `Person.occupation` | 0.786 | 0.283 | 0.98% | 0 |
-| `inverted` | Four relations asked the other way round: `CONTAINS`, `EMPLOYS`, `PARENT_OF`, `FOUNDED` | 0.751 | 0.264 | 0.79% | 0 |
+| `canonical` | The benchmark schema as is | 0.756 | 0.294 | 0.91% | 0 |
+| `renamed` | Every name changed: `Human`, `Institution`, `Place`; `MEMBER_OF`, `BIRTHPLACE`, ... | 0.766 | 0.308 | 0.86% | 0 |
+| `korean` | Names, descriptions and synonyms in Korean: `인물`, `조직`, `장소`; `소속`, `출생지`, ... | 0.763 | 0.308 | 1.81% | 0 |
+| `snake_case_yaml` | YAML with lowercase snake_case names: `person`, `works_for`, ... | 0.760 | 0.290 | 0.64% | 0 |
+| `minimal` | Names only, every description and synonym removed | 0.752 | 0.297 | 1.73% | 0 |
+| `extended` | Three distractor types (`CreativeWork`, `Event`, `Product`), four extra relations, an optional `Person.occupation` | 0.786 | 0.285 | 0.98% | 0 |
+| `inverted` | Four relations asked the other way round: `CONTAINS`, `EMPLOYS`, `PARENT_OF`, `FOUNDED` | 0.751 | 0.266 | 0.79% | 0 |
 
-Across the seven schemas, entity F1 stays between 0.751 and 0.786 (a 3.5-point spread) and relation F1 between 0.264 and 0.310 (4.6 points). The worst schema keeps 99.3% of the canonical entity F1 and 90.4% of its relation F1 (`inverted`), passing both the 90% relative floor and the absolute quality floors with 0 cassette misses across two consecutive offline replays; not one output fact uses a type or relation endpoint its own schema doesn't define. The gap to the 0.60 relation F1 target (and to the 0.602 tuned reference row) is tracked explicitly: single-pass `v1` recordings miss multi-sentence gold relations that the tuned 4,046-call path captures, so canonical relation F1 is currently 0.292 (precision 0.454, recall 0.215) with UFR reported separately at 0.90%.
+Across the seven schemas, entity F1 stays between 0.751 and 0.786 (a 3.5-point spread) and relation F1 between 0.266 and 0.308 (4.3 points). The worst schema keeps 99.3% of the canonical entity F1 and 90.2% of its relation F1 (`inverted`), passing both the 90% relative floor and the absolute quality floors with 0 cassette misses across two consecutive offline replays; not one output fact uses a type or relation endpoint its own schema doesn't define. The gap to the 0.60 relation F1 target (and to the 0.602 tuned reference row) is tracked explicitly: single-pass `v1` recordings miss multi-sentence gold relations that the tuned 4,046-call path captures, so canonical relation F1 is currently 0.294 (precision 0.460, recall 0.217) with UFR reported separately at 0.91%.
 
 ```bash
 cargo run --release --bin ontology_bench -- --schema-robustness --check --repro-check   # offline replay x2, 0 misses

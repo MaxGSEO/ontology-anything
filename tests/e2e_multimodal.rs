@@ -255,6 +255,20 @@ async fn test_multimodal_four_types_e2e() {
                 "missing provenance on entity in {filename}"
             );
             assert_eq!(provs[0]["modality"], expected_modality);
+            // A fact read from the file's embedded metadata (MP4 tags, EXIF, ID3) cites the
+            // tag it came from, not a frame or a time: the tag covers the whole file.
+            if let Some(pointer) = provs[0]["pointer"].as_str() {
+                assert!(
+                    provs.iter().all(|p| p["verified"] == true),
+                    "metadata fact in {filename} must be verified: {ent}"
+                );
+                assert!(
+                    pointer.contains(':'),
+                    "metadata pointer in {filename} names its container: {pointer}"
+                );
+                assert_eq!(ent["lineage"]["accepted_by"], "symbolic_parser");
+                continue;
+            }
             match expected_modality {
                 "text" => {
                     assert!(provs[0]["char_start"].is_u64());

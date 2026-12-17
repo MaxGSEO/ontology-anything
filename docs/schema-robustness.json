@@ -247,16 +247,16 @@
         "f1": 0.756084
       },
       "relations": {
-        "tp": 177,
-        "fp": 213,
-        "fn": 645,
-        "precision": 0.453846,
-        "recall": 0.215328,
-        "f1": 0.292079
+        "tp": 178,
+        "fp": 209,
+        "fn": 644,
+        "precision": 0.459948,
+        "recall": 0.216545,
+        "f1": 0.294458
       },
-      "output_facts": 2213,
+      "output_facts": 2209,
       "unsupported": 20,
-      "ufr": 0.009038,
+      "ufr": 0.009054,
       "schema_violations": 0,
       "ai_calls": 358,
       "cost_usd": 0.381358
@@ -274,12 +274,12 @@
         "f1": 0.765739
       },
       "relations": {
-        "tp": 188,
-        "fp": 203,
-        "fn": 634,
-        "precision": 0.480818,
-        "recall": 0.22871,
-        "f1": 0.309975
+        "tp": 187,
+        "fp": 204,
+        "fn": 635,
+        "precision": 0.478261,
+        "recall": 0.227494,
+        "f1": 0.308326
       },
       "output_facts": 2208,
       "unsupported": 19,
@@ -301,16 +301,16 @@
         "f1": 0.763158
       },
       "relations": {
-        "tp": 189,
-        "fp": 228,
-        "fn": 633,
-        "precision": 0.453237,
-        "recall": 0.229927,
-        "f1": 0.305085
+        "tp": 191,
+        "fp": 227,
+        "fn": 631,
+        "precision": 0.456938,
+        "recall": 0.23236,
+        "f1": 0.308065
       },
-      "output_facts": 2263,
+      "output_facts": 2264,
       "unsupported": 41,
-      "ufr": 0.018118,
+      "ufr": 0.01811,
       "schema_violations": 0,
       "ai_calls": 356,
       "cost_usd": 0.404389
@@ -328,16 +328,16 @@
         "f1": 0.760152
       },
       "relations": {
-        "tp": 174,
-        "fp": 210,
-        "fn": 648,
-        "precision": 0.453125,
-        "recall": 0.211679,
-        "f1": 0.288557
+        "tp": 175,
+        "fp": 209,
+        "fn": 647,
+        "precision": 0.455729,
+        "recall": 0.212895,
+        "f1": 0.290216
       },
-      "output_facts": 2191,
+      "output_facts": 2190,
       "unsupported": 14,
-      "ufr": 0.00639,
+      "ufr": 0.006393,
       "schema_violations": 0,
       "ai_calls": 362,
       "cost_usd": 0.425507
@@ -355,16 +355,16 @@
         "f1": 0.752278
       },
       "relations": {
-        "tp": 172,
+        "tp": 175,
         "fp": 183,
-        "fn": 650,
-        "precision": 0.484507,
-        "recall": 0.209246,
-        "f1": 0.292268
+        "fn": 647,
+        "precision": 0.488827,
+        "recall": 0.212895,
+        "f1": 0.29661
       },
-      "output_facts": 2083,
-      "unsupported": 33,
-      "ufr": 0.015843,
+      "output_facts": 2085,
+      "unsupported": 36,
+      "ufr": 0.017266,
       "schema_violations": 0,
       "ai_calls": 340,
       "cost_usd": 0.371784
@@ -382,16 +382,16 @@
         "f1": 0.785908
       },
       "relations": {
-        "tp": 166,
-        "fp": 184,
-        "fn": 656,
-        "precision": 0.474286,
-        "recall": 0.201946,
-        "f1": 0.283276
+        "tp": 167,
+        "fp": 183,
+        "fn": 655,
+        "precision": 0.477143,
+        "recall": 0.203163,
+        "f1": 0.284983
       },
-      "output_facts": 2152,
+      "output_facts": 2151,
       "unsupported": 21,
-      "ufr": 0.009758,
+      "ufr": 0.009763,
       "schema_violations": 0,
       "ai_calls": 370,
       "cost_usd": 0.468749
@@ -409,12 +409,12 @@
         "f1": 0.750814
       },
       "relations": {
-        "tp": 156,
-        "fp": 204,
-        "fn": 666,
-        "precision": 0.433333,
-        "recall": 0.189781,
-        "f1": 0.263959
+        "tp": 157,
+        "fp": 203,
+        "fn": 665,
+        "precision": 0.436111,
+        "recall": 0.190998,
+        "f1": 0.265651
       },
       "output_facts": 2159,
       "unsupported": 17,
@@ -432,10 +432,10 @@
     "worst_share_of_canonical": 0.99303
   },
   "relation_f1": {
-    "mean": 0.290743,
-    "min": 0.263959,
-    "max": 0.309975,
-    "spread": 0.046016,
-    "worst_share_of_canonical": 0.903725
+    "mean": 0.292616,
+    "min": 0.265651,
+    "max": 0.308326,
+    "spread": 0.042675,
+    "worst_share_of_canonical": 0.902169
   }
 }
