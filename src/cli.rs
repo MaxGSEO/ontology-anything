@@ -638,14 +638,12 @@ pub fn load_schema_with_warnings(path: &Path) -> Result<(OntologySchema, Vec<Str
 }
 
 /// [`load_schema_with_warnings`] plus what the file says it was made from
-/// ([`crate::schema::load::schema_lineage`]), for `meta.schema_derived_from`.
+/// ([`crate::schema::load::schema_lineage`]) and what its export left out
+/// ([`crate::schema::load::schema_not_exported`]), for `meta.schema_derived_from` and
+/// `meta.schema_not_exported`.
 pub fn load_schema_with_lineage(
     path: &Path,
-) -> Result<(
-    OntologySchema,
-    Vec<String>,
-    Option<crate::schema::SchemaLineage>,
-)> {
+) -> Result<(OntologySchema, Vec<String>, crate::schema::SchemaOrigin)> {
     let raw = std::fs::read_to_string(path).map_err(|e| {
         EngineError::BadRequest(format!("cannot read schema {}: {e}", path.display()))
     })?;

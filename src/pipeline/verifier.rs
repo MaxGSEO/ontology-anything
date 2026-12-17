@@ -673,6 +673,7 @@ mod tests {
                 source_encoding_method: None,
                 entity_typing: None,
                 schema_derived_from: None,
+                schema_not_exported: None,
                 input_modality: Modality::Text,
                 schema_mode: SchemaMode::Auto,
                 extraction_strategy: "t".into(),

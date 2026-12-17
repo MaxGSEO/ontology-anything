@@ -448,6 +448,10 @@ pub struct ExtractionOptions {
     /// `meta.schema_derived_from`. Read from the schema, never from a request key.
     #[serde(skip)]
     pub schema_derived_from: Option<SchemaLineage>,
+    /// What the schema's export says it left out (its `not_exported`), copied to
+    /// `meta.schema_not_exported`. Read from the schema, never from a request key.
+    #[serde(skip)]
+    pub schema_not_exported: Option<Value>,
     /// Strict mode only: read the input a second time with every relation type's
     /// `source` and `target` hidden (`*`), and hold each relation that read states in the
     /// direction opposite to the schema as `schema_violation`, so a schema with swapped
@@ -558,6 +562,7 @@ impl Default for ExtractionOptions {
             source_tags: BTreeMap::new(),
             schema_warnings: Vec::new(),
             schema_derived_from: None,
+            schema_not_exported: None,
             check_direction: false,
             execution_mode: None,
             verification_level: None,
@@ -652,7 +657,8 @@ impl ExtractionOptions {
     /// `ontology_schema` (its canonical hash is keyed), `provider`, `extraction_strategy`
     /// and `verifier` (the resolved provider, model, strategy and verifier are keyed),
     /// `loss_report` (kept beside the result under its own key) and `vault` (its digest
-    /// is keyed). `schema_derived_from` is not serialized, so it is added here.
+    /// is keyed). `schema_derived_from` and `schema_not_exported` are not serialized, so
+    /// they are added here.
     pub fn cache_digest(&self) -> String {
         // Exhaustive on purpose: a new field fails to compile here until it is placed.
         let Self {
@@ -671,6 +677,7 @@ impl ExtractionOptions {
             source_tags: _,
             schema_warnings: _,
             schema_derived_from,
+            schema_not_exported,
             check_direction: _,
             execution_mode: _,
             verification_level: _,
@@ -705,6 +712,9 @@ impl ExtractionOptions {
                     "schema_derived_from".into(),
                     serde_json::to_value(d).unwrap_or_else(|_| Value::String(format!("{d:?}"))),
                 );
+            }
+            if let Some(n) = schema_not_exported {
+                map.insert("schema_not_exported".into(), n.clone());
             }
         }
         let mut out = String::new();
@@ -771,15 +781,19 @@ impl ExtractionOptions {
                 .ok()
                 .or_else(|| serde_yaml::from_str(t).ok());
             if let Some(v) = raw.as_ref().and_then(|r| r.get("ontology_schema")) {
-                parsed.schema_derived_from = match v {
-                    Value::String(t) if t.contains("\"derived_from\"") => {
+                let origin = match v {
+                    Value::String(t)
+                        if t.contains("\"derived_from\"") || t.contains("\"not_exported\"") =>
+                    {
                         serde_json::from_str::<Value>(t)
-                            .ok()
-                            .and_then(|v| load::schema_lineage(&v))
+                            .map(|v| load::schema_origin(&v))
+                            .unwrap_or_default()
                     }
-                    Value::String(_) => None,
-                    v => load::schema_lineage(v),
+                    Value::String(_) => SchemaOrigin::default(),
+                    v => load::schema_origin(v),
                 };
+                parsed.schema_derived_from = origin.derived_from;
+                parsed.schema_not_exported = origin.not_exported;
                 if let Ok((_, w, _)) = load::schema_from_value(v, false) {
                     for w in w {
                         if !parsed.schema_warnings.contains(&w) {
@@ -847,6 +861,18 @@ pub struct SchemaLineage {
     pub report_sha256: Option<String>,
     /// How many source files the tool fingerprinted.
     pub sources: usize,
+}
+
+/// What a schema document says about where it came from and what it lost on the way:
+/// Meta Ontology Lean's `derived_from` and `not_exported` blocks, each `None` when the
+/// document does not have it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SchemaOrigin {
+    pub derived_from: Option<SchemaLineage>,
+    /// The `not_exported` block as written (`not_carried` counts by rule kind,
+    /// `written_as_any`, `without_relation_type`, `domain_or_range_only`), for
+    /// `meta.schema_not_exported`. Only when it states a loss.
+    pub not_exported: Option<Value>,
 }
 
 /// Unknown keys are rejected (`cardinalty` would silently turn a constraint off);

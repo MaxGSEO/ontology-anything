@@ -1503,3 +1503,240 @@ fn schema_derived_from_reaches_meta_only_when_the_schema_has_it() {
         .schema_derived_from
         .is_none());
 }
+
+const NOT_EXPORTED: &str = "tests/fixtures/meta_ontology/not_exported/concepts.json";
+const MOL_CARRIABLE: &str = "tests/fixtures/meta_ontology/not_exported/carriable.json";
+
+fn fixture_value(rel: &str) -> (PathBuf, Value) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
+    let v = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    (path, v)
+}
+
+/// Meta Ontology Lean's `not_exported` block (MOL-121): one warning per left-out rule
+/// kind with its count, naming the key when this schema has one, and one per non-empty
+/// name list. The expected values are the fixture's literals.
+#[test]
+fn not_exported_block_becomes_one_warning_per_kind_and_list() {
+    use ontology_engine::schema::load::{schema_from_value, schema_not_exported};
+    use ontology_engine::schema::ExtractionOptions;
+
+    let (path, concepts) = fixture_value(NOT_EXPORTED);
+    let (_, warnings) = load_schema_with_warnings(&path).unwrap();
+    let want = [
+        "meta-ontology schema: 2 `disj` rules not exported; an Ontology Anything schema can hold them as entity_types[].disjoint_with, the export left them out",
+        "meta-ontology schema: 2 `maxCard` rules not exported; an Ontology Anything schema can hold them as constraints[] kind relation_count params.max, the export left them out",
+        "meta-ontology schema: 5 `sub` rules not exported; an Ontology Anything schema can hold them as entity_types[].subclass_of, the export left them out",
+        "meta-ontology schema: 2 properties with rules but no relation type not exported (without_relation_type): Team.title, Worker.name",
+        "meta-ontology schema: 2 properties with only a domain or only a range not exported (domain_or_range_only): api:Team.title, api:Worker.name",
+    ];
+    assert_eq!(warnings, want, "{warnings:#?}");
+
+    // Every count and name in the block is in a warning.
+    let block = &concepts["not_exported"];
+    for (kind, n) in block["not_carried"].as_object().unwrap() {
+        let line = format!("{n} `{kind}` rules not exported");
+        assert!(warnings.iter().any(|w| w.contains(&line)), "{line}");
+    }
+    for list in ["without_relation_type", "domain_or_range_only"] {
+        for name in block[list].as_array().unwrap() {
+            assert!(
+                warnings.iter().any(|w| w.contains(name.as_str().unwrap())),
+                "{name}"
+            );
+        }
+    }
+    assert!(!warnings.iter().any(|w| w.contains("written_as_any")));
+
+    // The block is kept as written, for `meta.schema_not_exported`.
+    assert_eq!(schema_not_exported(&concepts).as_ref(), Some(block));
+    let (_, w, _) = schema_from_value(&concepts, false).unwrap();
+    assert_eq!(w, want);
+
+    // API options read the same block and warnings, as an object or as text.
+    for schema in [concepts.clone(), Value::String(concepts.to_string())] {
+        let opts = serde_json::json!({"schema_mode": "strict", "ontology_schema": schema});
+        let parsed = ExtractionOptions::parse(&opts.to_string()).unwrap();
+        assert_eq!(parsed.schema_not_exported.as_ref(), Some(block));
+        for w in want {
+            assert!(parsed.schema_warnings.iter().any(|x| x == w), "{w}");
+        }
+    }
+}
+
+/// No block, an empty one, or one that states no loss: no warning, no
+/// `schema_not_exported`, and the same schema as before. Unknown keys are ignored.
+#[test]
+fn not_exported_absent_or_empty_adds_nothing() {
+    use ontology_engine::schema::load::{schema_from_value, schema_not_exported};
+    use ontology_engine::schema::ExtractionOptions;
+
+    let (_, concepts) = fixture_value(NOT_EXPORTED);
+    let (with_block, _, _) = schema_from_value(&concepts, false).unwrap();
+    let mut variants = Vec::new();
+    let mut absent = concepts.clone();
+    absent.as_object_mut().unwrap().remove("not_exported");
+    variants.push(absent);
+    for block in [
+        serde_json::json!({}),
+        serde_json::json!({"carries": concepts["not_exported"]["carries"], "not_carried": {}, "written_as_any": [], "without_relation_type": [], "domain_or_range_only": []}),
+        serde_json::json!({"not_carried": {"sub": 0, "disj": 0}}),
+        serde_json::json!({"future_key": ["x"]}),
+        serde_json::json!("not an object"),
+    ] {
+        let mut v = concepts.clone();
+        v["not_exported"] = block;
+        variants.push(v);
+    }
+    for v in variants {
+        let (schema, warnings, _) = schema_from_value(&v, false).unwrap();
+        assert!(warnings.is_empty(), "{}: {warnings:?}", v["not_exported"]);
+        assert_eq!(schema, with_block);
+        assert!(schema_not_exported(&v).is_none(), "{}", v["not_exported"]);
+        let opts = serde_json::json!({"ontology_schema": v});
+        let parsed = ExtractionOptions::parse(&opts.to_string()).unwrap();
+        assert!(parsed.schema_not_exported.is_none());
+        assert!(
+            parsed.schema_warnings.is_empty(),
+            "{:?}",
+            parsed.schema_warnings
+        );
+    }
+
+    // Unknown keys next to a stated loss: only the known parts are read.
+    let mut v = concepts.clone();
+    v["not_exported"]["future_key"] = serde_json::json!(7);
+    let (_, warnings, _) = schema_from_value(&v, false).unwrap();
+    assert_eq!(warnings.len(), 5, "{warnings:#?}");
+    assert!(!warnings.iter().any(|w| w.contains("future_key")));
+}
+
+/// A long name list shows the first five names and how many are left; a rule kind with
+/// no key here says so.
+#[test]
+fn not_exported_long_lists_show_five_names_and_the_rest() {
+    use ontology_engine::schema::load::schema_from_value;
+
+    let (_, mut concepts) = fixture_value(NOT_EXPORTED);
+    let names: Vec<String> = (1..=8).map(|i| format!("REL_{i}")).collect();
+    concepts["not_exported"]["written_as_any"] = serde_json::json!(names);
+    concepts["not_exported"]["not_carried"]["isA"] = serde_json::json!(555);
+    let (_, warnings, _) = schema_from_value(&concepts, false).unwrap();
+    assert!(
+        warnings.iter().any(|w| w
+            == "meta-ontology schema: 8 relation types written with `*` ends not exported (written_as_any): REL_1, REL_2, REL_3, REL_4, REL_5 and 3 more"),
+        "{warnings:#?}"
+    );
+    assert!(
+        warnings.iter().any(|w| w
+            == "meta-ontology schema: 555 `isA` rules not exported; an Ontology Anything schema has no place for them"),
+        "{warnings:#?}"
+    );
+}
+
+/// The rule kinds MOL lists under `not_carried` that an OA schema has a key for
+/// (`sub`, `disj`, `subProp`, `func` / `maxCard`, `minCard`, `enum`), written in MOL's
+/// export shape: each loads with no warning and the validator enforces it.
+#[test]
+fn mol_carriable_rules_load_without_warning_and_are_enforced() {
+    use ontology_engine::ir::{Entity, Relation};
+    use ontology_engine::pipeline::validator::validate_graph;
+    use ontology_engine::schema::load::MOL_CARRIABLE as KEYS;
+    use ontology_engine::schema::SchemaMode;
+
+    let (path, _) = fixture_value(MOL_CARRIABLE);
+    let (schema, warnings) = load_schema_with_warnings(&path).unwrap();
+    assert!(warnings.is_empty(), "{warnings:#?}");
+
+    let et = |n: &str| schema.entity_types.iter().find(|e| e.name == n).unwrap();
+    let rt = |n: &str| schema.relation_types.iter().find(|r| r.name == n).unwrap();
+    assert_eq!(et("Person").subclass_of.as_deref(), Some("Agent"));
+    assert_eq!(et("Person").disjoint_with, ["Organization"]);
+    assert_eq!(rt("HAS_MOTHER").subclass_of.as_deref(), Some("HAS_PARENT"));
+    assert_eq!(rt("HAS_FATHER").subclass_of.as_deref(), Some("HAS_PARENT"));
+    assert_eq!(rt("HAS_PARENT").cardinality.as_deref(), Some("many_to_one"));
+    assert_eq!(
+        et("Person").properties["status"].enum_values.as_deref(),
+        Some(&["active".to_string(), "retired".to_string()][..])
+    );
+    let rc = schema
+        .constraints
+        .iter()
+        .find(|c| c.kind == "relation_count")
+        .unwrap();
+    assert_eq!(
+        (rc.target.as_str(), &rc.params["min"]),
+        ("Person", &serde_json::json!(1))
+    );
+
+    // The kinds the fixture shows are the ones the loader names as carriable.
+    for kind in [
+        "sub", "disj", "subProp", "func", "maxCard", "minCard", "enum",
+    ] {
+        assert!(KEYS.iter().any(|(k, _)| *k == kind), "{kind}");
+    }
+
+    let ent = |id: &str, ty: &str, props: Value| -> Entity {
+        serde_json::from_value(serde_json::json!({"id": id, "type": ty, "properties": props}))
+            .unwrap()
+    };
+    let rel = |id: &str, ty: &str, s: &str, t: &str| -> Relation {
+        serde_json::from_value(
+            serde_json::json!({"id": id, "type": ty, "source_id": s, "target_id": t}),
+        )
+        .unwrap()
+    };
+    let codes = |es: &[Entity], rs: &[Relation]| -> Vec<String> {
+        let mut v: Vec<String> = validate_graph(&schema, SchemaMode::Strict, es, rs)
+            .into_iter()
+            .map(|v| v.code)
+            .collect();
+        v.sort();
+        v
+    };
+    let ents = vec![
+        ent(
+            "c",
+            "Person",
+            serde_json::json!({"name": "Child", "status": "active"}),
+        ),
+        ent("m", "Person", serde_json::json!({"name": "Mona"})),
+        ent("f", "Person", serde_json::json!({"name": "Fred"})),
+        ent("o", "Organization", serde_json::json!({"name": "Guild"})),
+    ];
+    let member = |p: &str, i: usize| rel(&format!("mem{i}"), "MEMBER_OF", p, "o");
+    let fine: Vec<Relation> = ["c", "m", "f"]
+        .iter()
+        .enumerate()
+        .map(|(i, p)| member(p, i))
+        .chain([rel("r1", "HAS_MOTHER", "c", "m")])
+        .collect();
+    assert!(codes(&ents, &fine).is_empty(), "{:?}", codes(&ents, &fine));
+
+    // disj: a Person and an Organization with the same name.
+    let mut clash = ents.clone();
+    clash.push(ent(
+        "o2",
+        "Organization",
+        serde_json::json!({"name": "Mona"}),
+    ));
+    assert_eq!(codes(&clash, &fine), ["DISJOINT_TYPE_CONFLICT"]);
+
+    // subProp + func: a mother and a father are two HAS_PARENT targets.
+    let mut two_parents = fine.clone();
+    two_parents.push(rel("r2", "HAS_FATHER", "c", "f"));
+    assert_eq!(codes(&ents, &two_parents), ["CARDINALITY_VIOLATION"]);
+
+    // minCard: a Person in no organization.
+    let no_member: Vec<Relation> = fine.iter().filter(|r| r.id != "mem0").cloned().collect();
+    assert_eq!(codes(&ents, &no_member), ["CONSTRAINT_RELATION_COUNT"]);
+
+    // enum: a status outside the list.
+    let mut bad_status = ents.clone();
+    bad_status[0] = ent(
+        "c",
+        "Person",
+        serde_json::json!({"name": "Child", "status": "gone"}),
+    );
+    assert_eq!(codes(&bad_status, &fine), ["ENUM_VIOLATION"]);
+}

@@ -28,7 +28,8 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// file: an optional rule key (`disjoint_with`, a property's `unit`, `same_as`...) is
 /// written only when the input schema states it, so it does not change the version.
 /// The same holds for `meta` keys that describe the run and appear only when they have
-/// something to say (`schema_derived_from`, `source_encoding` and
+/// something to say (`schema_derived_from`, `schema_not_exported` with the
+/// `not_exported` block of a Meta Ontology Lean export as written, `source_encoding` and
 /// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
 /// counts of an entity-typing run).
 pub const CONTRACT_VERSION: &str = "1.4";
