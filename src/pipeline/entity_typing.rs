@@ -256,6 +256,7 @@ impl<'a> Classes<'a> {
 /// stand-ins share its key as their name, so they are compared with each other only.
 fn probe(i: usize, ty: &str, key: &str) -> Entity {
     Entity {
+        typed_by_source: false,
         id: format!("c{i}"),
         entity_type: ty.to_string(),
         properties: BTreeMap::from([("name".to_string(), Value::String(key.to_string()))]),
@@ -626,6 +627,7 @@ impl ExtractionStrategy for EntityTypingStrategy {
                     props.insert("name".to_string(), Value::String(th.name.clone()));
                 }
                 entities.push(Entity {
+                    typed_by_source: false,
                     id: format!("ent_{}", entities.len() + 1),
                     entity_type: c,
                     properties: props,

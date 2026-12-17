@@ -1322,6 +1322,30 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         });
     }
 
+    // auto-ontology-mcp's `add_records` (cc2456aa) has no field for who typed a record:
+    // `_note` and `_evidence` are text and an unknown column is refused. `by: ai:<model>`
+    // tells Meta Ontology Lean (MOL-132) a case cannot ground a match, so its loss is said;
+    // `source`, the reading of a record without `by`, loses nothing.
+    if format == OutputFormat::AutoOntologyMcp {
+        let run = crate::pipeline::lineage::TypedBy::of_meta(&ir.meta);
+        let ai_typed = ir
+            .entities
+            .iter()
+            .filter(|e| crate::pipeline::lineage::TypedBy::of_entity(e, run).is_ai())
+            .count();
+        if ai_typed > 0 {
+            losses.push(LossItem {
+                feature: "entity_typed_by".into(),
+                count: ai_typed,
+                severity: "info".into(),
+                reason: format!(
+                    "{fmt} add_records has no field for who typed a record: `by: ai:<model>` of {ai_typed} entit{} typed by a model is left out (property_graph keeps it; the `_note` lineage keeps the models)",
+                    if ai_typed == 1 { "y" } else { "ies" }
+                ),
+            });
+        }
+    }
+
     // `auto_ontology_mcp` keeps one `_locator` and one `_evidence` per record by contract:
     // what it cannot carry is a warning of the contract, not a serializer bug.
     let contract = format == OutputFormat::AutoOntologyMcp;

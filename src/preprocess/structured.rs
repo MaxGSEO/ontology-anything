@@ -564,6 +564,7 @@ pub fn prebuilt_from(g: &oa_convert::Graph) -> Prebuilt {
             properties.entry(k.clone()).or_insert_with(|| v.clone());
         }
         entities.push(Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

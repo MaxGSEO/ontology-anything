@@ -2236,6 +2236,7 @@ impl<'a> Run<'a> {
                 info!(file = %ctx.filename, ty = %type_name, entity = entity_name, status = st.as_str(), "entity marked by its source");
             }
             self.entities.push(Entity {
+                typed_by_source: false,
                 lineage: Default::default(),
                 status,
                 retracted_reason,
@@ -2681,6 +2682,7 @@ fn resolve_group(
                 }
             }
             t.provenance.extend(e.provenance);
+            t.typed_by_source |= e.typed_by_source;
             t.confidence = match (t.confidence, e.confidence) {
                 (Some(a), Some(b)) => Some(a.max(b)),
                 (a, b) => a.or(b),

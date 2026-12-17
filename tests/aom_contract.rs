@@ -1118,6 +1118,7 @@ relation_types:
         schema,
         entities: vec![
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1129,6 +1130,7 @@ relation_types:
                 confidence: Some(1.0),
             },
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1340,6 +1342,7 @@ constraints:
         },
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1507,6 +1510,7 @@ fn temporal_metadata_normalizes_valid_formats_on_records_and_relations() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1553,6 +1557,7 @@ fn temporal_metadata_normalizes_valid_formats_on_records_and_relations() {
                 json!("2024-03-05T14:30:00Z"),
             ),
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1639,6 +1644,7 @@ fn temporal_metadata_omits_invalid_values_preserves_raw_and_warns() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1681,6 +1687,7 @@ fn temporal_metadata_omits_invalid_values_preserves_raw_and_warns() {
             make_person("p3", "BadEmpty", json!(""), json!("not-a-date")),
             make_person("p4", "BadCal", json!("2024-02-30"), json!(2020.5)),
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1905,6 +1912,7 @@ fn temporal_metadata_normalizes_fullwidth_digits_on_records_and_relations() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1956,6 +1964,7 @@ fn temporal_metadata_normalizes_fullwidth_digits_on_records_and_relations() {
                 json!("２０２４-０２-３０"),
             ),
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -2099,6 +2108,7 @@ fn trilogy_audit_rules_pattern() {
     let ir = OntologyIR {
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2260,6 +2270,7 @@ fn empty_passages_and_blank_source_preserve_trilogy_parse_payload_invariants() {
         schema: temporal_test_schema(),
         entities: vec![
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -2271,6 +2282,7 @@ fn empty_passages_and_blank_source_preserve_trilogy_parse_payload_invariants() {
                 confidence: Some(1.0),
             },
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -2401,6 +2413,7 @@ fn rust_unicode_pattern_constraints_serialize_and_roundtrip() {
         meta: temporal_test_meta(),
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2637,6 +2650,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
         meta: temporal_test_meta(),
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2925,6 +2939,7 @@ fn empty_passages_source_fallback_uri_only_and_concept_bodies_pass_contract() {
     let mut ent_props = BTreeMap::new();
     ent_props.insert("name".into(), json!("Acme Corp"));
     let entity = Entity {
+        typed_by_source: false,
         id: "org_acme".into(),
         entity_type: "Organization".into(),
         properties: ent_props,
@@ -3062,6 +3077,7 @@ fn on_conflict_policies_and_create_missing_refs_pass_aom_schemas() {
         // A superseded version of Alice first, as a source states it.
         entities: vec![
             Entity {
+                typed_by_source: false,
                 id: "p_alice_old".into(),
                 entity_type: "Person".into(),
                 properties: ent_props.clone(),
@@ -3073,6 +3089,7 @@ fn on_conflict_policies_and_create_missing_refs_pass_aom_schemas() {
                 retracted_reason: None,
             },
             Entity {
+                typed_by_source: false,
                 id: "p_alice".into(),
                 entity_type: "Person".into(),
                 properties: ent_props,
@@ -3215,4 +3232,50 @@ fn an_obsidian_note_is_a_note_source_with_its_vault_path() {
     check_contract(&without, "Alpha.md alone");
     assert!(without["source"].get("original").is_none());
     assert_eq!(without["meta"]["contract_version"], "1.6");
+}
+
+/// `add_records` has no field for who typed a record (`property_graph`'s `by`, for Meta
+/// Ontology Lean's MOL-132): records a model typed still fit the store's tool schema, carry
+/// no `by` column the store would refuse, and the loss report counts them. Records the
+/// source typed lose nothing.
+#[test]
+fn who_typed_a_record_is_reported_lost_and_never_sent() {
+    use ontology_engine::ir::OntologyIR;
+    use ontology_engine::schema::OutputFormat;
+    use ontology_engine::serializer::loss_report::serialize_with_loss_report;
+
+    let ir = |model: &str, check: &str| -> OntologyIR {
+        let entity = |id: &str, name: &str| {
+            json!({"id": id, "type": "Person", "properties": {"name": name},
+                   "provenance": [{"modality": "text", "evidence": name, "verified": true}],
+                   "lineage": {"source_blake3": "h", "strategy": "s", "models": [model],
+                               "accepted_by": check}})
+        };
+        serde_json::from_value(json!({
+            "meta": {"input_modality": "text", "schema_mode": "strict", "extraction_strategy": "s",
+                     "cache_hit": false, "provider": "p", "model_used": model, "elapsed_ms": 0},
+            "schema": {"entity_types": [{"name": "Person", "keys": ["name"],
+                                         "properties": {"name": {"type": "string"}}}],
+                       "relation_types": []},
+            "entities": [entity("a", "Mina Park"), entity("b", "Ben Cho")],
+            "relations": []
+        }))
+        .unwrap()
+    };
+    let lost = |ir: &OntologyIR| {
+        let (out, report) = serialize_with_loss_report(ir, OutputFormat::AutoOntologyMcp, None);
+        check_contract(&out, "who typed a record");
+        for batch in out["records"].as_array().unwrap() {
+            for row in batch["records"].as_array().unwrap() {
+                assert!(row.get("by").is_none(), "{row}");
+            }
+        }
+        report
+            .losses
+            .iter()
+            .find(|l| l.feature == "entity_typed_by")
+            .map(|l| l.count)
+    };
+    assert_eq!(lost(&ir("gpt", "exact_quote_verifier")), Some(2));
+    assert_eq!(lost(&ir("deterministic", "symbolic_parser")), None);
 }

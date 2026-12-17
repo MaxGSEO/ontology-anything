@@ -44,6 +44,7 @@ fn merged_ir() -> OntologyIR {
     }))
     .unwrap();
     let ent = |id: &str, ty: &str, name: &str, prov: Vec<Provenance>| Entity {
+        typed_by_source: false,
         id: id.into(),
         entity_type: ty.into(),
         properties: BTreeMap::from([("name".to_string(), json!(name))]),

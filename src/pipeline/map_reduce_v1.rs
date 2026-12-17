@@ -543,6 +543,7 @@ impl ExtractionStrategy for MapReduceV1Strategy {
                 let mut prov = base_prov.clone();
                 prov.evidence = re.evidence;
                 all_entities.push(Entity {
+                    typed_by_source: false,
                     lineage: Default::default(),
                     status: None,
                     retracted_reason: None,

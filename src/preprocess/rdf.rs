@@ -711,6 +711,7 @@ fn make_entity(s: &Term, ty: String, doc: DocLocator, file: Option<&str>) -> Ent
         properties.insert("iri".to_string(), Value::from(i.clone()));
     }
     Entity {
+        typed_by_source: false,
         id,
         entity_type: ty,
         properties,

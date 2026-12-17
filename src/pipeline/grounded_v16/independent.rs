@@ -538,6 +538,7 @@ pub fn apply_ko_adjudicate(
                 continue;
             }
             e.entity_type = ty.clone();
+            e.typed_by_source = false;
             e.properties
                 .insert("name".to_string(), serde_json::Value::String(span.clone()));
             changes += 1;
@@ -556,6 +557,7 @@ pub fn apply_ko_adjudicate(
         };
         if let Some(e) = ir.entities.get_mut(*idx) {
             e.entity_type = t1.clone();
+            e.typed_by_source = false;
             e.properties
                 .insert("name".to_string(), serde_json::Value::String(s1.clone()));
             let _ = i1;
@@ -600,6 +602,7 @@ pub fn apply_ko_adjudicate(
         prov.chunk_id = Some(0);
         prov.evidence = raw_sents.get(si).cloned();
         ir.entities.push(Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

@@ -14,6 +14,7 @@ fn ent(id: &str, ty: &str, name: &str, aliases: &[&str]) -> Entity {
     let mut props = BTreeMap::new();
     props.insert("name".to_string(), Value::String(name.to_string()));
     Entity {
+        typed_by_source: false,
         lineage: Default::default(),
         status: None,
         retracted_reason: None,
