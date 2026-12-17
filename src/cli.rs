@@ -107,6 +107,11 @@ pub const INPUT_EXTENSIONS: &[(&str, &str)] = &[
     ("feather", "application/vnd.apache.arrow.file"),
     ("ipc", "application/vnd.apache.arrow.file"),
     ("arrows", "application/vnd.apache.arrow.stream"),
+    ("dbf", "application/x-dbf"),
+    ("shp", "application/vnd.shp"),
+    ("sav", "application/x-spss-sav"),
+    ("zsav", "application/x-spss-sav"),
+    ("dta", "application/x-stata-dta"),
     ("py", "text/x-python"),
     ("pyi", "text/x-python"),
     ("js", "text/javascript"),
@@ -348,6 +353,122 @@ pub fn reads_without_model(path: &Path) -> bool {
     }
 }
 
+/// The files of the Shapefile layer `path` names, read as one input: its `.shp` with
+/// the `.shx`, `.dbf`, `.prj`, `.cpg`, `.dbt` and `.fpt` of the same name beside it; or a
+/// `.dbf` with its `.cpg` or memo file. `None` for any other file, and for a `.dbf`
+/// with no sidecar (it is read on its own). Names are file names (`cities.shp`).
+pub fn layer_files(path: &Path) -> Option<Vec<(String, bytes::Bytes)>> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let wanted: &[&str] = match ext.as_str() {
+        "shp" => crate::preprocess::datafile::LAYER_SIDECARS,
+        "dbf" => &["cpg", "dbt", "fpt"],
+        _ => return None,
+    };
+    let stem = path.file_stem()?.to_str()?;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut out = vec![(
+        path.file_name()?.to_string_lossy().into_owned(),
+        bytes::Bytes::from(std::fs::read(path).ok()?),
+    )];
+    let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        let p = e.path();
+        let (Some(s), Some(x)) = (
+            p.file_stem().and_then(|s| s.to_str()),
+            p.extension().and_then(|x| x.to_str()),
+        ) else {
+            continue;
+        };
+        if s == stem && wanted.contains(&x.to_ascii_lowercase().as_str()) && p.is_file() {
+            if let Ok(d) = std::fs::read(&p) {
+                out.push((
+                    e.file_name().to_string_lossy().into_owned(),
+                    bytes::Bytes::from(d),
+                ));
+            }
+        }
+    }
+    if ext == "dbf" && out.len() == 1 {
+        return None;
+    }
+    info!(path = %path.display(), files = out.len(), "layer files read together");
+    Some(out)
+}
+
+/// Takes every Shapefile layer (a `.shp` and its sidecars) and every `.dbf` with a
+/// sidecar out of a folder's `files`, each as the main file's relative path and the
+/// layer's files (relative paths and bytes), so each layer is read as one input.
+pub fn take_layer_bundles(
+    root: &Path,
+    files: &mut Vec<(PathBuf, Option<&'static str>)>,
+) -> Vec<(String, Vec<(String, bytes::Bytes)>)> {
+    let rel_of = |p: &Path| {
+        p.strip_prefix(root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    let key = |p: &Path| -> Option<(PathBuf, String, String)> {
+        Some((
+            p.parent()?.to_path_buf(),
+            p.file_stem()?.to_str()?.to_string(),
+            p.extension()?.to_str()?.to_ascii_lowercase(),
+        ))
+    };
+    let mains: Vec<PathBuf> = files
+        .iter()
+        .map(|(p, _)| p)
+        .filter(|p| {
+            key(p).is_some_and(|(dir, stem, ext)| {
+                ext == "shp"
+                    || (ext == "dbf"
+                        && !files.iter().any(|(q, _)| {
+                            key(q).is_some_and(|(d, s, x)| d == dir && s == stem && x == "shp")
+                        })
+                        && files.iter().any(|(q, _)| {
+                            key(q).is_some_and(|(d, s, x)| {
+                                d == dir && s == stem && matches!(x.as_str(), "cpg" | "dbt" | "fpt")
+                            })
+                        }))
+            })
+        })
+        .cloned()
+        .collect();
+    let mut out = Vec::new();
+    let mut taken: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    for main in mains {
+        let Some((dir, stem, ext)) = key(&main) else {
+            continue;
+        };
+        let wanted: &[&str] = if ext == "shp" {
+            crate::preprocess::datafile::LAYER_SIDECARS
+        } else {
+            &["cpg", "dbt", "fpt"]
+        };
+        let mut layer = Vec::new();
+        for (p, _) in files.iter() {
+            let Some((d, s, x)) = key(p) else { continue };
+            if d == dir && s == stem && (*p == main || wanted.contains(&x.as_str())) {
+                // A file that cannot be read is left to the per-file loop, which reports it.
+                if let Ok(data) = std::fs::read(p) {
+                    layer.push((rel_of(p), bytes::Bytes::from(data)));
+                    taken.insert(p.clone());
+                }
+            }
+        }
+        // The main file first: it names the layer.
+        layer.sort_by_key(|(n, _)| *n != rel_of(&main));
+        info!(layer = %rel_of(&main), files = layer.len(), "layer files of the folder read together");
+        out.push((rel_of(&main), layer));
+    }
+    files.retain(|(p, _)| !taken.contains(p));
+    out
+}
+
 /// True when `path` is a file with nothing but whitespace in it (at most 4 KiB is read).
 pub fn is_blank_file(path: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
@@ -388,9 +509,19 @@ fn bytes_read_without_model(
         debug!("offline input check: zip cut short; the engine says what is left");
         return true;
     }
+    // dBase, Shapefile, SPSS and Stata are read without a model; a damaged one gets
+    // its reader's error (where it breaks), not a request for a schema.
+    if ct.is_some_and(crate::preprocess::datafile::is_datafile_mime) {
+        debug!("offline input check: declared statistics or GIS file");
+        return true;
+    }
     let Ok((modality, mime)) = crate::preprocess::detect_modality(data, ct) else {
         return false;
     };
+    if crate::preprocess::datafile::is_datafile_mime(&mime) {
+        debug!(mime, "offline input check: statistics or GIS file");
+        return true;
+    }
     if modality != crate::ir::Modality::Text {
         return true;
     }
@@ -488,6 +619,9 @@ const TABLE_MIMES: &[&str] = &[
     "application/vnd.apache.avro",
     "application/vnd.apache.arrow.file",
     "application/vnd.apache.arrow.stream",
+    "application/x-dbf",
+    "application/x-spss-sav",
+    "application/x-stata-dta",
 ];
 
 /// True when the file's name says it may hold flat tables (see [`table_file`]); cheap,

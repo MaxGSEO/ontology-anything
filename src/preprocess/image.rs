@@ -105,6 +105,7 @@ fn single_image(
     };
 
     PreprocessedInput {
+        columns: None,
         modality: Modality::Image,
         detected_mime,
         duration_ms: None,

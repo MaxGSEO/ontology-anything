@@ -631,7 +631,8 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
         return Err(
             "--offline needs --schema for prose: offline mode has no model to read it \
              with. Tables (CSV, TSV, spreadsheets, JSON arrays, JSONL, Parquet, Avro, \
-             Arrow/Feather, and tables inside HTML, DOCX, PDF and other documents), text tables (MySQL, psql, ASCII box, \
+             Arrow/Feather, and tables inside HTML, DOCX, PDF and other documents), statistics and GIS files \
+             (dBase, Shapefile, SPSS, Stata), text tables (MySQL, psql, ASCII box, \
              fixed-width, reST, Org, GFM), nested JSON, YAML, \
              TOML and XML documents, RDF data (Turtle, N-Triples, N-Quads, TriG, JSON-LD, \
              RDF/XML), graph files (GraphML, GEXF, GML, Graphviz DOT, Mermaid, Neo4j CSV, node-link and Cytoscape JSON), databases, code, subtitles, logs (Apache/nginx access, syslog, logfmt), Obsidian notes (frontmatter or [[wikilinks]]), e-mail (.eml, .msg, mbox), photos, audio, video and archives work without one; for prose pass the types to extract (see examples/team.schema.yaml)"
@@ -777,6 +778,19 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
     }
 
     let stdin = args.file == Path::new("-");
+    // A Shapefile's .shp is read with the .shx, .dbf, .prj and .cpg beside it.
+    if let Some(layer) = (!stdin).then(|| cli::layer_files(&args.file)).flatten() {
+        let name = args
+            .file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let sink = stream_sink(&args);
+        let mut res = extract_layer(&engine, layer, name, options, sink.as_ref()).await?;
+        print_loss_report(&mut res, None);
+        write_result(&args, &res, sink.as_ref())?;
+        return Ok(exit_for(&[res.summary]));
+    }
     let data = if stdin {
         let mut buf = Vec::new();
         std::io::stdin().read_to_end(&mut buf)?;
@@ -1166,6 +1180,35 @@ async fn extract_one(
     Ok(res)
 }
 
+/// Extracts one Shapefile layer (or a dBase table with its sidecars) read as one input.
+async fn extract_layer(
+    engine: &Arc<OntologyEngine>,
+    files: Vec<(String, bytes::Bytes)>,
+    name: String,
+    options: ExtractionOptions,
+    sink: Option<&SharedSink>,
+) -> AnyResult<Extracted> {
+    info!(file = %name, files = files.len(), mode = options.schema_mode.as_str(), "layer extract started");
+    #[cfg(feature = "documents")]
+    let bytes = engine
+        .extract_files_json(files, name.clone(), options, sink.cloned())
+        .await;
+    #[cfg(not(feature = "documents"))]
+    let bytes = {
+        let (_, main) = files.into_iter().next().unwrap_or_default();
+        let ct = cli::content_type_for(Path::new(&name)).map(str::to_string);
+        engine
+            .extract_sync_json_bytes(main, name.clone(), ct, options)
+            .await
+    };
+    if let Some(e) = sink.and_then(|s| s.lock().ok()?.take_error()) {
+        return Err(e.into());
+    }
+    let res = extracted(bytes?, sink)?;
+    info!(file = %name, entities = res.summary.entities, relations = res.summary.relations, "layer extract finished");
+    Ok(res)
+}
+
 /// What the engine handed back, or wrote into `sink`: a failed write is reported as the
 /// I/O error it is.
 fn extracted(bytes: bytes::Bytes, sink: Option<&SharedSink>) -> AnyResult<Extracted> {
@@ -1267,7 +1310,8 @@ async fn extract_dir(
     mut options: ExtractionOptions,
     vault_root: Option<&Path>,
 ) -> AnyResult<ExitCode> {
-    let files = cli::walk_inputs(&args.file)?;
+    let mut files = cli::walk_inputs(&args.file)?;
+    let layers = cli::take_layer_bundles(&args.file, &mut files);
     let notes = NoteFolder::of(&args.file, &files, vault_root);
     let mut out: Box<dyn Write> = match &args.output {
         Some(path) => Box::new(std::io::BufWriter::new(
@@ -1281,6 +1325,32 @@ async fn extract_dir(
     // rest, so every file of the folder gets the same types and relations.
     let mut reuse_schema =
         options.schema_mode == SchemaMode::Auto && options.ontology_schema.is_none();
+    // Shapefile layers first, each read as one input and written as one line.
+    for (rel, layer) in layers {
+        match extract_layer(engine, layer, rel.clone(), options.clone(), None).await {
+            Ok(mut res) => {
+                print_loss_report(&mut res, Some(&rel));
+                ok += 1;
+                if res.summary.partial {
+                    partial += 1;
+                }
+                out.write_all(b"{\"file\":")?;
+                serde_json::to_writer(&mut out, &rel)?;
+                out.write_all(b",\"ontology\":")?;
+                out.write_all(&json_bytes::one_line(&res.bytes))?;
+                out.write_all(b"}")?;
+            }
+            Err(e) => {
+                failed += 1;
+                warn!(file = %rel, error = %e, "layer failed");
+                serde_json::to_writer(
+                    &mut out,
+                    &serde_json::json!({ "file": rel, "error": e.to_string() }),
+                )?;
+            }
+        }
+        out.write_all(b"\n")?;
+    }
     for (path, ct) in files {
         let rel = path
             .strip_prefix(&args.file)
@@ -1655,6 +1725,7 @@ async fn extract_dir_merged(
 ) -> AnyResult<ExitCode> {
     #[allow(unused_mut)]
     let mut files = cli::walk_inputs(&args.file)?;
+    let layers = cli::take_layer_bundles(&args.file, &mut files);
     // Notes that leave the result whole (it is not partial for them).
     #[allow(unused_mut)]
     let mut notes: Vec<String> = Vec::new();
@@ -1813,6 +1884,30 @@ async fn extract_dir_merged(
                     notes.push(not_joined(n, &e));
                     files.splice(0..0, paths);
                 }
+            }
+        }
+    }
+
+    // Shapefile layers, each read as one input; facts name their files by folder path.
+    for (rel, layer) in layers {
+        let n = layer.len();
+        let res = extract_layer(engine, layer, rel.clone(), options.clone(), None)
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|res| {
+                serde_json::from_slice::<ontology_engine::ir::OntologyIR>(&res.bytes)
+                    .map_err(|e| e.to_string())
+            });
+        match res {
+            Ok(ir) => {
+                info!(layer = %rel, files = n, entities = ir.entities.len(), "layer of the folder read");
+                ok += 1;
+                irs.push(ir);
+            }
+            Err(e) => {
+                failed += 1;
+                warn!(layer = %rel, error = %e, "layer failed");
+                warnings.push(format!("{rel}: not extracted ({e})"));
             }
         }
     }

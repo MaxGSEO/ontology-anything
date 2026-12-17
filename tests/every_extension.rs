@@ -7,6 +7,7 @@
 mod fixtures;
 
 mod columnar_fixtures;
+mod survey_gis_fixtures;
 
 use serde_json::Value;
 use std::io::Cursor;
@@ -107,6 +108,7 @@ fn parquet_names() -> Vec<u8> {
 const NO_PERSON: &[&str] = &[
     "py", "pyi", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "rs", "go", "java", "c",
     "h", "cpp", "cc", "cxx", "hpp", "hh", "cs", "kt", "kts", "swift", "sql", "geojson", "kml",
+    "shp",
 ];
 
 fn sqlite_sample() -> Vec<u8> {
@@ -191,6 +193,32 @@ fn sample(ext: &str) -> Vec<u8> {
         }
         "sqlite" | "sqlite3" | "db" => sqlite_sample(),
         "parquet" => parquet_names(),
+        "dbf" => survey_gis_fixtures::dbf(
+            &[("NAME", b'C', 20, 0), ("PROJECT", b'C', 10, 0)],
+            &[(false, vec![b(NAME), b("Atlas")])],
+            0x57,
+            0x03,
+        ),
+        "shp" => survey_gis_fixtures::shapefile(1, &[survey_gis_fixtures::Shape::Point(126.978, 37.5665)]).0,
+        "sav" | "zsav" => survey_gis_fixtures::sav(
+            &[
+                survey_gis_fixtures::SavVar { name: "NAME", width: 16, label: None, print: survey_gis_fixtures::A8, missing: vec![] },
+                survey_gis_fixtures::SavVar { name: "PROJECT", width: 8, label: None, print: survey_gis_fixtures::A8, missing: vec![] },
+            ],
+            &[],
+            &[],
+            &[vec![survey_gis_fixtures::SavVal::S(NAME), survey_gis_fixtures::SavVal::S("Atlas")]],
+            ext == "zsav",
+        ),
+        "dta" => survey_gis_fixtures::dta(
+            118,
+            &[
+                survey_gis_fixtures::DtaVar { name: "name", ty: survey_gis_fixtures::DtaTy::Str(16), format: "%16s", value_label: "", label: "" },
+                survey_gis_fixtures::DtaVar { name: "project", ty: survey_gis_fixtures::DtaTy::Str(8), format: "%8s", value_label: "", label: "" },
+            ],
+            &[],
+            &[vec![survey_gis_fixtures::DtaVal::S(NAME), survey_gis_fixtures::DtaVal::S("Atlas")]],
+        ),
         "avro" | "arrow" | "feather" | "ipc" | "arrows" => columnar_fixtures::name_project(ext, NAME),
         "py" | "pyi" => b("def lead(project):\n    return assign(project)\n\ndef assign(p):\n    return p\n"),
         "js" | "mjs" | "cjs" | "jsx" => b("function lead(p) { return assign(p); }\nfunction assign(p) { return p; }\n"),
