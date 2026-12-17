@@ -71,6 +71,7 @@ fn mk_ent(id: &str, ty: &str, name: &str, extra: serde_json::Value, ev: &str) ->
     p.evidence = Some(ev.into());
     p.verified = Some(true);
     Entity {
+        typed_by_source: false,
         id: id.into(),
         entity_type: ty.into(),
         properties: props,

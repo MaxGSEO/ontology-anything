@@ -380,6 +380,7 @@ impl Builder<'_> {
         let id = format!("t{}", self.next);
         self.next += 1;
         self.out.entities.push(Entity {
+            typed_by_source: true,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

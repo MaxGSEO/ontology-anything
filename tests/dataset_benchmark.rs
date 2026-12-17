@@ -325,6 +325,7 @@ fn test_preprocessing_and_entity_resolution_scale() {
         };
         props.insert("name".to_string(), Value::String(name));
         entities.push(Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

@@ -203,6 +203,7 @@ pub fn reify(ir: &mut OntologyIR, format: OutputFormat) -> usize {
             }
         }
         ir.entities.push(Entity {
+            typed_by_source: false,
             id: r.id,
             entity_type: plan.node_type.clone(),
             properties: r.properties,

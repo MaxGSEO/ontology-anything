@@ -3217,6 +3217,7 @@ fn induce_doc(doc: &Doc, text: &str, file: &str) -> (Prebuilt, Vec<String>) {
     let entities: Vec<Entity> = plans
         .iter()
         .map(|p| Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

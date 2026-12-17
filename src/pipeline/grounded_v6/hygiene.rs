@@ -370,6 +370,7 @@ mod tests {
         let mut properties = BTreeMap::new();
         properties.insert("name".into(), Value::String(name.into()));
         Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

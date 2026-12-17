@@ -255,7 +255,8 @@ async fn typing_mol_case_keys() {
     // The pinned contract checks of tests/property_graph_contract.rs: contract name and
     // version, no key path the example lacks (beyond `meta.entity_typing`, a run key that
     // appears only on this path, and `meta.same_extent_types`, whose `told_apart_by` is
-    // null here and a string in the example), a schema that reads back and validates, entities and
+    // null here and a string in the example, and `meta.entity_typed_by`, written only when
+    // a model typed an entity, as it does here), a schema that reads back and validates, entities and
     // relations that read back.
     let example: Value = serde_json::from_str(
         &std::fs::read_to_string(concat!(
@@ -280,7 +281,9 @@ async fn typing_mol_case_keys() {
     let extra: Vec<String> = shape_of(&out)
         .difference(&allowed)
         .filter(|p| {
-            !p.starts_with("/meta/entity_typing") && !p.starts_with("/meta/same_extent_types")
+            !p.starts_with("/meta/entity_typing")
+                && !p.starts_with("/meta/same_extent_types")
+                && !p.starts_with("/meta/entity_typed_by")
         })
         .cloned()
         .collect();

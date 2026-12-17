@@ -10,7 +10,7 @@ ontology-anything extract tests/fixtures/property_graph/team.csv \
 ```
 
 `meta.contract` is `ontology-anything-property-graph` and `meta.contract_version` is
-`1.4`. 1.1 adds `schema.entity_types[].auto_ontology_mcp` (`table` and `columns`, property
+`1.5`. 1.1 adds `schema.entity_types[].auto_ontology_mcp` (`table` and `columns`, property
 name to column name), the names the same input gets in the `auto_ontology_mcp` output.
 1.2 adds both ends to every `held[]` relation: `source_name`, `target_name`,
 `source_type`, `target_type`, and `source_id` / `target_id` when that end is in
@@ -21,7 +21,11 @@ name to column name), the names the same input gets in the `auto_ontology_mcp` o
 `relations[].roles` (`{role: id}`, or `{role: [id, ...]}` for a role with several
 entities) for n-ary relations, as Meta Ontology Lean reads them since MOL-120
 (`dd9032f4`). `source` / `target` and `source_id` / `target_id` stay and name the first
-two roles; a binary relation with properties has no `roles`. `nary-example.json` is the
+two roles; a binary relation with properties has no `roles`. 1.5 adds `by` to every entity,
+in the actor syntax Meta Ontology Lean reads since MOL-132 (`6fabc1e8`): `ai:<model>` when a
+model chose its type, `source` when the source or the schema did. It also adds
+`meta.entity_typed_by` (`{"ai": n, "source": m}`) when a model typed at least one;
+`held-example.json` has it, since its plugin stands in for a model. `nary-example.json` is the
 output for `tests/fixtures/linkml/prescriptions.csv` with
 `tests/fixtures/linkml/prescription.linkml.yaml`:
 
@@ -55,8 +59,9 @@ ontology-anything extract people.csv --schema tests/fixtures/property_graph/peop
 `people.csv` is `name\nAlex Chen\nChen\n`, and `people.ttl` is the `PEOPLE` schema of
 `tests/trilogy_schemas.rs`, which reads it from this folder. Meta Ontology Lean reads its
 `different_from` constraint as `diffInd` rules. `tests/property_graph_contract.rs` runs the
-same command, sets `elapsed_ms` and `cache_hit` to fixed values, and fails when the output
-differs from the copy. The test writes `people.csv` itself because a CRLF checkout would
+same command, sets `elapsed_ms` and `cache_hit` to fixed values, checks that each entity's
+`by` (added in 1.5, after the copy was written) is `source` and leaves it out, and fails when
+the output differs from the copy. The test writes `people.csv` itself because a CRLF checkout would
 change `source_blake3`.
 
 `held-example.json` pins the shape of `held`. It is written by:

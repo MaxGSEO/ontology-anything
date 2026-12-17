@@ -66,6 +66,7 @@ impl ExtractionStrategy for CustomSinglePassStrategy {
             },
             schema: options.ontology_schema.clone().unwrap_or_default(),
             entities: vec![Entity {
+                typed_by_source: false,
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,

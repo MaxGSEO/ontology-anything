@@ -3256,6 +3256,7 @@ fn resolve_arena(
             prov.push(e.prov.into_prov());
             prov.extend(e.more_prov.into_iter().map(FastProv::into_prov));
             entities.push(Entity {
+                typed_by_source: e.route == Route::Deterministic,
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,
@@ -3492,6 +3493,9 @@ fn resolve_arena(
         props.insert("name".to_string(), Value::String(canonical));
         prov.shrink_to_fit();
         entities.push(Entity {
+            typed_by_source: members
+                .iter()
+                .any(|&i| arena.ents[i].route == Route::Deterministic),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

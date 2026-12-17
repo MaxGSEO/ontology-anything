@@ -1386,13 +1386,16 @@ impl GroundedV17Strategy {
                         let p_best = probs.get(best).copied().unwrap_or(0.0);
                         if p_best >= self.cfg.ko_loc_org_reclass {
                             ir_a.entities[ai].entity_type = best.to_string();
+                            ir_a.entities[ai].typed_by_source = false;
                             if let Some(&bi) = conflict_map.get(&ai) {
                                 ir_b.entities[bi].entity_type = best.to_string();
+                                ir_b.entities[bi].typed_by_source = false;
                             }
                             let nm = norm_name(&entity_name(&ir_a.entities[ai]));
                             for ec in &mut ir_c.entities {
                                 if norm_name(&entity_name(ec)) == nm {
                                     ec.entity_type = best.to_string();
+                                    ec.typed_by_source = false;
                                 }
                             }
                         }

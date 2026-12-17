@@ -851,6 +851,7 @@ pub fn extract_domain_semantics(domain: DomainKind, input: &str) -> SemanticExtr
         prov.evidence = Some(st.evidence.clone());
         prov.verified = Some(true);
         entities.push(Entity {
+            typed_by_source: false,
             id: sid.clone(),
             entity_type: format!("{:?}", st.kind),
             properties: s_props,
@@ -866,6 +867,7 @@ pub fn extract_domain_semantics(domain: DomainKind, input: &str) -> SemanticExtr
             let mut o_props = BTreeMap::new();
             o_props.insert("name".into(), json!(obj));
             entities.push(Entity {
+                typed_by_source: false,
                 id: oid.clone(),
                 entity_type: "SemanticTarget".into(),
                 properties: o_props,

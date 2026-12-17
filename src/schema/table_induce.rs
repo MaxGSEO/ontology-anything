@@ -1542,6 +1542,7 @@ fn list_cell(
             let mut props = BTreeMap::new();
             props.insert("name".to_string(), Value::String(value.to_string()));
             facts.add_entity(Entity {
+                typed_by_source: false,
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,
@@ -1722,6 +1723,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                 name_col,
             );
             let row_id = facts.add_entity(Entity {
+                typed_by_source: false,
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,
@@ -1759,6 +1761,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                     let mut props = BTreeMap::new();
                     props.insert("name".to_string(), Value::String(value.to_string()));
                     facts.add_entity(Entity {
+                        typed_by_source: false,
                         lineage: Default::default(),
                         status: None,
                         retracted_reason: None,

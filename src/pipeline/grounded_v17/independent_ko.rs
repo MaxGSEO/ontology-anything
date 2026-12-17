@@ -249,6 +249,7 @@ mod tests {
                 serde_json::Value::String(name.to_string()),
             );
             Entity {
+                typed_by_source: false,
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,

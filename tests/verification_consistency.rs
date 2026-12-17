@@ -109,6 +109,7 @@ fn mk_ent(id: &str, ty: &str, name: Option<&str>, extra: Value) -> Entity {
     p.evidence = name.map(|s| s.to_string());
     p.verified = Some(true);
     Entity {
+        typed_by_source: false,
         id: id.into(),
         entity_type: ty.into(),
         properties: props,

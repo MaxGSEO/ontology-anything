@@ -1,6 +1,7 @@
 {
   "entities": [
     {
+      "by": "ai:fixture",
       "id": "p",
       "lineage": {
         "accepted_by": "exact_quote_verifier",
@@ -24,6 +25,7 @@
       "type": "Patient"
     },
     {
+      "by": "ai:fixture",
       "id": "m",
       "lineage": {
         "accepted_by": "exact_quote_verifier",
@@ -47,6 +49,7 @@
       "type": "Medication"
     },
     {
+      "by": "ai:fixture",
       "id": "d",
       "lineage": {
         "accepted_by": "exact_quote_verifier",
@@ -121,15 +124,22 @@
     "ai_calls": 2,
     "cache_hit": false,
     "contract": "ontology-anything-property-graph",
-    "contract_version": "1.4",
+    "contract_version": "1.5",
     "elapsed_ms": 20,
+    "entity_typed_by": {
+      "ai": 3,
+      "source": 0
+    },
     "extraction_strategy": "held_plugin",
     "input_modality": "text",
     "model_used": "fixture",
     "provider": "plugin",
     "schema_mode": "strict",
     "source_blake3": "24cb1865a552f64973e20ff4d5ce5c3c9f81a271751ad60e2bc31188c3d8b696",
-    "verifier": "exact"
+    "verifier": "exact",
+    "warnings": [
+      "entities typed by a model carry by: ai:<model>: Meta Ontology Lean (MOL-132) uses them as cases but never as the ground of a match; one human decision in decisions/ settles the mapping"
+    ]
   },
   "relations": [
     {

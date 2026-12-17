@@ -316,6 +316,7 @@ pub fn build_grounded_ir(
         next_ent += 1;
         let quote = raw_sents.get(sidx).cloned();
         base_ir.entities.push(Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

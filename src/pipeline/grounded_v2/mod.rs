@@ -2604,6 +2604,9 @@ fn resolve(
             );
         }
         entities.push(Entity {
+            typed_by_source: members
+                .iter()
+                .any(|&i| st.ents[i].route == Route::Deterministic),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

@@ -95,7 +95,7 @@ fn group_b_staff_and_employee_are_told_apart_by_iri() {
     assert_eq!(employee["iri"], "https://schema.org/Person");
     assert_eq!(employee["iri_source"], "user");
     assert!(entity_type(&doc, "Staff").get("iri").is_none());
-    assert_eq!(doc["meta"]["contract_version"], "1.4");
+    assert_eq!(doc["meta"]["contract_version"], "1.5");
     let said = warnings(&doc)
         .into_iter()
         .find(|w| w.contains("Employee and Staff"))
