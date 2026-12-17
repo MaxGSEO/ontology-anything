@@ -137,10 +137,9 @@ pub fn handles(
     let offline = ctx.provider.name() == crate::provider::offline::OFFLINE_PROVIDER;
     if input.modality == Modality::Text {
         let text = borrow_full_text(input);
-        let has_record_table = options
-            .ontology_schema
-            .as_ref()
-            .is_some_and(|s| record_table::applies(&text, &input.detected_mime, s));
+        let has_record_table = options.ontology_schema.as_ref().is_some_and(|s| {
+            record_table::applies(&text, &input.detected_mime, s, input.columns.as_deref())
+        });
         if structured_ext::detect_and_parse_extended(&text, &input.detected_mime).is_some() {
             // A table whose columns are one entity type's properties (or a pivot table) is
             // read here, with no model call; other tables keep the tuned table route.
@@ -3523,9 +3522,14 @@ pub async fn extract(
     let mut chunks: Vec<MultimodalChunk> = input.chunks.clone();
     let mut known: Vec<(String, String)> = Vec::new();
     if input.modality == Modality::Text && !schema.entity_types.is_empty() {
-        if let Some(tables) =
-            record_table::extract(&source, &input.detected_mime, &schema, &run.idx, mode)
-        {
+        if let Some(tables) = record_table::extract(
+            &source,
+            &input.detected_mime,
+            &schema,
+            &run.idx,
+            mode,
+            input.columns.as_deref(),
+        ) {
             info!(
                 file = %ctx.filename,
                 tables = tables.tables_mapped,

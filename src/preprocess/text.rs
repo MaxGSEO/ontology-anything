@@ -107,6 +107,7 @@ pub fn preprocess_text(
     }
 
     Ok(PreprocessedInput {
+        columns: None,
         modality: Modality::Text,
         detected_mime,
         duration_ms: None,
@@ -278,6 +279,7 @@ impl Chunker {
             self.start_char += c.next_chars;
         }
         Ok(PreprocessedInput {
+            columns: None,
             modality: Modality::Text,
             detected_mime,
             duration_ms: None,

@@ -531,6 +531,7 @@ pub fn raw_part(data: &[u8]) -> Result<crate::preprocess::LocatedInput> {
         .map_err(|e| bad(&format!("not UTF-8 text: {e}")))?
         .to_string();
     let input = PreprocessedInput {
+        columns: None,
         modality: Modality::Text,
         detected_mime: "application/json".to_string(),
         duration_ms: None,

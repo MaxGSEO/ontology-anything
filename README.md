@@ -98,6 +98,7 @@ Tables and nested documents are read without a model here too; send `"read_table
 | E-mail | EML, MSG (Outlook), MBOX |
 | Archives | ZIP, TAR, TAR.GZ, and single `.gz`, `.zst`, `.bz2`, `.xz` files |
 | Databases and columnar | SQLite, SQL scripts and dumps, Parquet, Avro, Arrow / Feather |
+| Statistics and GIS | dBase, Shapefile, SPSS, Stata |
 | RDF | Turtle, TriG, N-Triples, N-Quads, JSON-LD, RDF/XML |
 | Graphs | GraphML, GEXF, GML, Graphviz DOT, Mermaid, Neo4j admin-import CSV, NetworkX node-link JSON, Cytoscape.js JSON |
 | Code | Python, JavaScript, TypeScript, Rust, Go, Java, C, C++, C#, Kotlin, Swift, Jupyter notebooks |

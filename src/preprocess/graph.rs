@@ -163,6 +163,7 @@ fn part(
     );
     let mut part = LocatedInput::new(
         PreprocessedInput {
+            columns: None,
             modality: Modality::Text,
             detected_mime: format.mime().to_string(),
             duration_ms: None,

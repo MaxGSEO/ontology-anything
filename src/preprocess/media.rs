@@ -499,6 +499,7 @@ fn media_schema(prebuilt: &Prebuilt) -> OntologySchema {
 fn facts_part(modality: Modality, detected_mime: &str) -> LocatedInput {
     LocatedInput::new(
         PreprocessedInput {
+            columns: None,
             modality,
             detected_mime: detected_mime.to_string(),
             duration_ms: None,

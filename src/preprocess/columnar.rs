@@ -660,7 +660,8 @@ fn csv_direct(a: &dyn Array, i: usize, out: &mut String) -> bool {
 /// Rows of one columnar file, written as they are read: each row is cut into text chunks
 /// as soon as it is written, so the file's whole text is never held beside its chunks.
 pub struct Rows {
-    kind: Kind,
+    /// The format's name, for logs and warnings (`parquet`, `dBase`).
+    format: &'static str,
     columns: Vec<String>,
     nested: bool,
     out: text::Chunker,
@@ -676,12 +677,25 @@ pub struct Rows {
     left_out: usize,
     cap: usize,
     pub warnings: Vec<String>,
+    /// The source record number of each row, when rows were added with
+    /// [`Self::push_record`]: facts then cite that number as their `line`.
+    records: Vec<u32>,
 }
 
 impl Rows {
     pub fn new(kind: Kind, columns: Vec<String>, nested: bool, cfg: &PreprocessingConfig) -> Self {
+        Self::named(kind.name(), columns, nested, cfg)
+    }
+
+    /// Rows of a format that is not a columnar [`Kind`] (dBase, SPSS, Stata).
+    pub fn named(
+        format: &'static str,
+        columns: Vec<String>,
+        nested: bool,
+        cfg: &PreprocessingConfig,
+    ) -> Self {
         let mut r = Rows {
-            kind,
+            format,
             columns,
             nested,
             out: text::Chunker::new(cfg),
@@ -693,6 +707,7 @@ impl Rows {
             left_out: 0,
             cap: max_text_bytes(),
             warnings: Vec::new(),
+            records: Vec::new(),
         };
         // A flat file's header line.
         if !nested {
@@ -754,6 +769,25 @@ impl Rows {
         true
     }
 
+    /// Adds one flat row read from source record `record` (1-based), which its facts
+    /// cite as their `line`. False once the text is full.
+    pub fn push_record(&mut self, values: &[V], record: u32) -> bool {
+        if !self.push(values) {
+            return false;
+        }
+        if self.records.is_empty() {
+            // The header line is no record.
+            self.records.push(0);
+        }
+        self.records.push(record);
+        true
+    }
+
+    /// Rows left out past the text limit so far.
+    pub fn left_out(&self) -> usize {
+        self.left_out
+    }
+
     /// Adds every row of an Arrow record batch. False once the text is full.
     pub fn push_batch(&mut self, batch: &RecordBatch) -> bool {
         let cols = batch.columns();
@@ -796,24 +830,29 @@ impl Rows {
         self.left_out += rows;
     }
 
-    fn finish(mut self, started: Instant) -> Result<Vec<LocatedInput>> {
+    fn finish(self, started: Instant) -> Result<Vec<LocatedInput>> {
+        Ok(vec![self.finish_part(started)?])
+    }
+
+    /// The part the rows make: CSV for flat rows, JSON Lines for nested ones.
+    pub fn finish_part(mut self, started: Instant) -> Result<LocatedInput> {
         if self.left_out > 0 {
             warn!(
-                format = self.kind.name(),
+                format = self.format,
                 rows = self.rows,
                 left_out = self.left_out,
                 "columnar text limit reached"
             );
             self.warnings.push(format!(
                 "{}: {} rows read; {} more left out past the {} MB text limit",
-                self.kind.name(),
+                self.format,
                 self.rows,
                 self.left_out,
                 self.cap >> 20
             ));
         }
         info!(
-            format = self.kind.name(),
+            format = self.format,
             rows = self.rows,
             declared_rows = self.total,
             columns = self.columns.len(),
@@ -826,7 +865,7 @@ impl Rows {
         if self.nested && self.rows == 0 {
             return Err(EngineError::InvalidMedia(format!(
                 "{} file has no rows",
-                self.kind.name()
+                self.format
             )));
         }
         let mime = if self.nested { JSONL_MIME } else { "text/csv" };
@@ -834,11 +873,12 @@ impl Rows {
         // nested file's tree reader gives each fact its line and JSON Pointer itself.
         let locator = (!self.nested).then(|| crate::preprocess::LocatorMap {
             line_starts: std::mem::take(&mut self.line_starts),
+            records: std::mem::take(&mut self.records),
             ..Default::default()
         });
         let mut part = LocatedInput::new(self.out.finish(mime.to_string())?, locator);
         part.warnings = self.warnings;
-        Ok(vec![part])
+        Ok(part)
     }
 }
 

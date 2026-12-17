@@ -32,6 +32,7 @@ use crate::pipeline::grounded_v2::csv::{self as csvp, CsvRows, TableNotes};
 use crate::pipeline::grounded_v2::structured::{Cell, Table};
 use crate::pipeline::grounded_v2::table_shape;
 use crate::pipeline::grounded_v3::structured_ext;
+use crate::preprocess::datafile::{Column, Columns};
 use crate::preprocess::{CellCopy, LocatedInput, LocatorMap, Prebuilt};
 use crate::schema::list_cells::{self, Separator};
 use crate::schema::table_rows::{self, LeftOut, LeftOutRows, NumberFormat, RowScan};
@@ -91,6 +92,9 @@ struct Source<'a> {
     copies: &'a [CellCopy],
     /// Leading columns whose blank cells take the group value above them.
     groups: Vec<usize>,
+    /// What a statistics or GIS file says of each column (by column index): its
+    /// variable label, value labels, or that the reader computed it.
+    info: Vec<Option<&'a Column>>,
 }
 
 /// Repairs each row of a table as it is read: a cell the converter copied from a merged
@@ -271,6 +275,14 @@ pub fn reads_offline(p: &LocatedInput) -> bool {
         || super::tree_induce::is_tree_part(p)
 }
 
+/// Each header's column metadata, by column index.
+fn column_info<'a>(cols: Option<&'a Columns>, headers: &[String]) -> Vec<Option<&'a Column>> {
+    match cols {
+        Some(c) => headers.iter().map(|h| c.get(h)).collect(),
+        None => Vec::new(),
+    }
+}
+
 /// Lower-case file stem: `data/Team Members.csv` -> `Team Members`; a compression
 /// extension goes too (`t.csv.gz` -> `t`), so a compressed table is named like the plain one.
 fn stem(name: &str) -> &str {
@@ -378,8 +390,15 @@ pub fn induce_parts(parts: &mut Vec<LocatedInput>, upload: &str, note: Option<St
                     line_base,
                     copies: &p.copies,
                     groups: Vec::new(),
+                    info: Vec::new(),
                 });
-                sources.last_mut().unwrap().find_groups();
+                let src = sources.last_mut().unwrap();
+                src.info = column_info(p.input.columns.as_deref(), &src.headers);
+                // Rows read from records (dBase, SPSS, Stata): a blank cell is a missing
+                // value, never a group cell to fill down.
+                if !p.locator.as_ref().is_some_and(|m| !m.records.is_empty()) {
+                    src.find_groups();
+                }
             }
         }
         induce(&sources)
@@ -573,6 +592,34 @@ impl Source<'_> {
         notes.warning()
     }
 
+    /// A cell's value as read: the label of a coded cell of a labelled column, else the
+    /// cell as written.
+    fn read<'c>(&'c self, col: usize, cell: &'c str) -> &'c str {
+        match self.info.get(col).copied().flatten() {
+            Some(c) => c.label_of(cell).unwrap_or(cell),
+            None => cell,
+        }
+    }
+
+    /// True for a column the reader computed (a shape's type, bbox or point), and for
+    /// a column of value labels: neither is split into list values; a computed one is
+    /// no entity type nor the row's name either.
+    fn plain(&self, col: usize) -> bool {
+        self.info
+            .get(col)
+            .copied()
+            .flatten()
+            .is_some_and(|c| c.plain)
+    }
+
+    fn labelled(&self, col: usize) -> bool {
+        self.info
+            .get(col)
+            .copied()
+            .flatten()
+            .is_some_and(|c| !c.values.is_empty())
+    }
+
     /// Finds the group columns ([`table_shape::group_columns`]) in the first
     /// [`GROUP_SAMPLE_ROWS`] rows, whole tables and streamed ones alike.
     fn find_groups(&mut self) {
@@ -639,6 +686,16 @@ impl Source<'_> {
             && d.chapter.is_none()
         {
             d.line = Some(line as u32 + 1);
+            // Rows read from records cite the record and the field, not the CSV line.
+            if let Some(map) = self.locator.filter(|m| !m.records.is_empty()) {
+                d.line = Some(map.record_of_line(line as u32 + 1));
+                if let Some(h) = self.headers.get(col) {
+                    d.pointer = Some(format!(
+                        "/{}",
+                        h.trim().replace('~', "~0").replace('/', "~1")
+                    ));
+                }
+            }
         }
         if d.file.is_none() {
             d.file = self.file.clone();
@@ -710,6 +767,9 @@ struct Plan {
     nums: Vec<Option<NumberFormat>>,
     /// Per column: the unit of a number column (`USD`, `%`, `천원`).
     units: Vec<Option<String>>,
+    /// Per column: the values a column of value labels takes, when every sampled cell
+    /// is one of its labels (a code without a label leaves the column open).
+    enums: Vec<Option<Vec<String>>>,
     /// Total and footnote rows, by row number, that are no records.
     left_out: BTreeMap<usize, LeftOut>,
     /// Column, entity type, relation type, and the separator of a list column (one
@@ -871,7 +931,7 @@ fn sample(src: &Source<'_>) -> (RawTable, BTreeMap<usize, LeftOut>) {
             col.push(
                 row.get(i)
                     .and_then(Option::as_ref)
-                    .map(|c| c.value.trim().to_string())
+                    .map(|c| src.read(i, &c.value).trim().to_string())
                     .filter(|v| !v.is_empty()),
             );
         }
@@ -966,12 +1026,18 @@ fn number_columns(
     (nums, units)
 }
 
-fn pick_name(raw: &RawTable, prof: &TableProfile, wide: &[(usize, usize)]) -> NameCol {
+fn pick_name(
+    raw: &RawTable,
+    prof: &TableProfile,
+    wide: &[(usize, usize)],
+    plain: &dyn Fn(usize) -> bool,
+) -> NameCol {
     let rows = prof.rows;
     let col = |i: usize| &prof.columns[i];
     let unique_text = |i: usize| {
         let c = col(i);
-        c.datatype == Datatype::String
+        !plain(i)
+            && c.datatype == Datatype::String
             && c.non_null > 0
             && c.distinct == c.non_null
             && c.non_null * 10 >= rows * 9
@@ -999,7 +1065,8 @@ fn pick_name(raw: &RawTable, prof: &TableProfile, wide: &[(usize, usize)]) -> Na
     }
     if let Some(i) = (0..raw.columns.len()).find(|&i| {
         let c = col(i);
-        c.datatype == Datatype::String
+        !plain(i)
+            && c.datatype == Datatype::String
             && !is_key_like(&raw.columns[i])
             && c.non_null * 2 >= rows
             && c.non_null > 0
@@ -1020,11 +1087,20 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
         .zip(&left_outs)
         .map(|(((src, raw), prof), left)| number_columns(src, raw, prof, left))
         .collect();
+    // A key the reader computed (a shape's bbox) names no row.
+    for (t, prof) in profiles.iter_mut().enumerate() {
+        if prof.primary_key.iter().any(|&i| sources[t].plain(i)) {
+            prof.primary_key.clear();
+        }
+    }
     let mut plans: Vec<Plan> = Vec::with_capacity(sources.len());
     let mut types: Vec<String> = Vec::new();
     for (t, (raw, prof)) in raws.iter().zip(&profiles).enumerate() {
         let wide = widths(raw);
-        let name_col = pick_name(raw, prof, &wide);
+        // A computed column or a coded one (`sex`) never names a row.
+        let name_col = pick_name(raw, prof, &wide, &|i| {
+            sources[t].plain(i) || sources[t].labelled(i)
+        });
         let table_type = oa_names::table_entity_type(&sources[t].name);
         let row_type = match name_col {
             NameCol::Value(i) if !is_generic(&raw.columns[i]) => {
@@ -1067,12 +1143,27 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
             })
             .collect();
         let (nums, units) = std::mem::take(&mut numbers[t]);
+        let enums = (0..raw.columns.len())
+            .map(|i| {
+                let c = sources[t].info.get(i).copied().flatten()?;
+                if c.values.is_empty() {
+                    return None;
+                }
+                let labels = c.enum_values();
+                let closed = raw.values[i].iter().flatten().all(|v| labels.contains(v));
+                if !closed {
+                    debug!(table = %sources[t].name, column = %raw.columns[i], "coded column holds codes without a label; no enum_values");
+                }
+                closed.then_some(labels)
+            })
+            .collect();
         plans.push(Plan {
             row_type,
             name_col,
             props,
             nums,
             units,
+            enums,
             left_out: std::mem::take(&mut left_outs[t]),
             dims: Vec::new(),
             fks: Vec::new(),
@@ -1086,7 +1177,11 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
     if sources.len() > 1 {
         for j in profile::infer_joins(&raws, &profiles) {
             let Some((ci, ki)) = j.single() else { continue };
-            if j.from == j.to || plans[j.from].fks.iter().any(|f| f.0 == ci) {
+            if j.from == j.to
+                || plans[j.from].fks.iter().any(|f| f.0 == ci)
+                || sources[j.from].plain(ci)
+                || sources[j.to].plain(ki)
+            {
                 continue;
             }
             if matches!(plans[j.from].name_col, NameCol::Value(c) if c == ci) {
@@ -1152,6 +1247,8 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
             }
             let c = &prof.columns[i];
             let excluded = skip.contains(&i)
+                || sources[t].plain(i)
+                || sources[t].labelled(i)
                 || prof.primary_key.contains(&i)
                 || plans[t].fks.iter().any(|f| f.0 == i)
                 || c.datatype != Datatype::String
@@ -1189,6 +1286,7 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
                 && c.distinct <= MAX_DIMENSION_VALUES
                 && (c.distinct <= 64 || c.distinct * 2 <= c.non_null);
             if skip.contains(&i)
+                || sources[t].plain(i)
                 || prof.primary_key.contains(&i)
                 || plans[t].fks.iter().any(|f| f.0 == i)
                 || c.datatype != Datatype::String
@@ -1581,12 +1679,20 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                 // entity as one written elsewhere; evidence keeps the source's spelling.
                 NameCol::Value(i) if cell(i).is_some() => {
                     let c = cell(i).unwrap();
-                    (crate::ir::nfc(c.value.trim()).into_owned(), c, i)
+                    (
+                        crate::ir::nfc(src.read(i, &c.value).trim()).into_owned(),
+                        c,
+                        i,
+                    )
                 }
                 NameCol::Keyed(i) if cell(i).is_some() => {
                     let c = cell(i).unwrap();
                     (
-                        format!("{} {}", plan.row_type, crate::ir::nfc(c.value.trim())),
+                        format!(
+                            "{} {}",
+                            plan.row_type,
+                            crate::ir::nfc(src.read(i, &c.value).trim())
+                        ),
                         c,
                         i,
                     )
@@ -1599,9 +1705,11 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                 let (Some((key, dt)), Some(c)) = (p, cell(i)) else {
                     continue;
                 };
+                // A coded cell is its label; its evidence keeps the code as written.
+                let value = src.read(i, &c.value);
                 let v = match &plan.nums[i] {
-                    Some(f) => f.value(&c.value),
-                    None => typed(c.value.trim(), *dt),
+                    Some(f) => f.value(value),
+                    None => typed(value.trim(), *dt),
                 };
                 if let Some(v) = v {
                     properties.insert(key.clone(), v);
@@ -1627,7 +1735,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
             for &k in &plan.targeted {
                 if let Some(c) = cell(k) {
                     key_maps[t]
-                        .entry((k, profile::norm_key(&c.value)))
+                        .entry((k, profile::norm_key(src.read(k, &c.value))))
                         .or_insert_with(|| row_id.clone());
                 }
             }
@@ -1638,7 +1746,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                     list_cells_split += 1;
                     continue;
                 }
-                let value = crate::ir::nfc(c.value.trim());
+                let value = crate::ir::nfc(src.read(*i, &c.value).trim());
                 let value = value.as_ref();
                 if value.is_empty() {
                     continue;
@@ -1671,7 +1779,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                 // A table read before this one has all its keys: the link is made now,
                 // not held with its provenance until every table is read.
                 if *to < t {
-                    let key = (*k, profile::norm_key(&c.value));
+                    let key = (*k, profile::norm_key(src.read(*i, &c.value)));
                     match key_maps[*to].get(&key) {
                         Some(target) => {
                             let prov =
@@ -1691,7 +1799,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                     at: (c.char_start, c.char_end),
                     table: *to,
                     col: *k,
-                    key: profile::norm_key(&c.value),
+                    key: profile::norm_key(src.read(*i, &c.value)),
                     fk: n,
                     prov: link_provenance(src, &idx, name_cell, c, line, *i, is_copy(*i)),
                 });
@@ -1853,15 +1961,27 @@ fn build_schema(sources: &[Source<'_>], plans: &[Plan]) -> OntologySchema {
             format!("A row of table {}, induced without a model", src.name),
         );
         let def = &mut schema.entity_types[e];
-        for ((key, dt), unit) in plan
-            .props
-            .iter()
-            .zip(&plan.units)
-            .filter_map(|(p, u)| Some((p.as_ref()?, u)))
-        {
+        for (i, (prop, unit)) in plan.props.iter().zip(&plan.units).enumerate() {
+            let info = src.info.get(i).copied().flatten();
+            let Some((key, dt)) = prop else {
+                // The name column's variable label describes `name`.
+                if let (Some(label), Some(name)) = (
+                    info.and_then(|c| c.label.clone()),
+                    def.properties.get_mut("name"),
+                ) {
+                    name.description.get_or_insert(label);
+                }
+                continue;
+            };
             def.properties.entry(key.clone()).or_insert_with(|| {
                 let mut p = prop_def(type_str(*dt), false);
                 p.unit = unit.clone();
+                // What the file says of the column: its variable label, and its value
+                // labels as the values the property takes.
+                if let Some(c) = info {
+                    p.description = c.label.clone();
+                    p.enum_values = plan.enums[i].clone();
+                }
                 p
             });
         }
@@ -1942,6 +2062,7 @@ mod tests {
             line_base: 0,
             copies: &[],
             groups: Vec::new(),
+            info: Vec::new(),
         }
     }
 
