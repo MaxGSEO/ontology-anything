@@ -1007,6 +1007,7 @@ fn build(lt: LocatedTriples, syntax: Syntax, file: Option<&str>) -> Prebuilt {
                                 None => {
                                     rel_at.insert(id.clone(), relations.len());
                                     relations.push(Relation {
+                                        roles: Default::default(),
                                         id,
                                         relation_type: ty,
                                         source_id: sid,
@@ -1209,6 +1210,7 @@ fn induce_schema(
         }
         let iri = pred_iri.get(&r.relation_type).map(|i| i.to_string());
         schema.relation_types.push(RelationTypeDef {
+            roles: Default::default(),
             name: r.relation_type.clone(),
             description: None,
             source: st.to_string(),

@@ -44,6 +44,7 @@ pub(crate) fn entity_def(name: &str) -> EntityTypeDef {
 
 fn relation_def(name: &str, source: &str, target: &str) -> RelationTypeDef {
     RelationTypeDef {
+        roles: Default::default(),
         name: name.to_string(),
         description: None,
         source: source.to_string(),
@@ -614,6 +615,7 @@ mod tests {
         let mut prov = Provenance::empty(Modality::Text);
         prov.evidence = Some(evidence.to_string());
         Relation {
+            roles: Default::default(),
             id: id.to_string(),
             relation_type: ty.to_string(),
             source_id: s.to_string(),

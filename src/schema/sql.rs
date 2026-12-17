@@ -1131,6 +1131,7 @@ pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<
             }
             fk_rel_names.insert((ent.clone(), col.clone()), rel_name.clone());
             relation_types.push(RelationTypeDef {
+                roles: Default::default(),
                 name: rel_name,
                 description: None,
                 source: ent.clone(),
@@ -1207,6 +1208,7 @@ pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<
             );
             tracing::debug!(relation = %rel_name, key = %key_name, "composite foreign key read as one relation");
             relation_types.push(RelationTypeDef {
+                roles: Default::default(),
                 name: rel_name,
                 description: None,
                 source: ent.clone(),

@@ -445,6 +445,12 @@ pub struct Relation {
     pub relation_type: String,
     pub source_id: String,
     pub target_id: String,
+    /// The entity ids of an n-ary relation fact by role (`property_graph` 1.4), written
+    /// `{role: id}`, or `{role: [id, ...]}` for a role with several entities, as Meta
+    /// Ontology Lean (MOL-120) reads it. `source_id` and `target_id` are then the first
+    /// ids of the schema's first two roles. Empty (and left out) for a binary fact.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty", with = "role_ids")]
+    pub roles: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub properties: BTreeMap<String, Value>,
     #[serde(default)]
@@ -462,6 +468,52 @@ pub struct Relation {
     /// Why the source withdrew the fact, quoted from it (only with `status: retracted`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retracted_reason: Option<String>,
+}
+
+/// `Relation::roles` as Meta Ontology Lean reads it: one id as a string, several as a list.
+mod role_ids {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Ids<'a> {
+        One(std::borrow::Cow<'a, str>),
+        Many(Vec<String>),
+    }
+
+    pub fn serialize<S: Serializer>(
+        roles: &BTreeMap<String, Vec<String>>,
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        let out: BTreeMap<&str, Ids<'_>> = roles
+            .iter()
+            .map(|(k, ids)| {
+                let v = match ids.as_slice() {
+                    [one] => Ids::One(one.as_str().into()),
+                    many => Ids::Many(many.to_vec()),
+                };
+                (k.as_str(), v)
+            })
+            .collect();
+        out.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<BTreeMap<String, Vec<String>>, D::Error> {
+        let raw: BTreeMap<String, Ids<'static>> = BTreeMap::deserialize(d)?;
+        Ok(raw
+            .into_iter()
+            .map(|(k, v)| {
+                let ids = match v {
+                    Ids::One(one) => vec![one.into_owned()],
+                    Ids::Many(many) => many,
+                };
+                (k, ids)
+            })
+            .collect())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

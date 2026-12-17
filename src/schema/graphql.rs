@@ -728,6 +728,7 @@ pub fn schema_from_graphql_with_warnings(
                     Some("many_to_one".to_string())
                 };
                 relation_types.push(RelationTypeDef {
+                    roles: Default::default(),
                     name: rel_name.clone(),
                     description: field.description.clone(),
                     source: obj.name.clone(),

@@ -353,6 +353,7 @@ pub fn apply_with_bridge_all(
         let evidence = sents_raw[lo..=hi].join(" ");
         n += 1;
         ir.relations.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,
@@ -406,6 +407,7 @@ mod tests {
         OntologySchema {
             entity_types: vec![],
             relation_types: vec![RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),
@@ -526,6 +528,7 @@ mod tests {
         ];
         let mut sc = schema();
         sc.relation_types.push(RelationTypeDef {
+            roles: Default::default(),
             iri: None,
             iri_source: None,
             same_as: Vec::new(),

@@ -522,6 +522,7 @@ pub fn recover_relations(
             *next_id += 1;
             existing.insert((rt.name.clone(), sid.clone(), tid.clone()));
             relations.push(Relation {
+                roles: Default::default(),
                 id,
                 relation_type: rt.name.clone(),
                 source_id: sid,
@@ -692,6 +693,7 @@ pub fn recover_relations(
                     *next_id += 1;
                     existing.insert((spec.name.clone(), src_ent.id.clone(), dst_ent.id.clone()));
                     relations.push(Relation {
+                        roles: Default::default(),
                         id,
                         relation_type: spec.name.clone(),
                         source_id: src_ent.id.clone(),

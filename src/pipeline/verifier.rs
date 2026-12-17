@@ -583,6 +583,7 @@ pub async fn apply(
             .any(|r| r.relation_type == h.fact_type && &r.source_id == sid && &r.target_id == tid)
         {
             ir.relations.push(Relation {
+                roles: Default::default(),
                 id,
                 relation_type: h.fact_type.clone(),
                 source_id: sid.clone(),

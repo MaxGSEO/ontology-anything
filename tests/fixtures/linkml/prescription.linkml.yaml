@@ -1,0 +1,78 @@
+# An n-ary relationship in LinkML (MOL-120): a Prescription links a doctor, a patient and
+# a drug, with the dose (required) and the date as the relationship's own values.
+# Employment is a binary relationship with a property (since): it reads as a relation
+# with `properties` and no `roles`. prescriptions.csv in this folder holds the facts.
+id: https://example.org/clinic
+name: clinic
+prefixes:
+  linkml: https://w3id.org/linkml/
+  clinic: https://example.org/clinic/
+default_prefix: clinic
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  Doctor:
+    slots: [name]
+    slot_usage:
+      name: {identifier: true}
+  Patient:
+    slots: [name]
+    slot_usage:
+      name: {identifier: true}
+  Drug:
+    slots: [name]
+    slot_usage:
+      name: {identifier: true}
+  Hospital:
+    slots: [name]
+    slot_usage:
+      name: {identifier: true}
+  Prescription:
+    represents_relationship: true
+    description: A doctor prescribes a drug to a patient.
+    slots: [prescriber, patient, drug, dose, date]
+    slot_usage:
+      prescriber:
+        relational_role: SUBJECT
+        range: Doctor
+        required: true
+      patient:
+        relational_role: OBJECT
+        range: Patient
+        required: true
+      drug:
+        relational_role: OTHER_ROLE
+        range: Drug
+        required: true
+        multivalued: true
+        maximum_cardinality: 3
+      dose:
+        required: true
+  Employment:
+    represents_relationship: true
+    slots: [employer, employee, since]
+    slot_usage:
+      employer:
+        relational_role: SUBJECT
+        range: Hospital
+      employee:
+        relational_role: OBJECT
+        range: Doctor
+
+slots:
+  name:
+    range: string
+  prescriber:
+    description: Who wrote the prescription.
+  patient: {}
+  drug: {}
+  employer: {}
+  employee: {}
+  dose:
+    range: string
+  date:
+    range: date
+  since:
+    range: date

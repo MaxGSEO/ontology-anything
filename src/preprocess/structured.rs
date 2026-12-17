@@ -574,6 +574,7 @@ pub fn prebuilt_from(g: &oa_convert::Graph) -> Prebuilt {
         .filter_map(|e| {
             let (s, t) = (ids.get(e.from.as_str())?, ids.get(e.to.as_str())?);
             Some(Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,

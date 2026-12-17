@@ -1195,7 +1195,9 @@ pub fn mapping_warnings(t: &Table, m: &HeaderMapping, schema: &OntologySchema) -
 /// Relation types that connect two entity types, with direction (true = a is source).
 pub fn relations_between(schema: &OntologySchema, a: &str, b: &str) -> Vec<(String, bool)> {
     let mut out = Vec::new();
-    for rt in &schema.relation_types {
+    // An n-ary relation links a row's role columns all at once (`pipeline::nary`), never
+    // two of them as a pair.
+    for rt in schema.relation_types.iter().filter(|r| !r.is_nary()) {
         if rt.source == a && rt.target == b {
             out.push((rt.name.clone(), true));
         } else if rt.source == b && rt.target == a && a != b {

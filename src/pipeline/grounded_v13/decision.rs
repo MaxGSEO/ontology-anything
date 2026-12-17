@@ -580,6 +580,7 @@ pub fn apply(
             doc: Default::default(),
         };
         ir.relations.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

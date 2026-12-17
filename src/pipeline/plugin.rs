@@ -539,6 +539,7 @@ fn observed_schema(entities: &[Entity], relations: &[Relation]) -> OntologySchem
         };
         if seen_rel.insert((r.relation_type.clone(), *s, *t)) {
             schema.relation_types.push(RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),

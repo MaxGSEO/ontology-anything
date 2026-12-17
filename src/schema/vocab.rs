@@ -201,6 +201,7 @@ mod tests {
             et("Company", Some("https://example.org/Firm")),
         ];
         s.relation_types = vec![RelationTypeDef {
+            roles: Default::default(),
             name: "WORKS_FOR".into(),
             description: None,
             source: "Person".into(),

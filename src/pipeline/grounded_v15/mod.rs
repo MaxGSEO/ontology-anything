@@ -1812,6 +1812,7 @@ impl GroundedV15Strategy {
                 prov.chunk_id = Some(0);
                 prov.evidence = Some(sent.clone());
                 new_rels.push(crate::ir::Relation {
+                    roles: Default::default(),
                     lineage: Default::default(),
                     status: None,
                     retracted_reason: None,
@@ -1935,6 +1936,7 @@ impl GroundedV15Strategy {
             prov.chunk_id = Some(0);
             prov.evidence = raw_sents.get(sidx).cloned();
             new_rels.push(crate::ir::Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,

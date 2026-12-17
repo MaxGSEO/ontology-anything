@@ -120,6 +120,7 @@ Pass a schema with `--schema`, or leave it out and one is induced from the data.
 ```bash
 ontology-anything schema tests/fixtures/linkml/team.linkml.yaml          # prints the schema it read; exit 1 lists every problem
 ontology-anything schema tests/fixtures/linkml/team.linkml.yaml --ogs    # the same schema as a Neo4j OGS 3.0.0 model
+ontology-anything schema tests/fixtures/ogs/prov-o.ttl --ogs --warnings lost.md   # also lists every rule Neo4j OGS cannot hold
 ontology-anything extract examples/inventory.csv --schema examples/inventory.schema.yaml -m strict --offline
 ```
 
@@ -147,7 +148,7 @@ Pick one with `-f` on the CLI or `output_format` over HTTP and gRPC. Every algor
 
 | Format | Built for |
 |---|---|
-| `property_graph` | JSON for graph APIs, RAG and [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) (default) |
+| `property_graph` | JSON for graph APIs, RAG and [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) (default). Since 1.4 a relation with more than two ends keeps them as `roles` |
 | `json_ld` | RDF stores, with schema.org links |
 | `turtle` | RDF stores and SPARQL endpoints, with the rules as SHACL shapes |
 | `neo4j_csv` | `neo4j-admin database import full`, plus the schema as a **Neo4j OGS** model (`schema.ogs.json`) |

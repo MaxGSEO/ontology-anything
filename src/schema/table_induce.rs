@@ -1303,6 +1303,7 @@ impl Facts {
         };
         if new {
             self.relations.push(Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,
@@ -1817,6 +1818,7 @@ pub(crate) fn relation_def(
     description: String,
 ) -> RelationTypeDef {
     RelationTypeDef {
+        roles: Default::default(),
         name: name.to_string(),
         description: Some(description),
         source: source.to_string(),

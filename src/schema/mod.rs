@@ -1034,14 +1034,26 @@ pub struct PropertyDef {
     pub aliases: Vec<String>,
 }
 
+/// A relation type. Read through [`RelationTypeDefIn`]: with `roles` and no `source` /
+/// `target`, the ends are the first two roles' types (the first role's type twice when
+/// there is one role), so every reader that only knows binary relations still finds
+/// both ends.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RelationTypeDefIn")]
 pub struct RelationTypeDef {
     pub name: String,
     #[serde(default)]
     pub description: Option<String>,
+    /// The source end. With `roles`, the first role's type.
     pub source: String,
+    /// The target end. With `roles`, the second role's type.
     pub target: String,
+    /// The named ends of an n-ary relation (`property_graph` 1.4): one relation fact
+    /// links one entity (or several, for a `multivalued` role) per role, as Meta
+    /// Ontology Lean (MOL-120) and LinkML `represents_relationship` classes read it.
+    /// Empty for a binary relation, which keeps `source` and `target` only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<RoleDef>,
     #[serde(default)]
     pub properties: BTreeMap<String, PropertyDef>,
     #[serde(default)]
@@ -1079,6 +1091,165 @@ pub struct RelationTypeDef {
     /// column is split only when its values prove a list ([`list_cells`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub separator: Option<String>,
+}
+
+/// One named end of an n-ary relation type: `{name, type, required, multivalued, min,
+/// max}`, as Meta Ontology Lean reads `schema.relation_types[].roles` (`required`
+/// defaults to true, `multivalued` to false).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RoleDef {
+    pub name: String,
+    /// The entity type the role points to.
+    #[serde(rename = "type")]
+    pub role_type: String,
+    #[serde(default = "yes")]
+    pub required: bool,
+    #[serde(default)]
+    pub multivalued: bool,
+    /// Fewest entities the role takes in one fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min: Option<u64>,
+    /// Most entities the role takes in one fact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<u64>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// [`RelationTypeDef`] as written: `source` and `target` may be left out when `roles`
+/// name the ends.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RelationTypeDefIn {
+    name: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    source: Option<String>,
+    #[serde(default)]
+    target: Option<String>,
+    #[serde(default)]
+    roles: Vec<RoleDef>,
+    #[serde(default)]
+    properties: BTreeMap<String, PropertyDef>,
+    #[serde(default)]
+    cardinality: Option<String>,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    iri: Option<String>,
+    #[serde(default)]
+    iri_source: Option<IriSource>,
+    #[serde(default)]
+    same_as: Vec<String>,
+    #[serde(default)]
+    subclass_of: Option<String>,
+    #[serde(default)]
+    disjoint_with: Vec<String>,
+    #[serde(default)]
+    key_columns: Vec<KeyColumn>,
+    #[serde(default)]
+    key_name: Option<String>,
+    #[serde(default)]
+    separator: Option<String>,
+}
+
+impl TryFrom<RelationTypeDefIn> for RelationTypeDef {
+    type Error = String;
+
+    fn try_from(d: RelationTypeDefIn) -> std::result::Result<Self, String> {
+        let role_end = |i: usize| {
+            d.roles
+                .get(i)
+                .or_else(|| d.roles.first())
+                .map(|r| r.role_type.clone())
+        };
+        let source = d.source.clone().or_else(|| role_end(0));
+        let target = d.target.clone().or_else(|| role_end(1));
+        let (Some(source), Some(target)) = (source, target) else {
+            return Err(format!(
+                "relation type '{}' needs `source` and `target`, or `roles`",
+                d.name
+            ));
+        };
+        Ok(Self {
+            name: d.name,
+            description: d.description,
+            source,
+            target,
+            roles: d.roles,
+            properties: d.properties,
+            cardinality: d.cardinality,
+            label: d.label,
+            iri: d.iri,
+            iri_source: d.iri_source,
+            same_as: d.same_as,
+            subclass_of: d.subclass_of,
+            disjoint_with: d.disjoint_with,
+            key_columns: d.key_columns,
+            key_name: d.key_name,
+            separator: d.separator,
+        })
+    }
+}
+
+impl RelationTypeDef {
+    /// True for an n-ary relation (one with `roles`).
+    pub fn is_nary(&self) -> bool {
+        !self.roles.is_empty()
+    }
+
+    /// The role named `name`.
+    pub fn role(&self, name: &str) -> Option<&RoleDef> {
+        self.roles.iter().find(|r| r.name == name)
+    }
+
+    /// Roles name at least two distinct ends, each an entity type, with `min <= max`;
+    /// `source` and `target` are the first two roles' types.
+    fn validate_roles(&self, entity_names: &HashSet<String>) -> Result<()> {
+        if self.roles.is_empty() {
+            return Ok(());
+        }
+        let bad = |why: String| {
+            Err(EngineError::InvalidSchema(format!(
+                "relation '{}' {why}",
+                self.name
+            )))
+        };
+        if self.roles.len() < 2 {
+            return bad("has one role; a relation with `roles` names at least two".into());
+        }
+        let mut seen = HashSet::new();
+        for r in &self.roles {
+            if r.name.trim().is_empty() {
+                return bad("has a role with no name".into());
+            }
+            if !seen.insert(r.name.as_str()) {
+                return bad(format!("has two roles named '{}'", r.name));
+            }
+            if !entity_names.contains(r.role_type.as_str()) {
+                return bad(format!(
+                    "role '{}' references unknown entity type '{}'",
+                    r.name, r.role_type
+                ));
+            }
+            if let (Some(lo), Some(hi)) = (r.min, r.max) {
+                if lo > hi {
+                    return bad(format!("role '{}' has min {lo} above max {hi}", r.name));
+                }
+            }
+        }
+        if self.source != self.roles[0].role_type || self.target != self.roles[1].role_type {
+            return bad(format!(
+                "has source '{}' and target '{}', but its first two roles are '{}' and '{}' (leave source and target out, or name the roles' types)",
+                self.source, self.target, self.roles[0].role_type, self.roles[1].role_type
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// One column pair of a multi-column foreign key: `source` on the relation's source
@@ -1498,6 +1669,7 @@ impl OntologySchema {
                     )));
                 }
             }
+            rt.validate_roles(&entity_names)?;
             for (prop_name, prop_def) in &rt.properties {
                 if prop_name.trim().is_empty() {
                     return Err(EngineError::InvalidSchema(format!(
@@ -2330,7 +2502,9 @@ const RELATION_KEYS: &[&str] = &[
     "key_columns",
     "key_name",
     "separator",
+    "roles",
 ];
+const ROLE_KEYS: &[&str] = &["name", "type", "required", "multivalued", "min", "max"];
 const PROPERTY_KEYS: &[&str] = &[
     "type",
     "required",
@@ -2418,6 +2592,18 @@ pub fn check_schema_keys(raw: &Value) -> std::result::Result<(), String> {
                     check(pd, &property_keys, &format!("{at}.properties.{pn}"));
                 }
             }
+            for (ri, role) in obj
+                .get("roles")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .enumerate()
+            {
+                if let Some(role) = role.as_object() {
+                    let rn = role.get("name").and_then(Value::as_str).unwrap_or("?");
+                    check(role, ROLE_KEYS, &format!("{at}.roles[{ri}] ({rn})"));
+                }
+            }
         }
     }
     for (i, c) in root
@@ -2462,6 +2648,13 @@ fn prune_unknown_keys(v: &mut Value) {
                 for pd in props.values_mut() {
                     if let Some(pd) = pd.as_object_mut() {
                         pd.retain(|k, _| PROPERTY_KEYS.contains(&k.as_str()));
+                    }
+                }
+            }
+            if let Some(Value::Array(roles)) = obj.get_mut("roles") {
+                for role in roles.iter_mut() {
+                    if let Some(role) = role.as_object_mut() {
+                        role.retain(|k, _| ROLE_KEYS.contains(&k.as_str()));
                     }
                 }
             }

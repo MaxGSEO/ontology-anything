@@ -560,6 +560,7 @@ impl ExtractionStrategy for MapReduceV1Strategy {
                 prov.evidence = rr.evidence;
                 let rid = rr.id.unwrap_or_else(|| format!("r{ri}"));
                 all_relations.push(Relation {
+                    roles: Default::default(),
                     lineage: Default::default(),
                     status: None,
                     retracted_reason: None,

@@ -71,6 +71,11 @@ enum Cmd {
         /// engine's schema
         #[arg(long)]
         ogs: bool,
+        /// With --ogs: write what the OGS model cannot express (kept only under
+        /// `extensions.custom.ontology_anything`) to this Markdown file, as ohi.dev lists
+        /// it under "Not imported", for `meta-ontology conversion --warnings`
+        #[arg(long, value_name = "PATH", requires = "ogs")]
+        warnings: Option<PathBuf>,
     },
     /// Install or print the agent skill (SKILL.md) for coding agents
     #[command(subcommand)]
@@ -467,9 +472,14 @@ fn main() -> ExitCode {
             init_logs("warn", false);
             strategies(json)
         }
-        Cmd::Schema { file, yaml, ogs } => {
+        Cmd::Schema {
+            file,
+            yaml,
+            ogs,
+            warnings,
+        } => {
             init_logs("warn", false);
-            schema_cmd(&file, yaml, ogs)
+            schema_cmd(&file, yaml, ogs, warnings.as_deref())
         }
         Cmd::Verifiers { json } => {
             init_logs("warn", false);
@@ -992,7 +1002,12 @@ fn exit_for(results: &[Summary]) -> ExitCode {
 
 /// Reads `file` as `extract --schema` would, prints the schema it read (stdout) and its
 /// warnings (stderr), or every problem and status 1, so a schema is checked before a run.
-fn schema_cmd(file: &Path, yaml: bool, ogs: bool) -> AnyResult<ExitCode> {
+fn schema_cmd(
+    file: &Path,
+    yaml: bool,
+    ogs: bool,
+    warnings_md: Option<&Path>,
+) -> AnyResult<ExitCode> {
     let (schema, warnings) = match cli::load_schema_with_warnings(file) {
         Ok(r) => r,
         Err(e) => {
@@ -1011,6 +1026,30 @@ fn schema_cmd(file: &Path, yaml: bool, ogs: bool) -> AnyResult<ExitCode> {
             .unwrap_or_default();
         let id = id.split('.').next().unwrap_or("schema");
         let model = ontology_engine::schema::ogs::to_ogs(&schema, id, None);
+        let lost = ontology_engine::schema::ogs::not_imported(&model);
+        for n in &lost {
+            eprintln!(
+                "warning: Neo4j OGS cannot express {} ({}): {}",
+                n.title,
+                n.items.len(),
+                n.items.join("; ")
+            );
+        }
+        if let Some(path) = warnings_md {
+            let mut all = lost.clone();
+            all.extend(ontology_engine::schema::ogs::source_not_read(&warnings));
+            let page = ontology_engine::schema::ogs::not_imported_markdown(&all);
+            if let Err(e) = std::fs::write(path, page) {
+                eprintln!("error: cannot write {}: {e}", path.display());
+                return Ok(ExitCode::FAILURE);
+            }
+            info!(
+                path = %path.display(),
+                kinds = all.len(),
+                items = all.iter().map(|n| n.items.len()).sum::<usize>(),
+                "ogs conversion warnings written"
+            );
+        }
         if yaml {
             serde_yaml::to_string(&model)?
         } else {

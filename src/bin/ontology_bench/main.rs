@@ -365,6 +365,7 @@ fn synthetic_graph(raw_entities: usize) -> (OntologySchema, Vec<Entity>, Vec<Rel
             },
         ],
         relation_types: vec![RelationTypeDef {
+            roles: Default::default(),
             iri: None,
             iri_source: None,
             same_as: Vec::new(),
@@ -484,6 +485,7 @@ fn synthetic_graph(raw_entities: usize) -> (OntologySchema, Vec<Entity>, Vec<Rel
     let mut relations = Vec::with_capacity(raw_entities);
     for i in 0..person_ids.len().min(project_ids.len()) {
         relations.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

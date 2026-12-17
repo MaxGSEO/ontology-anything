@@ -935,10 +935,24 @@ fn unread_owl_rules(
             _ => None,
         })
         .collect();
+    // An anonymous class goes by the named term and predicate that point at it
+    // (`atLocation domain` for the union `rdfs:domain` names), so a reader can tell
+    // which rule it was part of.
+    let mut blank_owner: HashMap<&Term, (&str, String)> = HashMap::new();
+    for (s, p, o) in all {
+        if let (Term::Iri(s), Term::Blank(_)) = (s, o) {
+            blank_owner
+                .entry(o)
+                .or_insert_with(|| (s.as_str(), local_name(p)));
+        }
+    }
     let simple = |t: &Term| match t {
         Term::Iri(i) if described.contains(i.as_str()) || i.starts_with(OWL) => local_name(i),
         Term::Iri(i) => i.clone(),
-        Term::Blank(_) => "an anonymous class".into(),
+        Term::Blank(_) => match blank_owner.get(t) {
+            Some((s, p)) => format!("{} {p}", local_name(s)),
+            None => "an anonymous class".into(),
+        },
         Term::Literal { value, .. } => format!("\"{value}\""),
     };
     // An RDF list (`owl:propertyChainAxiom`, `owl:members`) shows its items.
@@ -1028,6 +1042,82 @@ fn unread_owl_rules(
             )
         })
         .collect()
+}
+
+/// `rdfs:subClassOf` and `rdfs:subPropertyOf` links between named terms the schema does
+/// not hold: a class or relation keeps one parent, so a second one (`End subClassOf
+/// EntityInfluence, InstantaneousEvent`) is named here, as is a link between properties
+/// that are no relation (annotation and datatype properties). Every link is listed.
+fn unkept_hierarchy(
+    triples: &[Triple],
+    entity_types: &[EntityTypeDef],
+    relation_types: &[RelationTypeDef],
+) -> Vec<String> {
+    let sub_class = format!("{RDFS}subClassOf");
+    let sub_prop = format!("{RDFS}subPropertyOf");
+    let class_by: HashMap<&str, &EntityTypeDef> = entity_types
+        .iter()
+        .filter_map(|e| Some((e.iri.as_deref()?, e)))
+        .collect();
+    let rel_by: HashMap<&str, &RelationTypeDef> = relation_types
+        .iter()
+        .filter_map(|r| Some((r.iri.as_deref()?, r)))
+        .collect();
+    let builtin = |i: &str| i.starts_with(OWL) || i.starts_with(RDFS) || i.starts_with(RDF);
+    let mut classes: Vec<String> = Vec::new();
+    let mut props: Vec<String> = Vec::new();
+    for (s, p, o) in triples {
+        let (Term::Iri(s), Term::Iri(o)) = (s, o) else {
+            continue;
+        };
+        if builtin(o) {
+            continue;
+        }
+        if *p == sub_class {
+            let Some(child) = class_by.get(s.as_str()) else {
+                continue;
+            };
+            let parent = class_by
+                .get(o.as_str())
+                .map(|e| e.name.clone())
+                .unwrap_or_else(|| local_name(o));
+            if child.subclass_of.as_deref() != Some(parent.as_str()) && child.name != parent {
+                classes.push(format!("{} subClassOf {parent}", child.name));
+            }
+        } else if *p == sub_prop {
+            let parent = rel_by
+                .get(o.as_str())
+                .map(|r| r.name.clone())
+                .unwrap_or_else(|| local_name(o));
+            match rel_by.get(s.as_str()) {
+                Some(r) if r.subclass_of.as_deref() == Some(parent.as_str()) => {}
+                Some(r) => props.push(format!("{} subPropertyOf {parent}", r.name)),
+                None => props.push(format!("{} subPropertyOf {parent}", local_name(s))),
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (kind, items) in [
+        ("rdfs:subClassOf superclass beyond the first", classes),
+        (
+            "rdfs:subPropertyOf of a property that is no relation, or a second parent",
+            props,
+        ),
+    ] {
+        if !items.is_empty() {
+            info!(
+                kind,
+                links = items.len(),
+                "rdf schema: hierarchy links not kept"
+            );
+            out.push(format!(
+                "OWL schema: {kind} not read ({}): {}",
+                items.len(),
+                items.join("; ")
+            ));
+        }
+    }
+    out
 }
 
 /// Deterministically chooses the best human-readable text among literals:
@@ -1422,6 +1512,7 @@ pub(crate) fn schema_from_triples(
             .next();
         let name = rel_name(s);
         relation_types.push(RelationTypeDef {
+            roles: Default::default(),
             label: label_text(s, &name),
             name,
             description: text_of(s),
@@ -1519,6 +1610,7 @@ pub(crate) fn schema_from_triples(
         );
     }
     warnings.extend(shacl.warnings);
+    warnings.extend(unkept_hierarchy(&triples, &entity_types, &relation_types));
     info!(
         elapsed_ms = started.elapsed().as_millis() as u64,
         obo_labeled,

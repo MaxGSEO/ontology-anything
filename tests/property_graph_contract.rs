@@ -105,7 +105,7 @@ fn the_example_states_its_contract() {
     assert_eq!(ex["meta"]["contract"], CONTRACT);
     assert_eq!(ex["meta"]["contract_version"], CONTRACT_VERSION);
     assert_eq!(CONTRACT, "ontology-anything-property-graph");
-    assert_eq!(CONTRACT_VERSION, "1.3");
+    assert_eq!(CONTRACT_VERSION, "1.4");
     for key in ["meta", "schema", "entities", "relations"] {
         assert!(ex.get(key).is_some(), "example has no {key}");
     }
