@@ -7,186 +7,56 @@ use crate::error::{EngineError, Result};
 use crate::ir::{Modality, Provenance};
 use crate::preprocess::{MultimodalChunk, PreprocessedInput};
 
-/// Legacy encodings tried, in order, when text is not UTF-8. Each must decode the whole
-/// input without a single invalid sequence, which multi-byte CJK encodings rarely do by
-/// accident. `windows-1252` (Western Excel exports) comes last since it accepts almost
-/// any byte; the caller still rejects results full of control characters.
-const LEGACY: [&encoding_rs::Encoding; 5] = [
-    encoding_rs::EUC_KR,
-    encoding_rs::SHIFT_JIS,
-    encoding_rs::GBK,
-    encoding_rs::BIG5,
-    encoding_rs::WINDOWS_1252,
-];
-
-/// Text bytes as a string: a UTF-8 BOM is dropped, UTF-16 with a BOM, a declared UTF-16
-/// charset or a NUL pattern of BOM-less UTF-16 is decoded, and
-/// other non-UTF-8 input is decoded with the `charset` of `claimed` (if any) or the
-/// first [`LEGACY`] encoding that reads it without an invalid sequence. `None` when nothing fits.
+/// Text bytes as a string: a BOM, a declared charset (the `charset` of `claimed`, an
+/// HTML `<meta>` or an XML declaration), BOM-less UTF-16 told by its NUL bytes, UTF-8,
+/// or else the most plausible legacy encoding ([`oa_charset`] scores CP949, EUC-JP,
+/// Shift_JIS, GBK, Big5, KOI8 and Windows-874 and -1250 to -1258). `None` when nothing fits.
 pub fn decode_text<'a>(data: &'a [u8], claimed: Option<&str>) -> Option<Cow<'a, str>> {
-    if let Some((enc, bom)) = encoding_rs::Encoding::for_bom(data) {
-        let body = &data[bom..];
-        if enc == encoding_rs::UTF_8 {
-            return std::str::from_utf8(body).ok().map(Cow::Borrowed);
-        }
-        let text = enc.decode_without_bom_handling_and_without_replacement(body)?;
-        info!(
-            encoding = enc.name(),
-            bytes = data.len(),
-            "text decoded from BOM encoding"
-        );
-        return Some(Cow::Owned(text.into_owned()));
-    }
-    let label = claimed.and_then(|c| {
-        c.split(';').skip(1).find_map(|p| {
-            let (k, v) = p.split_once('=')?;
-            k.trim()
-                .eq_ignore_ascii_case("charset")
-                .then(|| v.trim().trim_matches('"').to_string())
-        })
-    });
-    let named = label.and_then(|l| encoding_rs::Encoding::for_label(l.as_bytes()));
-    if data.contains(&0) {
-        // NUL bytes only occur in text as UTF-16 without a BOM: decode it with the
-        // declared charset, or with the byte order its NUL pattern points to.
-        let enc = named
-            .filter(|e| *e == encoding_rs::UTF_16LE || *e == encoding_rs::UTF_16BE)
-            .or_else(|| utf16_by_nuls(data))?;
-        let text = enc.decode_without_bom_handling_and_without_replacement(data)?;
-        info!(
-            encoding = enc.name(),
-            bytes = data.len(),
-            declared = named.is_some(),
-            "text decoded as BOM-less UTF-16"
-        );
-        return Some(Cow::Owned(text.into_owned()));
-    }
-    if let Ok(s) = std::str::from_utf8(data) {
-        return Some(Cow::Borrowed(s));
-    }
-    let decode = |enc: &'static encoding_rs::Encoding| {
-        let text = enc.decode_without_bom_handling_and_without_replacement(data)?;
-        info!(
-            encoding = enc.name(),
-            bytes = data.len(),
-            "text decoded from legacy encoding"
-        );
-        Some(Cow::Owned(text.into_owned()))
-    };
-    if let Some(text) = named.and_then(decode) {
-        return Some(text);
-    }
-    // CP949 and Shift_JIS both read most double-byte text without an error; the one
-    // that needs fewer rare characters (UHC extension syllables, half-width katakana)
-    // is the encoding the file was written in.
-    let (kr, jp) = (rare_cp949(data), rare_shift_jis(data));
-    let order: &[&'static encoding_rs::Encoding] = if jp < kr {
-        &[encoding_rs::SHIFT_JIS, encoding_rs::EUC_KR]
-    } else {
-        &[encoding_rs::EUC_KR, encoding_rs::SHIFT_JIS]
-    };
-    order.iter().chain(&LEGACY[2..]).find_map(|enc| decode(enc))
+    decode_text_as(data, claimed, None).map(|d| d.text)
 }
 
-/// Double-byte pairs outside KS X 1001 (CP949's UHC extension, rare in real Korean text).
-fn rare_cp949(data: &[u8]) -> usize {
-    let (mut i, mut rare) = (0usize, 0usize);
-    while i < data.len() {
-        let b = data[i];
-        if b < 0x80 {
-            i += 1;
-            continue;
-        }
-        let t = data.get(i + 1).copied().unwrap_or(0);
-        rare += usize::from(b < 0xA1 || t < 0xA1);
-        i += 2;
-    }
-    rare
+/// [`decode_text`] with the encoding the caller forces (`--encoding`,
+/// `options.encoding`), and the decision for `meta.source_encoding`.
+pub fn decode_text_as<'a>(
+    data: &'a [u8],
+    claimed: Option<&str>,
+    forced: Option<&'static oa_charset::Encoding>,
+) -> Option<oa_charset::Decoded<'a>> {
+    let declared = claimed
+        .and_then(oa_charset::charset_param)
+        .and_then(oa_charset::label);
+    oa_charset::decode(data, forced, declared)
 }
 
-/// Half-width katakana bytes of Shift_JIS, rare in real Japanese text.
-fn rare_shift_jis(data: &[u8]) -> usize {
-    let (mut i, mut rare) = (0usize, 0usize);
-    while i < data.len() {
-        let b = data[i];
-        match b {
-            0x81..=0x9F | 0xE0..=0xFC => i += 2,
-            0xA1..=0xDF => {
-                rare += 1;
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-    rare
-}
-
-/// UTF-16 byte order of BOM-less input, chosen by decoding both orders. Each order must
-/// read as text ([`is_texty`] for at least 97% of its characters), and the one whose
-/// characters are more often ASCII, Hangul or kana wins: the wrong order turns ASCII
-/// punctuation and line breaks into `U+xx00` and Hangul into scattered code points. NUL
-/// parity alone cannot decide, since Korean text full of `대` (U+B300) or `가` (U+AC00)
-/// puts as many NULs in the high byte as its commas put in the low byte.
-fn utf16_by_nuls(data: &[u8]) -> Option<&'static encoding_rs::Encoding> {
-    if data.len() < 4 || !data.len().is_multiple_of(2) {
-        return None;
-    }
-    let (mut even, mut odd) = (0usize, 0usize);
-    for (i, b) in data.iter().enumerate() {
-        if *b == 0 {
-            if i % 2 == 0 {
-                even += 1
-            } else {
-                odd += 1
-            }
-        }
-    }
-    let mut best: Option<(usize, bool, &'static encoding_rs::Encoding)> = None;
-    for (enc, parity) in [
-        (encoding_rs::UTF_16LE, odd >= even),
-        (encoding_rs::UTF_16BE, even > odd),
-    ] {
-        let Some(text) = enc.decode_without_bom_handling_and_without_replacement(data) else {
-            continue;
-        };
-        let (mut total, mut plausible, mut common) = (0usize, 0usize, 0usize);
-        for c in text.chars() {
-            total += 1;
-            plausible += usize::from(is_texty(c));
-            common += usize::from(
-                c.is_ascii()
-                    || matches!(c as u32, 0xac00..=0xd7a3 | 0x1100..=0x11ff | 0x3040..=0x30ff),
+/// Input text as UTF-8 bytes, decoded once for every reader after it: UTF-8 input is
+/// borrowed as it is, anything else is transcoded with the encoding [`decode_text_as`]
+/// chose (forced by `cfg.encoding`), which comes back for `meta.source_encoding`.
+/// Bytes that read as no text are returned unchanged for the readers to refuse.
+pub fn utf8_input<'a>(
+    data: &'a [u8],
+    claimed: Option<&str>,
+    cfg: &PreprocessingConfig,
+) -> (Cow<'a, [u8]>, Option<oa_charset::Decision>) {
+    match decode_text_as(data, claimed, cfg.encoding) {
+        Some(oa_charset::Decoded {
+            text: Cow::Owned(text),
+            decision,
+        }) => {
+            info!(
+                encoding = decision.map(|d| d.name()).unwrap_or("UTF-8"),
+                method = decision.map(|d| d.method.as_str()).unwrap_or(""),
+                bytes = data.len(),
+                utf8_bytes = text.len(),
+                "input transcoded to UTF-8"
             );
+            (Cow::Owned(text.into_bytes()), decision)
         }
-        if plausible * 100 < total.max(1) * 97 {
-            tracing::debug!(
-                encoding = enc.name(),
-                plausible,
-                total,
-                even,
-                odd,
-                "NUL pattern looked like UTF-16 but text did not"
-            );
-            continue;
-        }
-        if best.is_none_or(|(c, p, _)| (common, parity) > (c, p)) {
-            best = Some((common, parity, enc));
-        }
+        Some(oa_charset::Decoded {
+            text: Cow::Borrowed(t),
+            ..
+        }) => (Cow::Borrowed(t.as_bytes()), None),
+        None => (Cow::Borrowed(data), None),
     }
-    best.map(|(_, _, enc)| enc)
-}
-
-/// A character common in real text: printable ASCII, whitespace, Latin (with combining
-/// marks, so NFD text from macOS reads), Greek, Cyrillic, Hebrew, Arabic, Indic, Thai,
-/// Hangul (syllables and the conjoining jamo of NFD Hangul), kana, CJK, punctuation,
-/// symbols, fullwidth forms and emoji.
-fn is_texty(c: char) -> bool {
-    matches!(c as u32,
-        0x09 | 0x0a | 0x0d | 0x20..=0x7e | 0xa0..=0x52f | 0x590..=0x6ff | 0x900..=0xeff
-        | 0x1100..=0x11ff | 0x1e00..=0x1fff | 0x2000..=0x2bff | 0x2e80..=0x2fdf | 0x3000..=0x33ff
-        | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xa960..=0xa97f | 0xac00..=0xd7a3 | 0xd7b0..=0xd7ff
-        | 0xf900..=0xfaff | 0xfe00..=0xfe0f | 0xfe30..=0xfe4f | 0xfeff | 0xff00..=0xffef
-        | 0x1f000..=0x1faff | 0x20000..=0x3134f)
 }
 
 /// True for an HTML MIME type (`text/html`, `application/xhtml+xml`).

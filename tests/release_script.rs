@@ -44,6 +44,7 @@ fn clone(name: &str) -> PathBuf {
         "Cargo.toml",
         "Cargo.lock",
         "crates/oa-convert/Cargo.toml",
+        "crates/oa-charset/Cargo.toml",
         ".claude-plugin/plugin.json",
         "CHANGELOG.md",
     ] {
@@ -73,6 +74,17 @@ fn prerelease_is_tagged_with_a_matching_dependency() {
         cargo.contains(r#"path = "crates/oa-convert", version = "0.9.0-rc.1""#),
         "{cargo}"
     );
+    assert!(
+        cargo.contains(r#"path = "crates/oa-charset", version = "0.9.0-rc.1""#),
+        "{cargo}"
+    );
+    let convert = std::fs::read_to_string(dir.join("crates/oa-convert/Cargo.toml")).unwrap();
+    assert!(
+        convert.contains(r#"path = "../oa-charset", version = "0.9.0-rc.1""#),
+        "{convert}"
+    );
+    let charset = std::fs::read_to_string(dir.join("crates/oa-charset/Cargo.toml")).unwrap();
+    assert!(charset.contains("version = \"0.9.0-rc.1\""), "{charset}");
     assert_eq!(ok(&dir, "git", &["status", "--porcelain"]), "");
     std::fs::remove_dir_all(&dir).ok();
 }

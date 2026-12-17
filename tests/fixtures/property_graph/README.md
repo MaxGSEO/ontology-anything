@@ -21,6 +21,10 @@ A relation type from a foreign key over several columns carries `key_columns`
 (`[{"source": "a", "target": "x"}, ...]`, in the key's order) and `key_name`
 (auto-ontology-mcp's `lines(a, b) → pairs(x, y)`). Like the other optional rule keys
 under `schema`, they appear only when the schema states such a key, so the version stays.
+`meta.source_encoding` (the WHATWG name, such as `windows-1251`) and
+`meta.source_encoding_method` (`bom`, `declared`, `override` or `detected`) appear only
+for input that was not UTF-8, so they keep the version too; `example.json` is UTF-8 and
+has neither.
 Meta Ontology Lean keeps a copy of `example.json` as its contract.
 `tests/property_graph_contract.rs` fails when the output's shape (every key path and
 value type) or schema drifts from it. A new key raises the minor version; renaming or

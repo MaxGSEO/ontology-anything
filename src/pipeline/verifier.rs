@@ -658,6 +658,8 @@ mod tests {
     fn ir() -> OntologyIR {
         OntologyIR {
             meta: ExtractionMeta {
+                source_encoding: None,
+                source_encoding_method: None,
                 schema_derived_from: None,
                 input_modality: Modality::Text,
                 schema_mode: SchemaMode::Auto,

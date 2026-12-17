@@ -263,70 +263,10 @@ fn le64(d: &[u8], at: usize) -> Option<u64> {
 }
 
 /// Text marked as Latin-1 (ID3 encoding 0, RIFF INFO, PNG tEXt): UTF-8 when it is valid
-/// UTF-8, else the legacy encoding that reads it, by the engine's text rule: CP949 or
-/// Shift_JIS (the one that needs fewer rare characters first), GBK, Big5, Windows-1252.
+/// UTF-8, else the most plausible legacy encoding by the engine's one detector
+/// ([`oa_charset::decode_legacy`]), so a CP949, Shift_JIS or CP1251 tag reads right.
 pub fn decode_legacy(b: &[u8]) -> String {
-    if b.is_ascii() {
-        return String::from_utf8_lossy(b).into_owned();
-    }
-    if let Ok(s) = std::str::from_utf8(b) {
-        return s.to_string();
-    }
-    let (kr, jp) = (rare_cp949(b), rare_shift_jis(b));
-    let order: [&'static encoding_rs::Encoding; 4] = if jp < kr {
-        [
-            encoding_rs::SHIFT_JIS,
-            encoding_rs::EUC_KR,
-            encoding_rs::GBK,
-            encoding_rs::BIG5,
-        ]
-    } else {
-        [
-            encoding_rs::EUC_KR,
-            encoding_rs::SHIFT_JIS,
-            encoding_rs::GBK,
-            encoding_rs::BIG5,
-        ]
-    };
-    for enc in order {
-        if let Some(s) = enc.decode_without_bom_handling_and_without_replacement(b) {
-            return s.into_owned();
-        }
-    }
-    encoding_rs::WINDOWS_1252
-        .decode_without_bom_handling(b)
-        .0
-        .into_owned()
-}
-
-fn rare_cp949(data: &[u8]) -> usize {
-    let (mut i, mut rare) = (0usize, 0usize);
-    while i < data.len() {
-        let b = data[i];
-        if b < 0x80 {
-            i += 1;
-            continue;
-        }
-        let t = data.get(i + 1).copied().unwrap_or(0);
-        rare += usize::from(b < 0xA1 || t < 0xA1);
-        i += 2;
-    }
-    rare
-}
-
-fn rare_shift_jis(data: &[u8]) -> usize {
-    let (mut i, mut rare) = (0usize, 0usize);
-    while i < data.len() {
-        match data[i] {
-            0x81..=0x9F | 0xE0..=0xFC => i += 2,
-            0xA1..=0xDF => {
-                rare += 1;
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
-    rare
+    oa_charset::decode_legacy(b)
 }
 
 fn utf16(b: &[u8], big: bool) -> String {

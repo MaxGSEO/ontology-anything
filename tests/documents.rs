@@ -329,6 +329,7 @@ async fn http_and_grpc_accept_document_uploads() {
     let pdf = fixtures::pdf(&[Some(&["Bob Lee reviews the plan."])]);
     let resp = client
         .extract_ontology(ExtractOntologyRequest {
+            encoding: String::new(),
             data: pdf,
             filename: "plan.pdf".into(),
             content_type: "application/pdf".into(),

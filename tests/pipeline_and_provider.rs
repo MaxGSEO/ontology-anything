@@ -41,6 +41,8 @@ impl ExtractionStrategy for CustomSinglePassStrategy {
         props.insert("name".to_string(), json!("CustomEntity"));
         Ok(OntologyIR {
             meta: ExtractionMeta {
+                source_encoding: None,
+                source_encoding_method: None,
                 schema_derived_from: None,
                 source_blake3: Default::default(),
                 source_tags: Default::default(),
@@ -1257,6 +1259,7 @@ async fn openrouter_uses_request_or_config_model_and_survives_missing_decisions_
     let resp = svc
         .extract_ontology(tonic::Request::new(
             ontology_engine::api::grpc::pb::ExtractOntologyRequest {
+                encoding: String::new(),
                 data: format!("{SHOP_TEXT} Order ORD-1001 ships soon.").into_bytes(),
                 filename: "order-grpc.txt".into(),
                 content_type: "text/plain".into(),
