@@ -6,7 +6,8 @@
 * `cargo`, `docker`, `curl` and `python3` commands point at a crate, Dockerfile, file or
   script that exists;
 * each YAML block is a schema `ontology-anything schema` reads without an error;
-* the sample output under the first command names entities that command really extracts.
+* the sample output under the first command names entities that command really extracts;
+* the Mermaid graph, its CSV rows and the `held` fact are what the commands print.
 
 Usage: check_readme_examples.py [path/to/ontology-anything]   (default: target/debug, built if missing)
 Exits 0 only when every example holds.
@@ -71,7 +72,7 @@ def help_of(sub: list[str]) -> str:
 
 
 SUBCOMMANDS = set(re.findall(r"^  (\w+)\s", help_of([]), flags=re.M))
-OUTPUT_FLAGS = {"-o", "--output"}
+OUTPUT_FLAGS = {"-o", "--output", "--warnings"}
 
 
 def looks_like_path(word: str) -> bool:
@@ -86,7 +87,7 @@ def check_ontology_anything(words: list[str]) -> None:
     if sub[0] == "skill" and len(words) > 2:
         sub = words[1:3]
     help_text = help_of(sub)
-    args, out_dir = [], None
+    args, out_paths = [], []
     skip = False
     for i, w in enumerate(words[1 + len(sub):], start=1 + len(sub)):
         if skip:
@@ -97,17 +98,16 @@ def check_ontology_anything(words: list[str]) -> None:
             if not re.search(rf"(^|[\s,]){re.escape(flag)}([\s,=<\[]|$)", help_text, flags=re.M):
                 fail(f"`{flag}` is not a flag of `ontology-anything {' '.join(sub)}`: {line}")
             if flag in OUTPUT_FLAGS:
-                out_dir = words[i + 1] if i + 1 < len(words) else None
+                out_paths += words[i + 1 : i + 2]
                 skip = True
             continue
         args.append(w)
         if looks_like_path(w) and not (ROOT / w).exists():
-            prev = words[i - 1]
-            if prev not in OUTPUT_FLAGS and not w.startswith("http"):
+            if words[i - 1] not in OUTPUT_FLAGS | {"--model"} and not w.startswith("http"):
                 fail(f"{w} does not exist: {line}")
     if "--offline" in words or sub[0] == "schema":
         with tempfile.TemporaryDirectory() as tmp:
-            argv = [w if w != out_dir else str(Path(tmp) / Path(w).name) for w in words[1:]]
+            argv = [w if w not in out_paths else str(Path(tmp) / Path(w).name) for w in words[1:]]
             r = run(argv, timeout=300)
             if r.returncode != 0:
                 fail(f"exit {r.returncode}: {line}\n{r.stderr[-400:]}")
@@ -146,6 +146,11 @@ def check_other(words: list[str]) -> None:
                     fail(f"options is not JSON ({e}): {line}")
         if not re.search(r"localhost:8080/v1/ontology/extract", line):
             fail(f"curl calls an endpoint the server does not serve: {line}")
+        return
+    if tool == "auto-ontology-mcp":
+        # The sibling project's CLI: `trilogy ingest` loads a file an earlier command here wrote.
+        if words[1:3] != ["trilogy", "ingest"] or not re.search(rf"-f auto_ontology_mcp .*-o {re.escape(words[-1])}\b", README):
+            fail(f"no README command writes the file this loads: {line}")
         return
     if tool == "python3" and not (ROOT / words[1]).exists():
         return fail(f"no script {words[1]}: {line}")
@@ -190,8 +195,34 @@ def check_sample_output() -> None:
             fail(f"sample output shows relation {rel}, which the command does not give")
 
 
+def check_mermaid() -> None:
+    """The drawn graph and the rows above it are examples/team.csv and what the command prints for it."""
+    if blocks("csv") != [(ROOT / "examples" / "team.csv").read_text(encoding="utf-8")]:
+        fail("the CSV block is not examples/team.csv")
+    out = run(["extract", "examples/team.csv", "--offline", "-f", "mermaid"]).stdout
+    want = [l for l in out.splitlines() if l.strip() and not l.startswith("%%")]
+    if [b.splitlines() for b in blocks("mermaid")] != [want]:
+        fail("the Mermaid graph is not what `extract examples/team.csv --offline -f mermaid` prints")
+
+
+def check_held() -> None:
+    """The held fact under Schemas is one the strict inventory run really holds."""
+    shown = [json.loads(b) for b in blocks("json")]
+    r = run(["extract", "examples/inventory.csv", "--schema", "examples/inventory.schema.yaml", "-m", "strict", "--offline"])
+    held = json.loads(r.stdout)["held"]
+
+    def within(a, b) -> bool:
+        return all(k in b and within(v, b[k]) for k, v in a.items()) if isinstance(a, dict) else a == b
+
+    for s in shown:
+        if not any(within(s, h) for h in held):
+            fail(f"the strict inventory run does not hold {s}")
+
+
 if __name__ == "__main__":
     check_commands()
+    check_mermaid()
+    check_held()
     check_yaml()
     check_sample_output()
     print(f"[readme-examples] {'ok' if not problems else f'FAIL ({len(problems)})'}")
