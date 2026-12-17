@@ -742,6 +742,7 @@ pub fn schema_from_graphql_with_warnings(
                     key_columns: Vec::new(),
                     key_name: None,
                     label: None,
+                    separator: None,
                 });
                 if field.ty.is_non_null {
                     constraints.push(SchemaConstraint {

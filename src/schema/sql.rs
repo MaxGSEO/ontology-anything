@@ -1145,6 +1145,7 @@ pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             });
         }
         // One relation type per multi-column key: one join on every pair.
@@ -1220,6 +1221,7 @@ pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<
                 key_columns,
                 key_name: Some(key_name),
                 label: None,
+                separator: None,
             });
         }
     }

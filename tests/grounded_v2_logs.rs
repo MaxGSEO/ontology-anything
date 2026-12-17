@@ -67,6 +67,7 @@ fn schema() -> OntologySchema {
         key_columns: Vec::new(),
         key_name: None,
         label: None,
+        separator: None,
     };
     OntologySchema {
         entity_types: vec![
