@@ -2,6 +2,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::HashMap;
+use tracing::warn;
 
 use super::auto_ontology_mcp::{relation_key_name, store_names, StoreNames};
 use crate::ir::{Entity, ExtractionMeta, HeldFact, OntologyIR, ProposedExtensions, Relation};
@@ -31,23 +32,164 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// something to say (`schema_derived_from`, `schema_not_exported` with the
 /// `not_exported` block of a Meta Ontology Lean export as written, `source_encoding` and
 /// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
-/// counts of an entity-typing run).
+/// counts of an entity-typing run, `same_extent_types` with the entity types whose cases
+/// are the same set, see [`SameExtent`]).
 pub const CONTRACT_VERSION: &str = "1.4";
 
-/// `meta` with the contract name and version first.
+/// `meta` with the contract name and version first, and `same_extent_types` last when
+/// the run has such pairs.
 #[derive(Serialize)]
 struct Meta<'a> {
     contract: &'static str,
     contract_version: &'static str,
     #[serde(flatten)]
-    run: &'a ExtractionMeta,
+    run: Cow<'a, ExtractionMeta>,
+    #[serde(skip_serializing_if = "<[SameExtent]>::is_empty")]
+    same_extent_types: Vec<SameExtent>,
 }
 
-fn meta(m: &ExtractionMeta) -> Meta<'_> {
+fn meta<'a>(m: &'a ExtractionMeta, same: Vec<SameExtent>) -> Meta<'a> {
+    let run = if same.is_empty() {
+        Cow::Borrowed(m)
+    } else {
+        let mut run = m.clone();
+        for s in &same {
+            let w = s.warning();
+            warn!(
+                types = %s.types.join(","),
+                entities = s.entities,
+                told_apart_by = s.told_apart_by.unwrap_or("none"),
+                "property_graph same_extent_types: {w}"
+            );
+            if !run.warnings.contains(&w) {
+                run.warnings.push(w);
+            }
+        }
+        Cow::Owned(run)
+    };
     Meta {
         contract: CONTRACT,
         contract_version: CONTRACT_VERSION,
-        run: m,
+        run,
+        same_extent_types: same,
+    }
+}
+
+/// Two entity types whose cases (entities of the type or of a `subclass_of` descendant)
+/// are the same non-empty set, while the schema does not say they are one class (same
+/// `iri`, or a `same_as` naming the other). Meta Ontology Lean (MOL-129) withholds a
+/// 'same' mapping of either as `unconfirmed` / `indistinguishable` when the other, its
+/// `rival`, passes every check in its place, unless the rival's definition is weaker: an
+/// `iri` or `same_as` on only one of the two (`told_apart_by`) is such a difference.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SameExtent {
+    /// The two type names, in name order.
+    pub types: [String; 2],
+    /// How many entities both types have.
+    pub entities: usize,
+    /// `iri` or `same_as` when only one of the two has it (`iri` first), else `None`.
+    pub told_apart_by: Option<&'static str>,
+}
+
+impl SameExtent {
+    /// The line said on stderr and in `meta.warnings`.
+    pub fn warning(&self) -> String {
+        let [a, b] = &self.types;
+        let n = self.entities;
+        match self.told_apart_by {
+            Some(key) => format!(
+                "entity types {a} and {b} have the same {n} entities; only the {key} on one \
+                 of them tells them apart for Meta Ontology Lean's rival-class check (MOL-129)"
+            ),
+            None => format!(
+                "entity types {a} and {b} have the same {n} entities: Meta Ontology Lean leaves \
+                 a 'same' mapping of either as unconfirmed (indistinguishable), since the other \
+                 passes every check in its place; one entity of only one of them, or an iri or \
+                 same_as on one, tells them apart"
+            ),
+        }
+    }
+}
+
+/// Pairs of schema entity types with the same non-empty cases, in name order. An entity
+/// has one type and a type one `subclass_of`, so two types share a case only when one is
+/// an ancestor of the other, and then the ancestor's cases hold the descendant's: equal
+/// counts mean equal sets. One hash lookup per entity, then a walk up each type's chain.
+pub fn same_extent_types(schema: &OntologySchema, entities: &[Entity]) -> Vec<SameExtent> {
+    if !schema.entity_types.iter().any(|t| t.subclass_of.is_some()) || entities.is_empty() {
+        return Vec::new();
+    }
+    let defs: HashMap<&str, &EntityTypeDef> = schema
+        .entity_types
+        .iter()
+        .map(|t| (t.name.as_str(), t))
+        .collect();
+    let parent = |t: &str| defs.get(t).and_then(|d| d.subclass_of.as_deref());
+    let mut direct: HashMap<&str, usize> = HashMap::new();
+    for e in entities {
+        *direct.entry(e.entity_type.as_str()).or_default() += 1;
+    }
+    // Each type's own count goes to every ancestor; a cycle stops at the start.
+    let mut extent: HashMap<&str, usize> = HashMap::new();
+    for (&t, &n) in &direct {
+        let mut cur = Some(t);
+        for _ in 0..=defs.len() {
+            let Some(c) = cur else { break };
+            *extent.entry(c).or_default() += n;
+            cur = parent(c).filter(|p| *p != t);
+        }
+    }
+    let mut out = Vec::new();
+    for def in &schema.entity_types {
+        let child = def.name.as_str();
+        let n = extent.get(child).copied().unwrap_or(0);
+        if n == 0 {
+            continue;
+        }
+        let mut cur = parent(child);
+        for _ in 0..defs.len() {
+            let Some(anc) = cur.filter(|a| *a != child) else {
+                break;
+            };
+            let Some(other) = defs.get(anc) else { break };
+            if extent.get(anc).copied().unwrap_or(0) != n {
+                break;
+            }
+            if !declared_same(def, other) {
+                let mut types = [child.to_string(), anc.to_string()];
+                types.sort();
+                out.push(SameExtent {
+                    types,
+                    entities: n,
+                    told_apart_by: told_apart_by(def, other),
+                });
+            }
+            cur = parent(anc);
+        }
+    }
+    out.sort_by(|a, b| a.types.cmp(&b.types));
+    out.dedup_by(|a, b| a.types == b.types);
+    out
+}
+
+/// The schema says `a` and `b` are one class: the same `iri`, or a `same_as` of one
+/// naming the other's `iri` or name.
+fn declared_same(a: &EntityTypeDef, b: &EntityTypeDef) -> bool {
+    let names = |x: &EntityTypeDef, y: &EntityTypeDef| {
+        x.same_as
+            .iter()
+            .any(|s| *s == y.name || y.iri.as_deref() == Some(s.as_str()))
+    };
+    (a.iri.is_some() && a.iri == b.iri) || names(a, b) || names(b, a)
+}
+
+fn told_apart_by(a: &EntityTypeDef, b: &EntityTypeDef) -> Option<&'static str> {
+    if a.iri.is_some() != b.iri.is_some() {
+        Some("iri")
+    } else if a.same_as.is_empty() != b.same_as.is_empty() {
+        Some("same_as")
+    } else {
+        None
     }
 }
 
@@ -230,7 +372,7 @@ pub fn serialize(ir: &OntologyIR) -> Value {
     let ir = published.as_ref();
     let names = store_names(ir);
     let mut root = json!({
-        "meta": meta(&ir.meta),
+        "meta": meta(&ir.meta, same_extent_types(&ir.schema, &ir.entities)),
         "schema": schema_out(&ir.schema, &names),
         "entities": ir.entities,
         "relations": ir.relations
@@ -270,7 +412,7 @@ pub fn to_vec(ir: &OntologyIR) -> Vec<u8> {
     let g = Graph {
         entities: &ir.entities,
         held: &ir.held,
-        meta: meta(&ir.meta),
+        meta: meta(&ir.meta, same_extent_types(&ir.schema, &ir.entities)),
         proposed_extensions: show_proposed.then_some(&ir.proposed_extensions),
         relations: &ir.relations,
         schema: schema_out(&ir.schema, &names),
@@ -445,6 +587,7 @@ fn write_stripped<W: std::io::Write + ?Sized>(
 ) -> std::io::Result<()> {
     // Names come from the records' properties, so read them before the records go.
     let names = store_names(&ir);
+    let same = same_extent_types(&ir.schema, &ir.entities);
     let mut stamper = Stamper::new(lineage);
     out.write_all(b"{\"entities\":[")?;
     for (i, mut e) in std::mem::take(&mut ir.entities).into_iter().enumerate() {
@@ -481,7 +624,7 @@ fn write_stripped<W: std::io::Write + ?Sized>(
     }
 
     out.write_all(b",\"meta\":")?;
-    serde_json::to_writer(&mut *out, &meta(&ir.meta))?;
+    serde_json::to_writer(&mut *out, &meta(&ir.meta, same))?;
 
     let show_proposed =
         ir.meta.schema_mode == SchemaMode::Hybrid || !ir.proposed_extensions.is_empty();

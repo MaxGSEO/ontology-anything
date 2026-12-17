@@ -296,11 +296,24 @@
     "model_used": "deterministic",
     "provider": "offline",
     "route": "deterministic",
+    "same_extent_types": [
+      {
+        "entities": 4,
+        "told_apart_by": "iri",
+        "types": [
+          "Employee",
+          "Staff"
+        ]
+      }
+    ],
     "schema_mode": "strict",
     "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
     "tokens_in": 0,
     "tokens_out": 0,
-    "verifier": "exact"
+    "verifier": "exact",
+    "warnings": [
+      "entity types Employee and Staff have the same 4 entities; only the iri on one of them tells them apart for Meta Ontology Lean's rival-class check (MOL-129)"
+    ]
   },
   "relations": [
     {
