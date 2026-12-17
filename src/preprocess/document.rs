@@ -113,6 +113,7 @@ impl TextPart {
                 .collect(),
             spans: self.spans,
             frames: Vec::new(),
+            line_starts: Vec::new(),
         };
         for c in &mut input.chunks {
             if let Some(l) = c.provenance.char_start.and_then(|s| map.at_char(s)) {
@@ -339,6 +340,7 @@ pub fn preprocess_document(
                     spans: Vec::new(),
                     frames,
                     chunk_starts: Vec::new(),
+                    line_starts: Vec::new(),
                 }),
             ));
         }

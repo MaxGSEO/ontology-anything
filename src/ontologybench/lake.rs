@@ -577,6 +577,30 @@ pub(crate) fn field_text(f: &parquet::record::Field) -> Option<String> {
         Field::TimestampMicros(us) => (epoch + chrono::Duration::microseconds(*us))
             .naive_utc()
             .to_string(),
-        other => other.to_string(),
+        Field::Decimal(d) => {
+            match crate::preprocess::columnar::decimal_from_be(d.data(), d.scale()) {
+                crate::preprocess::columnar::V::Num(n) => n,
+                _ => other_text(f),
+            }
+        }
+        Field::Bytes(b) => match std::str::from_utf8(b.data()) {
+            Ok(s) => s.to_string(),
+            Err(_) => {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD.encode(b.data())
+            }
+        },
+        // Structs, lists and maps as JSON, not Rust's display form.
+        Field::Group(_) | Field::ListInternal(_) | Field::MapInternal(_) => {
+            f.to_json_value().to_string()
+        }
+        _ => other_text(f),
     })
+}
+
+fn other_text(f: &parquet::record::Field) -> String {
+    match f.to_json_value() {
+        serde_json::Value::String(s) => s,
+        v => v.to_string(),
+    }
 }

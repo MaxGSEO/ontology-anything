@@ -6,6 +6,8 @@
 #[path = "../crates/oa-convert/tests/fixtures/mod.rs"]
 mod fixtures;
 
+mod columnar_fixtures;
+
 use serde_json::Value;
 use std::io::Cursor;
 use std::path::Path;
@@ -184,6 +186,7 @@ fn sample(ext: &str) -> Vec<u8> {
         }
         "sqlite" | "sqlite3" | "db" => sqlite_sample(),
         "parquet" => parquet_names(),
+        "avro" | "arrow" | "feather" | "ipc" | "arrows" => columnar_fixtures::name_project(ext, NAME),
         "py" | "pyi" => b("def lead(project):\n    return assign(project)\n\ndef assign(p):\n    return p\n"),
         "js" | "mjs" | "cjs" | "jsx" => b("function lead(p) { return assign(p); }\nfunction assign(p) { return p; }\n"),
         "ts" | "mts" | "cts" | "tsx" => b("export function lead(p: string): string { return assign(p); }\nfunction assign(p: string) { return p; }\n"),
