@@ -1,0 +1,10 @@
+customers:
+  - email: a@x.com
+    name: Ann
+    orders:
+      - order_no: O-1
+        total: "12.50"
+        placed_on: 2026-01-05
+      - order_no: O-2
+        total: 7
+        placed_on: 2026-02-30

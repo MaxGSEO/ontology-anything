@@ -117,6 +117,7 @@ pub fn detect_and_parse_extended(text: &str, mime: &str) -> Option<ParsedExtende
         kind,
         tables,
         prose,
+        ..
     }) = structured::detect_and_parse(text, mime)
     {
         let ek = match kind {
@@ -561,7 +562,7 @@ pub fn parse_xml_records(text: &str) -> Option<Vec<Table>> {
         i = content_start;
     }
 
-    if rows_raw.is_empty() {
+    if kv_headers(&rows_raw).len() < 2 {
         return None;
     }
     Some(vec![build_table_from_kv_rows(text, rows_raw)?])
@@ -718,7 +719,38 @@ fn strip_inner_tags(s: &str) -> String {
 /// Parses TOML array-of-tables (`[[section]]` followed by `key = "value"` lines)
 /// into a `Table` with exact char offsets.
 pub fn parse_toml_tables(text: &str) -> Option<Vec<Table>> {
-    let mut rows_raw: Vec<Vec<(String, String, usize)>> = Vec::new();
+    let rows: Vec<KvRow> = toml_rows(text).into_iter().map(|(_, r)| r).collect();
+    if kv_headers(&rows).len() < 2 {
+        return None;
+    }
+    Some(vec![build_table_from_kv_rows(text, rows)?])
+}
+
+/// [`parse_toml_tables`] with one table per array name, in the order the names first
+/// appear: under a schema, `[[orders]]` and `[[customers]]` are rows of two types, and
+/// one table of both maps to neither.
+pub fn parse_toml_tables_by_name(text: &str) -> Option<Vec<Table>> {
+    let mut groups: Vec<(String, Vec<KvRow>)> = Vec::new();
+    for (name, row) in toml_rows(text) {
+        match groups.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, rows)) => rows.push(row),
+            None => groups.push((name, vec![row])),
+        }
+    }
+    let tables: Vec<Table> = groups
+        .into_iter()
+        .filter_map(|(_, rows)| build_table_from_kv_rows(text, rows))
+        .collect();
+    (!tables.is_empty()).then_some(tables)
+}
+
+/// `(key, value, byte_start)` cells of one row.
+type KvRow = Vec<(String, String, usize)>;
+
+/// The rows of every `[[name]]` table, each with its array's name.
+fn toml_rows(text: &str) -> Vec<(String, KvRow)> {
+    let mut rows_raw: Vec<(String, KvRow)> = Vec::new();
+    let mut name = String::new();
     let mut current: Vec<(String, String, usize)> = Vec::new();
     let mut in_array_table = false;
     let mut byte_offset = 0usize;
@@ -732,15 +764,16 @@ pub fn parse_toml_tables(text: &str) -> Option<Vec<Table>> {
         }
         if trimmed.starts_with("[[") && trimmed.ends_with("]]") && trimmed.len() > 4 {
             if !current.is_empty() {
-                rows_raw.push(std::mem::take(&mut current));
+                rows_raw.push((name.clone(), std::mem::take(&mut current)));
             }
+            name = trimmed[2..trimmed.len() - 2].trim().to_string();
             in_array_table = true;
             byte_offset += raw_line.len() + 1;
             continue;
         }
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
             if !current.is_empty() {
-                rows_raw.push(std::mem::take(&mut current));
+                rows_raw.push((name.clone(), std::mem::take(&mut current)));
             }
             in_array_table = false;
             byte_offset += raw_line.len() + 1;
@@ -775,12 +808,19 @@ pub fn parse_toml_tables(text: &str) -> Option<Vec<Table>> {
         byte_offset += raw_line.len() + 1;
     }
     if !current.is_empty() {
-        rows_raw.push(current);
+        rows_raw.push((name, current));
     }
-    if rows_raw.is_empty() {
-        return None;
-    }
-    Some(vec![build_table_from_kv_rows(text, rows_raw)?])
+    rows_raw
+}
+
+/// The keys of the rows, in the order they first appear.
+fn kv_headers(rows: &[KvRow]) -> Vec<String> {
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    rows.iter()
+        .flatten()
+        .filter(|(k, _, _)| seen.insert(k))
+        .map(|(k, _, _)| k.clone())
+        .collect()
 }
 
 /// Converts a sequence of `(key, value, byte_start)` rows into a `Table` with exact char offsets
@@ -789,19 +829,15 @@ fn build_table_from_kv_rows(
     text: &str,
     rows_raw: Vec<Vec<(String, String, usize)>>,
 ) -> Option<Table> {
-    let mut headers: Vec<String> = Vec::new();
-    let mut header_idx: BTreeMap<String, usize> = BTreeMap::new();
-    for r in &rows_raw {
-        for (k, _, _) in r {
-            if !header_idx.contains_key(k) {
-                header_idx.insert(k.clone(), headers.len());
-                headers.push(k.clone());
-            }
-        }
-    }
-    if headers.len() < 2 {
+    let headers = kv_headers(&rows_raw);
+    if headers.is_empty() {
         return None;
     }
+    let header_idx: BTreeMap<String, usize> = headers
+        .iter()
+        .enumerate()
+        .map(|(i, h)| (h.clone(), i))
+        .collect();
 
     let mut last_byte = 0usize;
     let mut last_char = 0usize;

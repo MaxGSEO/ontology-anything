@@ -1,0 +1,434 @@
+{
+ "siblings.json": {
+  "entities": [
+   {
+    "id": "sibling_9b354097b45c",
+    "type": "Sibling",
+    "properties": {
+     "name": "siblings.json"
+    },
+    "evidence": [
+     "{\"orders\":[{\"order_no\":\"O-1\",\"total\":5,\"placed_on\":\"2026-01-05\",\"customer\":\"a@x.com\"},{\"order_no\":\"O-2\",\"total\":\"12.50\","
+    ]
+   },
+   {
+    "id": "order_c4eb5701bac4",
+    "type": "Order",
+    "properties": {
+     "customer": "a@x.com",
+     "name": "Order 1",
+     "order_no": "O-1",
+     "placed_on": "2026-01-05",
+     "total": "5"
+    },
+    "evidence": [
+     "O-1",
+     "O-1",
+     "5",
+     "2026-01-05",
+     "a@x.com"
+    ]
+   },
+   {
+    "id": "order_eeeddea7562a",
+    "type": "Order",
+    "properties": {
+     "name": "Order 2",
+     "order_no": "O-2",
+     "placed_on": "2026-01-09",
+     "total": "12.50"
+    },
+    "evidence": [
+     "O-2",
+     "O-2",
+     "12.50",
+     "2026-01-09"
+    ]
+   },
+   {
+    "id": "customer_81cee8e7ae80",
+    "type": "Customer",
+    "properties": {
+     "email": "a@x.com",
+     "name": "Ann"
+    },
+    "evidence": [
+     "Ann",
+     "a@x.com"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "type": "HAS_ORDER",
+    "source_id": "sibling_9b354097b45c",
+    "target_id": "order_c4eb5701bac4",
+    "evidence": [
+     "{\"orders\":[{\"order_no\":\"O-1"
+    ]
+   },
+   {
+    "type": "HAS_ORDER",
+    "source_id": "sibling_9b354097b45c",
+    "target_id": "order_eeeddea7562a",
+    "evidence": [
+     "{\"orders\":[{\"order_no\":\"O-1\",\"total\":5,\"placed_on\":\"2026-01-05\",\"customer\":\"a@x.com\"},{\"order_no\":\"O-2"
+    ]
+   },
+   {
+    "type": "HAS_CUSTOMER",
+    "source_id": "sibling_9b354097b45c",
+    "target_id": "customer_81cee8e7ae80",
+    "evidence": [
+     "{\"orders\":[{\"order_no\":\"O-1\",\"total\":5,\"placed_on\":\"2026-01-05\",\"customer\":\"a@x.com\"},{\"order_no\":\"O-2\",\"total\":\"12.50\",\"placed_on\":\"2026-01-09\"}],\"customers\":[{\"email\":\"a@x.com\",\"name\":\"Ann"
+    ]
+   }
+  ]
+ },
+ "siblings.yaml": {
+  "entities": [
+   {
+    "id": "sibling_326c4f4839be",
+    "type": "Sibling",
+    "properties": {
+     "name": "siblings.yaml"
+    },
+    "evidence": [
+     "orders:"
+    ]
+   },
+   {
+    "id": "order_c4eb5701bac4",
+    "type": "Order",
+    "properties": {
+     "customer": "a@x.com",
+     "name": "Order 1",
+     "order_no": "O-1",
+     "placed_on": "2026-01-05",
+     "total": "5"
+    },
+    "evidence": [
+     "O-1",
+     "O-1",
+     "5",
+     "2026-01-05",
+     "a@x.com"
+    ]
+   },
+   {
+    "id": "order_eeeddea7562a",
+    "type": "Order",
+    "properties": {
+     "name": "Order 2",
+     "order_no": "O-2",
+     "placed_on": "2026-01-09",
+     "total": "12.50"
+    },
+    "evidence": [
+     "O-2",
+     "O-2",
+     "12.50",
+     "2026-01-09"
+    ]
+   },
+   {
+    "id": "customer_81cee8e7ae80",
+    "type": "Customer",
+    "properties": {
+     "email": "a@x.com",
+     "name": "Ann"
+    },
+    "evidence": [
+     "Ann",
+     "a@x.com"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "type": "HAS_ORDER",
+    "source_id": "sibling_326c4f4839be",
+    "target_id": "order_c4eb5701bac4",
+    "evidence": [
+     "orders:\n  - order_no: O-1"
+    ]
+   },
+   {
+    "type": "HAS_ORDER",
+    "source_id": "sibling_326c4f4839be",
+    "target_id": "order_eeeddea7562a",
+    "evidence": [
+     "orders:\n  - order_no: O-1\n    total: 5\n    placed_on: 2026-01-05\n    customer: a@x.com\n  - order_no: O-2"
+    ]
+   },
+   {
+    "type": "HAS_CUSTOMER",
+    "source_id": "sibling_326c4f4839be",
+    "target_id": "customer_81cee8e7ae80",
+    "evidence": [
+     "orders:\n  - order_no: O-1\n    total: 5\n    placed_on: 2026-01-05\n    customer: a@x.com\n  - order_no: O-2\n    total: \"12.50\"\n    placed_on: 2026-01-09\ncustomers:\n  - email: a@x.com\n    name: Ann"
+    ]
+   }
+  ]
+ },
+ "siblings.toml": {
+  "entities": [
+   {
+    "id": "sibling_94327bfa1f1e",
+    "type": "Sibling",
+    "properties": {
+     "customer": "a@x.com",
+     "name": "Sibling 1",
+     "order_no": "O-1",
+     "placed_on": "2026-01-05",
+     "total": 5.0
+    },
+    "evidence": [
+     "O-1"
+    ]
+   },
+   {
+    "id": "sibling_e82118083972",
+    "type": "Sibling",
+    "properties": {
+     "name": "Sibling 2",
+     "order_no": "O-2",
+     "placed_on": "2026-01-09",
+     "total": 12.5
+    },
+    "evidence": [
+     "O-2"
+    ]
+   },
+   {
+    "id": "sibling_f2f69686e9e8",
+    "type": "Sibling",
+    "properties": {
+     "email": "a@x.com",
+     "name": "Sibling 3",
+     "name_2": "Ann"
+    },
+    "evidence": [
+     "a@x.com"
+    ]
+   }
+  ],
+  "relations": []
+ },
+ "nested.json": {
+  "entities": [
+   {
+    "id": "customer_81cee8e7ae80",
+    "type": "Customer",
+    "properties": {
+     "email": "a@x.com",
+     "name": "Ann"
+    },
+    "evidence": [
+     "Ann",
+     "a@x.com"
+    ]
+   },
+   {
+    "id": "order_c4eb5701bac4",
+    "type": "Order",
+    "properties": {
+     "name": "Order 1",
+     "order_no": "O-1",
+     "placed_on": "2026-01-05",
+     "total": "12.50"
+    },
+    "evidence": [
+     "O-1",
+     "O-1",
+     "12.50",
+     "2026-01-05"
+    ]
+   },
+   {
+    "id": "order_eeeddea7562a",
+    "type": "Order",
+    "properties": {
+     "name": "Order 2",
+     "order_no": "O-2",
+     "placed_on": "2026-02-30",
+     "total": "7"
+    },
+    "evidence": [
+     "O-2",
+     "O-2",
+     "7",
+     "2026-02-30"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "type": "HAS_ORDER",
+    "source_id": "customer_81cee8e7ae80",
+    "target_id": "order_c4eb5701bac4",
+    "evidence": [
+     "Ann\",\"orders\":[{\"order_no\":\"O-1"
+    ]
+   },
+   {
+    "type": "HAS_ORDER",
+    "source_id": "customer_81cee8e7ae80",
+    "target_id": "order_eeeddea7562a",
+    "evidence": [
+     "Ann\",\"orders\":[{\"order_no\":\"O-1\",\"total\":\"12.50\",\"placed_on\":\"2026-01-05\"},{\"order_no\":\"O-2"
+    ]
+   }
+  ]
+ },
+ "nested.yaml": {
+  "entities": [
+   {
+    "id": "customer_81cee8e7ae80",
+    "type": "Customer",
+    "properties": {
+     "email": "a@x.com",
+     "name": "Ann"
+    },
+    "evidence": [
+     "Ann",
+     "a@x.com"
+    ]
+   },
+   {
+    "id": "order_c4eb5701bac4",
+    "type": "Order",
+    "properties": {
+     "name": "Order 1",
+     "order_no": "O-1",
+     "placed_on": "2026-01-05",
+     "total": "12.50"
+    },
+    "evidence": [
+     "O-1",
+     "O-1",
+     "12.50",
+     "2026-01-05"
+    ]
+   },
+   {
+    "id": "order_eeeddea7562a",
+    "type": "Order",
+    "properties": {
+     "name": "Order 2",
+     "order_no": "O-2",
+     "placed_on": "2026-02-30",
+     "total": "7"
+    },
+    "evidence": [
+     "O-2",
+     "O-2",
+     "7",
+     "2026-02-30"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "type": "HAS_ORDER",
+    "source_id": "customer_81cee8e7ae80",
+    "target_id": "order_c4eb5701bac4",
+    "evidence": [
+     "Ann\n    orders:\n      - order_no: O-1"
+    ]
+   },
+   {
+    "type": "HAS_ORDER",
+    "source_id": "customer_81cee8e7ae80",
+    "target_id": "order_eeeddea7562a",
+    "evidence": [
+     "Ann\n    orders:\n      - order_no: O-1\n        total: \"12.50\"\n        placed_on: 2026-01-05\n      - order_no: O-2"
+    ]
+   }
+  ]
+ },
+ "nested.xml": {
+  "entities": [
+   {
+    "id": "customer_5b67e74d2967",
+    "type": "Customer",
+    "properties": {
+     "name": "Customer 1"
+    },
+    "evidence": [
+     "customers"
+    ]
+   },
+   {
+    "id": "customer_81cee8e7ae80",
+    "type": "Customer",
+    "properties": {
+     "email": "a@x.com",
+     "name": "Ann"
+    },
+    "evidence": [
+     "Ann",
+     "a@x.com"
+    ]
+   },
+   {
+    "id": "order_c4eb5701bac4",
+    "type": "Order",
+    "properties": {
+     "name": "Order 1",
+     "order_no": "O-1",
+     "placed_on": "2026-01-05",
+     "total": 12.5
+    },
+    "evidence": [
+     "O-1",
+     "O-1",
+     "12.50",
+     "2026-01-05"
+    ]
+   },
+   {
+    "id": "order_eeeddea7562a",
+    "type": "Order",
+    "properties": {
+     "name": "Order 2",
+     "order_no": "O-2",
+     "placed_on": "2026-02-30",
+     "total": 7.0
+    },
+    "evidence": [
+     "O-2",
+     "O-2",
+     "7",
+     "2026-02-30"
+    ]
+   }
+  ],
+  "relations": [
+   {
+    "type": "HAS_CUSTOMER",
+    "source_id": "customer_5b67e74d2967",
+    "target_id": "customer_81cee8e7ae80",
+    "evidence": [
+     "customers>\n  <customer>\n    <email>a@x.com</email>\n    <name>Ann"
+    ]
+   },
+   {
+    "type": "HAS_ORDER",
+    "source_id": "customer_81cee8e7ae80",
+    "target_id": "order_c4eb5701bac4",
+    "evidence": [
+     "Ann</name>\n    <order><order_no>O-1"
+    ]
+   },
+   {
+    "type": "HAS_ORDER",
+    "source_id": "customer_81cee8e7ae80",
+    "target_id": "order_eeeddea7562a",
+    "evidence": [
+     "Ann</name>\n    <order><order_no>O-1</order_no><total>12.50</total><placed_on>2026-01-05</placed_on></order>\n    <order><order_no>O-2"
+    ]
+   }
+  ]
+ }
+}

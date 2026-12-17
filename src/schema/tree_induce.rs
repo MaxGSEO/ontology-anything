@@ -3339,6 +3339,7 @@ fn induce_doc(doc: &Doc, text: &str, file: &str) -> (Prebuilt, Vec<String>) {
             relations,
             schema: Some(schema),
             notes: Vec::new(),
+            nested: true,
         },
         warnings,
     )
