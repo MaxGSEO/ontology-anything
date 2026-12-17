@@ -28,7 +28,7 @@ DOMAINS = os.path.join(ROOT, "datasets", "domains")
 CASSETTES = os.path.join(ROOT, "datasets", "direction", "cassettes")
 PLUGIN = os.path.join(ROOT, "examples", "plugins", "claude_cli.py")
 RESULTS = os.path.join(ROOT, "docs", "direction-bench.json")
-README = os.path.join(ROOT, "README.md")
+README = os.path.join(ROOT, "docs", "benchmarks.md")
 SWAPS_PER_DOMAIN = 2
 MIN_HELD = 2
 MODEL = "haiku"
@@ -125,7 +125,7 @@ def main():
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--replay", action="store_true", help="recorded replies only (default)")
     g.add_argument("--record", action="store_true", help="ask the model for replies not recorded yet")
-    ap.add_argument("--check", action="store_true", help="fail unless the run matches docs/direction-bench.json and the README")
+    ap.add_argument("--check", action="store_true", help="fail unless the run matches docs/direction-bench.json and docs/benchmarks.md")
     ap.add_argument("--write", action="store_true", help="write docs/direction-bench.json")
     ap.add_argument("--bin", default=os.path.join(ROOT, "target", "release", "ontology-anything"))
     args = ap.parse_args()
@@ -144,7 +144,7 @@ def main():
         if pinned != report:
             sys.exit(f"{RESULTS} drifts from this run; refresh it with --write")
         if readme_line(report) not in open(README).read():
-            sys.exit(f"README.md does not say: {readme_line(report)}")
+            sys.exit(f"docs/benchmarks.md does not say: {readme_line(report)}")
         a = report["arms"]
         if a["after"]["share"] <= a["before"]["share"]:
             sys.exit("the direction check catches no more swapped relations than before")

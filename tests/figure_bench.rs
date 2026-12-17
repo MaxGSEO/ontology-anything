@@ -74,7 +74,8 @@ async fn facts_only_a_chart_states_are_found() {
 
 #[test]
 fn readme_quotes_the_recorded_verifier_table() {
-    let readme = std::fs::read_to_string(root().join("README.md")).unwrap();
+    // The table sits in docs/benchmarks.md, the page the README links for every benchmark.
+    let readme = std::fs::read_to_string(root().join("docs/benchmarks.md")).unwrap();
     let table = verifiers::load_report(&root().join(verifiers::RESULTS_PATH)).unwrap();
     for r in &table.rows {
         let v = if r.verifier == "exact" {
@@ -88,6 +89,10 @@ fn readme_quotes_the_recorded_verifier_table() {
             r.mean_relation_f1,
             r.ufr * 100.0
         );
-        assert!(readme.contains(&row), "README misses {} {row}", r.suite);
+        assert!(
+            readme.contains(&row),
+            "docs/benchmarks.md misses {} {row}",
+            r.suite
+        );
     }
 }
