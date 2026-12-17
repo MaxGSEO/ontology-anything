@@ -725,21 +725,24 @@ fn wav_data(wav: &[u8]) -> Option<&[u8]> {
 }
 
 /// 64 bits: which of 64 equal slices of a 16-bit PCM WAV are louder than the median.
+/// Reads the samples in place: a copy of them as `f64` took 8 bytes a sample (2 MB for a
+/// 15-second clip), the largest allocation of a replayed audio request.
 fn wav_envelope(wav: &[u8]) -> Option<Vec<bool>> {
-    let samples: Vec<f64> = wav_data(wav)?
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|c| f64::from(i16::from_le_bytes(*c)))
-        .collect();
+    let samples = wav_data(wav)?.as_chunks::<2>().0;
     if samples.len() < 64 {
         return None;
     }
     let n = samples.len() / 64;
-    let rms: Vec<f64> = (0..64)
-        .map(|i| {
-            let s = &samples[i * n..(i + 1) * n];
-            (s.iter().map(|x| x * x).sum::<f64>() / n as f64).sqrt()
+    let rms: Vec<f64> = samples
+        .chunks_exact(n)
+        .take(64)
+        .map(|s| {
+            let sum: f64 = s
+                .iter()
+                .map(|c| f64::from(i16::from_le_bytes(*c)))
+                .map(|x| x * x)
+                .sum();
+            (sum / n as f64).sqrt()
         })
         .collect();
     let mut sorted = rms.clone();

@@ -1,0 +1,13 @@
+[package]
+name = "oa-names"
+version = "0.1.0"
+edition = "2021"
+description = "Name entity types, foreign-key relations and row names from table and column names"
+license = "Apache-2.0"
+repository = "https://github.com/gogoymh/ontology-anything"
+keywords = ["ontology", "naming", "sql", "schema"]
+categories = ["text-processing"]
+
+[lib]
+name = "oa_names"
+path = "src/lib.rs"

@@ -48,7 +48,9 @@ fi
 
 # Until the release commit exists, a failure puts every edited file back, so a failed
 # run never leaves a half-bumped tree behind.
-release_files=(Cargo.toml crates/oa-convert/Cargo.toml crates/oa-charset/Cargo.toml .claude-plugin/plugin.json Cargo.lock CHANGELOG.md CITATION.cff README.md)
+# Every workspace crate under crates/ moves with the release, so a new crate needs no edit here.
+crate_manifests=(crates/*/Cargo.toml)
+release_files=(Cargo.toml "${crate_manifests[@]}" .claude-plugin/plugin.json Cargo.lock CHANGELOG.md CITATION.cff README.md)
 committed=0
 restore() {
   local rc=$?
@@ -59,14 +61,15 @@ restore() {
 }
 trap restore EXIT
 
-python3 - "$version" "$today" <<'PY'
+python3 - "$version" "$today" "${crate_manifests[@]}" <<'PY'
 import json
 import re
 import sys
 from pathlib import Path
 
 version, today = sys.argv[1], sys.argv[2]
-# The requirement on the workspace's own crates (oa-convert, oa-charset): `^major.minor`
+crate_manifests = sys.argv[3:]
+# The requirement on the workspace's own crates (oa-convert, oa-charset, oa-names, ...): `^major.minor`
 # for a normal release. Cargo never matches a pre-release (`0.2.0-rc.1`) against `^0.2`,
 # so a pre-release pins its full version.
 core = version.split("+", 1)[0]
@@ -81,14 +84,14 @@ def update_cargo_toml(path: Path) -> None:
         raise SystemExit(f"release: failed to update [package].version in {path}")
     # Every path dependency on a workspace crate moves with it.
     dep_pat = re.compile(
-        r'^(oa-(?:convert|charset)\s*=\s*\{\s*path\s*=\s*"[^"]+",\s*version\s*=\s*")([^"]+)(")',
+        r'^(oa-[a-z0-9-]+\s*=\s*\{\s*path\s*=\s*"[^"]+",\s*version\s*=\s*")([^"]+)(")',
         re.MULTILINE,
     )
     new_text = dep_pat.sub(rf"\g<1>{dep_req}\g<3>", new_text)
     path.write_text(new_text, encoding="utf-8")
 
 
-for manifest in ("Cargo.toml", "crates/oa-convert/Cargo.toml", "crates/oa-charset/Cargo.toml"):
+for manifest in ["Cargo.toml", *crate_manifests]:
     update_cargo_toml(Path(manifest))
 
 plugin_path = Path(".claude-plugin/plugin.json")

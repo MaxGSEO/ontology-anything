@@ -2265,7 +2265,7 @@ fn local(key: &str) -> &str {
 
 /// `employees` -> `Employee`.
 fn type_of(key: &str) -> String {
-    oa_convert::sqlite::table_entity_type(local(key))
+    oa_names::table_entity_type(local(key))
 }
 
 /// `dependsOn` / `depends-on` -> `depends_on`.
@@ -2294,7 +2294,7 @@ fn has_rel(key: &str) -> String {
     let s = snake(key);
     let mut parts: Vec<String> = s.split('_').map(str::to_string).collect();
     if let Some(last) = parts.last_mut() {
-        *last = oa_convert::sqlite::singularize(last);
+        *last = oa_names::singularize(last);
     }
     let core = parts.join("_").to_ascii_uppercase();
     if core.is_empty() {
@@ -2321,7 +2321,7 @@ fn ref_rel(key: &str) -> String {
 fn is_plural(key: &str) -> bool {
     let s = snake(key);
     let last = s.rsplit('_').next().unwrap_or(&s);
-    !last.is_empty() && oa_convert::sqlite::singularize(last) != last
+    !last.is_empty() && oa_names::singularize(last) != last
 }
 
 /// Keys that refer to another object by id (`manager_id`, `ref`, `idref`).
@@ -2388,10 +2388,8 @@ impl<'d> Walk<'d> {
         if inner.kind != EntryKind::Field {
             return None;
         }
-        let same = || {
-            oa_convert::sqlite::singularize(&snake(key))
-                == oa_convert::sqlite::singularize(&snake(&inner.key))
-        };
+        let same =
+            || oa_names::singularize(&snake(key)) == oa_names::singularize(&snake(&inner.key));
         match &inner.node.kind {
             Kind::Seq(items) if same() && items.iter().any(|n| matches!(n.kind, Kind::Map(_))) => {
                 Some(inner)
@@ -2768,7 +2766,7 @@ fn induce_doc(doc: &Doc, text: &str, file: &str) -> (Prebuilt, Vec<String>) {
     let mut name_prop: Vec<Option<usize>> = Vec::with_capacity(objs.len());
     for o in &objs {
         let mut chosen: Option<(usize, String)> = None;
-        'wanted: for wanted in oa_convert::sqlite::ROW_NAME_COLUMNS.iter().chain(NAME_KEYS) {
+        'wanted: for wanted in oa_names::ROW_NAME_COLUMNS.iter().chain(NAME_KEYS) {
             let w = compact(wanted);
             for (pi, (k, v)) in o.props.iter().enumerate() {
                 if compact(local(k)) != w {

@@ -1370,6 +1370,7 @@ impl NoteFolder {
 
 /// Takes the Markdown files of a merged folder out of `files` when one of them is an
 /// Obsidian note, so they are read together and their links resolve across notes.
+#[cfg(feature = "documents")]
 fn note_bundle(
     root: &Path,
     files: &mut Vec<(PathBuf, Option<&'static str>)>,
@@ -1537,6 +1538,7 @@ async fn extract_dir_merged(
     #[allow(unused_mut)]
     let mut files = cli::walk_inputs(&args.file)?;
     // Notes that leave the result whole (it is not partial for them).
+    #[allow(unused_mut)]
     let mut notes: Vec<String> = Vec::new();
     let dir_name = args
         .file
@@ -1694,32 +1696,36 @@ async fn extract_dir_merged(
         }
     }
 
-    let note_files = note_bundle(&args.file, &mut files);
-    if !note_files.is_empty() {
-        let n = note_files.len();
-        let res = engine
-            .extract_files_json(note_files, dir_name.clone(), options.clone(), None)
-            .await
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| {
-                serde_json::from_slice::<ontology_engine::ir::OntologyIR>(&bytes)
-                    .map_err(|e| e.to_string())
-            });
-        match res {
-            Ok(ir) => {
-                info!(
-                    notes = n,
-                    entities = ir.entities.len(),
-                    relations = ir.relations.len(),
-                    "notes of the folder read together"
-                );
-                ok += n;
-                irs.push(ir);
-            }
-            Err(e) => {
-                failed += n;
-                warn!(notes = n, error = %e, "notes of the folder could not be read");
-                warnings.push(format!("{n} notes not extracted ({e})"));
+    // Notes are read together through the document readers (Obsidian vaults).
+    #[cfg(feature = "documents")]
+    {
+        let note_files = note_bundle(&args.file, &mut files);
+        if !note_files.is_empty() {
+            let n = note_files.len();
+            let res = engine
+                .extract_files_json(note_files, dir_name.clone(), options.clone(), None)
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| {
+                    serde_json::from_slice::<ontology_engine::ir::OntologyIR>(&bytes)
+                        .map_err(|e| e.to_string())
+                });
+            match res {
+                Ok(ir) => {
+                    info!(
+                        notes = n,
+                        entities = ir.entities.len(),
+                        relations = ir.relations.len(),
+                        "notes of the folder read together"
+                    );
+                    ok += n;
+                    irs.push(ir);
+                }
+                Err(e) => {
+                    failed += n;
+                    warn!(notes = n, error = %e, "notes of the folder could not be read");
+                    warnings.push(format!("{n} notes not extracted ({e})"));
+                }
             }
         }
     }

@@ -24,6 +24,7 @@ base64 = "0.22"
 bzip2 = "0.6"
 encoding_rs = "0.8"
 oa-charset = { path = "../oa-charset", version = "0.1" }
+oa-names = { path = "../oa-names", version = "0.1" }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # Pure Rust xz decoder (MIT).
 lzma-rs = "0.3"

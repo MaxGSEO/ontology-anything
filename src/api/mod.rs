@@ -778,6 +778,9 @@ impl OntologyEngine {
             && options.verification_level.is_none();
         if n_parts == 1 && parts[0].is_plain() {
             let part = parts.into_iter().next().unwrap();
+            // Read before the strategy runs: it parses the whole input again, and done
+            // after it, that parse sat on top of the finished facts at the peak.
+            let repairs = table_warning(&part, false);
             let diagram = crate::pipeline::diagram::context_for(&ctx, &part.input);
             let ctx = diagram.as_ref().unwrap_or(&ctx);
             let ir = match strategy
@@ -833,7 +836,7 @@ impl OntologyEngine {
                 &mut ir,
             )
             .await?;
-            ir.meta.warnings.extend(table_warning(&part, false));
+            ir.meta.warnings.extend(repairs);
             drop(part);
             let stamp = if lazy_lineage {
                 Some(crate::pipeline::lineage::LineageStamp::for_ir(
@@ -922,6 +925,8 @@ impl OntologyEngine {
                 ));
                 continue;
             }
+            // Read before the part's facts are, for the same reason as a single part.
+            let repairs = table_warning(&part, deterministic);
             let _ = watch.take_models();
             let mut ir = match prebuilt {
                 Some(p) => crate::pipeline::deterministic::prebuilt_ir(
@@ -984,7 +989,7 @@ impl OntologyEngine {
             }
             // Facts read without a model already carry their table's repairs, named after
             // the table: the same repairs are not reported twice.
-            if let Some(w) = table_warning(&part, deterministic) {
+            if let Some(w) = repairs {
                 let body = w.rsplit("table: ").next().unwrap_or(&w);
                 if !ir.meta.warnings.iter().any(|x| x.contains(body)) {
                     ir.meta.warnings.push(w);

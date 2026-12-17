@@ -1829,6 +1829,7 @@ dependencies = [
  "flate2",
  "lzma-rs",
  "oa-charset",
+ "oa-names",
  "pdf-extract",
  "png",
  "quick-xml",
@@ -1841,6 +1842,10 @@ dependencies = [
  "zip",
  "zstd",
 ]
+
+[[package]]
+name = "oa-names"
+version = "0.1.0"
 
 [[package]]
 name = "once_cell"
@@ -1879,6 +1884,7 @@ dependencies = [
  "lzma-rs",
  "oa-charset",
  "oa-convert",
+ "oa-names",
  "parquet",
  "png",
  "prost",
