@@ -590,6 +590,32 @@ pub(crate) fn parse_table_constraint(item: &str) -> Option<Constraint> {
     named.map(|_| Constraint::Other)
 }
 
+/// The byte index of the `)` that closes the `(` at `open`, skipping quoted text.
+pub(crate) fn closing_paren(s: &str, open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    for (i, &c) in s.as_bytes().iter().enumerate().skip(open) {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            }
+            continue;
+        }
+        match c {
+            b'\'' | b'"' | b'`' => quote = Some(c),
+            b'(' => depth += 1,
+            b')' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub(crate) fn parse_create_table(name: &str, sql: &str) -> TableDef {
     let mut def = TableDef {
         name: name.to_string(),
@@ -601,12 +627,11 @@ pub(crate) fn parse_create_table(name: &str, sql: &str) -> TableDef {
     let Some(open) = sql.find('(') else {
         return def;
     };
-    let Some(close) = sql.rfind(')') else {
+    // The body ends at its own `)`: a `PARTITION BY RANGE (...)` or MySQL partition list
+    // after it holds no columns.
+    let Some(close) = closing_paren(sql, open) else {
         return def;
     };
-    if close <= open {
-        return def;
-    }
     let tail_upper = sql[close + 1..].to_ascii_uppercase();
     let without_rowid = tail_upper.contains("WITHOUT ROWID");
     let body = &sql[open + 1..close];

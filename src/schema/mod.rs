@@ -761,6 +761,12 @@ pub struct EntityTypeDef {
     /// Entity types no entity of this type can also be (`owl:disjointWith`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disjoint_with: Vec<String>,
+    /// The columns or expressions the table's rows are partitioned by (`PARTITION BY RANGE
+    /// (created_at)` -> `["created_at"]`, MySQL `YEAR(created)` kept as its SQL text, as
+    /// auto-ontology-mcp AOM-243 writes `key_parts`). A storage hint, not a rule on the
+    /// facts, so never a `constraints[]` entry; empty when not partitioned or not known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub partition_key: Vec<String>,
     /// The reader added `name` to `properties`; the schema file declares no such property.
     /// Never written out: `property_graph` in strict mode uses it to leave out a `name`
     /// made from the key.
@@ -798,6 +804,8 @@ struct EntityTypeDefIn {
     subclass_of: Option<String>,
     #[serde(default)]
     disjoint_with: Vec<String>,
+    #[serde(default)]
+    partition_key: Vec<String>,
     /// Output only (`property_graph` 1.1): derived from the name, so ignored on read.
     #[serde(default, rename = "auto_ontology_mcp")]
     _store_names: Option<serde::de::IgnoredAny>,
@@ -820,6 +828,7 @@ impl From<EntityTypeDefIn> for EntityTypeDef {
             same_as: d.same_as,
             subclass_of: d.subclass_of,
             disjoint_with: d.disjoint_with,
+            partition_key: d.partition_key,
             implied_name: false,
         }
     }
@@ -2143,6 +2152,7 @@ const ENTITY_KEYS: &[&str] = &[
     "same_as",
     "subclass_of",
     "disjoint_with",
+    "partition_key",
     "auto_ontology_mcp",
 ];
 const RELATION_KEYS: &[&str] = &[
