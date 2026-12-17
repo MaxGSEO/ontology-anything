@@ -83,6 +83,9 @@ impl OntologyEngine {
         let mut providers = ProviderRegistry::new(config.provider.default_provider.clone());
         let openrouter = OpenRouterProvider::new(config.provider.openrouter.clone())?;
         providers.register(Arc::new(openrouter));
+        // `offline` is a provider like any other: picked by name in a request, a job or
+        // `default_provider`, it reads tables, nested documents and metadata without a model.
+        providers.register(Arc::new(crate::provider::offline::OfflineProvider));
         for entry in &config.providers {
             if providers.contains(entry.name.trim()) {
                 return Err(EngineError::Config(format!(
@@ -93,14 +96,12 @@ impl OntologyEngine {
             providers.register(Arc::new(OpenAICompatibleProvider::new(entry.clone())?));
         }
         let default_provider = providers.default_name().to_string();
-        if !providers.contains(&default_provider)
-            && default_provider != crate::provider::offline::OFFLINE_PROVIDER
-        {
+        if !providers.contains(&default_provider) {
             return Err(EngineError::Config(format!(
-                "default_provider '{default_provider}' is not a registered provider; add it as [[providers]] or pick openrouter"
+                "default_provider '{default_provider}' is not a registered provider; add it as [[providers]] or pick openrouter or offline"
             )));
         }
-        info!(default = %default_provider, extra = config.providers.len(), "model providers registered");
+        info!(default = %default_provider, extra = config.providers.len(), names = %providers.names().join(","), "model providers registered");
 
         let cache = Arc::new(ContentCache::new(config.cache.max_entries));
         let request_semaphore =
@@ -408,103 +409,19 @@ impl OntologyEngine {
             ),
         };
 
-        // BLAKE3 cache key (the content hash comes from `extract_internal`).
+        // BLAKE3 cache key (the content hash comes from `extract_internal`). Every option
+        // that can change the output is keyed through `cache_digest`, so a new option is
+        // keyed without being listed here; only values from outside the options are.
         let schema_hash = options
             .ontology_schema
             .as_ref()
             .map(|s| s.canonical_hash())
             .unwrap_or_else(|| "auto".to_string());
-        let model_key = options
+        let mut model_key = options
             .provider
             .as_ref()
             .and_then(|p| p.model.clone())
             .unwrap_or_else(|| provider.default_model_for(detected_modality));
-        // A pinned (benchmark) run uses other models than an unpinned one.
-        let model_key = if options.pin_models {
-            format!("{model_key}+pinned")
-        } else {
-            model_key
-        };
-        // JSON-LD under another base IRI is another output.
-        let model_key = match &options.base_iri {
-            Some(b) => format!("{model_key}+base={b}"),
-            None => model_key,
-        };
-        // So is a run with other known entities.
-        let model_key = if options.known_entities.is_empty() {
-            model_key
-        } else {
-            let known = serde_json::to_vec(&options.known_entities).unwrap_or_default();
-            format!("{model_key}+known={}", ContentCache::hash_bytes(&known))
-        };
-        // A direction check adds held facts.
-        let model_key = if options.check_direction {
-            format!("{model_key}+direction")
-        } else {
-            model_key
-        };
-        // Code, chats, archives and the like name the file in every fact.
-        let model_key = if names_file(&detected_mime) {
-            format!("{model_key}+file={filename}")
-        } else {
-            model_key
-        };
-
-        // Another verifier, or other source tags, make another output.
-        let model_key = if verifier.keeps_strategy_verdicts() {
-            model_key
-        } else {
-            format!("{model_key}+verifier={}", verifier.name())
-        };
-        let mut model_key = if options.source_tags.is_empty() {
-            model_key
-        } else {
-            let tags = serde_json::to_vec(&options.source_tags).unwrap_or_default();
-            format!("{model_key}+tags={}", ContentCache::hash_bytes(&tags))
-        };
-        if let Some(level) = options.verification_level {
-            model_key.push_str("+vlevel=");
-            model_key.push_str(level.as_str());
-        }
-        if let Some(policy) = options.verification_policy {
-            model_key.push_str("+vpolicy=");
-            model_key.push_str(policy.as_str());
-        }
-        if let Some(mode) = options.execution_mode {
-            model_key.push_str("+emode=");
-            model_key.push_str(mode.as_str());
-        }
-        if let Some(ref pv) = options.prompt_version {
-            model_key.push_str("+prompt=");
-            model_key.push_str(&ContentCache::hash_bytes(pv.as_bytes()));
-        }
-        if let Some(ref title) = options.source_title {
-            model_key.push_str("+title=");
-            model_key.push_str(&ContentCache::hash_bytes(title.as_bytes()));
-        }
-        if let Some(ref author) = options.source_author {
-            model_key.push_str("+author=");
-            model_key.push_str(&ContentCache::hash_bytes(author.as_bytes()));
-        }
-        if let Some(ref uri) = options.source_uri {
-            model_key.push_str("+uri=");
-            model_key.push_str(&ContentCache::hash_bytes(uri.as_bytes()));
-        }
-        if let Some(on_conflict) = options.on_conflict {
-            model_key.push_str("+on_conflict=");
-            model_key.push_str(on_conflict.as_str());
-        }
-        if options.current_only {
-            model_key.push_str("+current_only");
-        }
-        // Without positions, a photo's result is another output.
-        if options.no_location {
-            model_key.push_str("+no_location");
-        }
-        // A damaged file refused is not the same answer as one read up to its cut.
-        if options.reject_damaged {
-            model_key.push_str("+reject_damaged");
-        }
         // A note in a vault resolves its links there and may name its original.
         let vault = vault_of(&options, &filename);
         if let Some(v) = &vault {
@@ -513,20 +430,20 @@ impl OntologyEngine {
         }
         // Bytes read in another encoding are another input.
         let forced_encoding = options.forced_encoding()?;
-        if let Some(enc) = forced_encoding {
-            model_key.push_str("+encoding=");
-            model_key.push_str(enc.name());
-        }
-        if let Some(create_missing_refs) = options.create_missing_refs {
-            model_key.push_str("+create_missing_refs=");
-            model_key.push_str(if create_missing_refs { "true" } else { "false" });
-        }
-
         // Two servers behind one provider name never share results.
         let provider_key = match provider.endpoint() {
             Some(url) => format!("{}@{url}", provider.name()),
             None => provider.name().to_string(),
         };
+        // The upload's name reaches the output (`source.title`, a table's name, each
+        // fact's `file`), and its declared and detected types decide how it is read.
+        let request_key = request_cache_key(
+            &options,
+            &filename,
+            content_type.as_deref(),
+            &detected_mime,
+            verifier.name(),
+        );
         let cache_key = ContentCache::compute_key(
             &content_hash,
             &schema_hash,
@@ -535,6 +452,7 @@ impl OntologyEngine {
             &provider_key,
             &model_key,
             options.output_format,
+            &request_key,
         );
 
         // A loss report is kept beside the result under its own key, so asking for one
@@ -617,13 +535,16 @@ impl OntologyEngine {
                 return Err(EngineError::UnprocessableEntity(e));
             }
         }
-        // Tables read without a model when there is no schema and no model to induce one:
-        // offline at once; online when the model call fails (no key, no network). A
-        // document's tables are carved out of its prose first, as the CLI's check does.
+        // Tables and nested documents read without a schema are read without a model,
+        // whatever the provider (deterministic first), unless the request asks for the model
+        // (`read_tables_with_model`) or names a plugin strategy, which reads its own input.
+        // Offline, a document's tables are also carved out of its prose first, as the CLI's
+        // check does; online, prose beside a table still goes to the model.
+        let offline = provider.name() == crate::provider::offline::OFFLINE_PROVIDER;
         let mut parts = parts;
         let carve = options.ontology_schema.is_none()
             && options.schema_mode == crate::schema::SchemaMode::Auto
-            && provider.name() == crate::provider::offline::OFFLINE_PROVIDER;
+            && offline;
         note_text_tables(&mut parts, carve);
         if carve {
             crate::schema::doc_tables::carve_tables(&mut parts, &filename);
@@ -632,8 +553,23 @@ impl OntologyEngine {
         let tables = options.ontology_schema.is_none()
             && options.schema_mode == crate::schema::SchemaMode::Auto
             && crate::schema::table_induce::table_only(&parts);
-        if tables && provider.name() == crate::provider::offline::OFFLINE_PROVIDER {
-            info!(file = %filename, "offline: table or nested-document schema induced without a model");
+        let deterministic_first = tables
+            && !offline
+            && !options.read_tables_with_model
+            && self.strategies.read().unwrap().is_builtin(strategy.name());
+        if tables && (offline || deterministic_first) {
+            let provider: Arc<dyn ModelProvider> = if deterministic_first {
+                info!(
+                    file = %filename,
+                    provider = provider.name(),
+                    "deterministic-first: table input read without a model"
+                );
+                // No step can reach a model: the result is what `offline` gives.
+                Arc::new(crate::provider::offline::OfflineProvider)
+            } else {
+                info!(file = %filename, "offline: table or nested-document schema induced without a model");
+                provider
+            };
             stages
                 .induce(|| crate::schema::table_induce::induce_parts(&mut parts, &filename, None));
             return self
@@ -650,12 +586,15 @@ impl OntologyEngine {
                 )
                 .await;
         }
+        if tables {
+            info!(file = %filename, provider = provider.name(), "read_tables_with_model: table input sent to the model");
+        }
         // Offline with a schema: nested documents (JSON, YAML, TOML, XML) are read as a
         // tree without a model and fitted to the schema (`strict` holds what does not fit,
         // `hybrid` proposes it), as tables and code already are.
         if !tables
             && options.ontology_schema.is_some()
-            && provider.name() == crate::provider::offline::OFFLINE_PROVIDER
+            && offline
             && parts.iter().any(crate::schema::tree_induce::is_nested_part)
             && crate::schema::table_induce::table_only(&parts)
         {
@@ -1760,23 +1699,28 @@ fn aom_options(
     }
 }
 
-/// True for inputs whose facts name the uploaded file (so the file name is part of the
-/// cache key): ZIP archives and structured inputs such as source code.
-fn names_file(mime: &str) -> bool {
-    #[cfg(feature = "documents")]
-    {
-        crate::preprocess::structured::is_archive_mime(mime)
-            || crate::preprocess::structured::compressed_codec(mime).is_some()
-            || mime == crate::preprocess::structured::SQLITE_MIME
-            || oa_convert::Kind::from_mime(mime).is_some()
-            // A picture, recording or video names itself in its metadata facts.
-            || ["image/", "audio/", "video/"].iter().any(|p| mime.starts_with(p))
+/// What a result depends on beyond the content, schema, strategy, provider, model and
+/// format: every option ([`ExtractionOptions::cache_digest`]), the upload's name, its
+/// declared and detected types, and the verifier that judged its facts.
+fn request_cache_key(
+    options: &ExtractionOptions,
+    filename: &str,
+    content_type: Option<&str>,
+    detected_mime: &str,
+    verifier: &str,
+) -> String {
+    let mut h = blake3::Hasher::new();
+    for field in [
+        options.cache_digest().as_str(),
+        filename,
+        content_type.unwrap_or(""),
+        detected_mime,
+        verifier,
+    ] {
+        h.update(&(field.len() as u64).to_le_bytes());
+        h.update(field.as_bytes());
     }
-    #[cfg(not(feature = "documents"))]
-    {
-        let _ = mime;
-        false
-    }
+    h.finalize().to_hex().to_string()
 }
 
 /// Source code is known by its file name only: an upload of `app.py` sent without a

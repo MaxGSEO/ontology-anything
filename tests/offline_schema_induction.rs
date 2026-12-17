@@ -48,14 +48,27 @@ fn auto(format: OutputFormat) -> ExtractionOptions {
 
 /// Extracts as the CLI does: the content type comes from the file extension.
 async fn run(engine: &Arc<OntologyEngine>, data: &[u8], name: &str) -> Value {
+    run_with(engine, data, name, auto(OutputFormat::PropertyGraph)).await
+}
+
+/// Like [`run`], but the table goes to the model (`read_tables_with_model`).
+async fn run_with_model(engine: &Arc<OntologyEngine>, data: &[u8], name: &str) -> Value {
+    let options = ExtractionOptions {
+        read_tables_with_model: true,
+        ..auto(OutputFormat::PropertyGraph)
+    };
+    run_with(engine, data, name, options).await
+}
+
+async fn run_with(
+    engine: &Arc<OntologyEngine>,
+    data: &[u8],
+    name: &str,
+    options: ExtractionOptions,
+) -> Value {
     let ct = ontology_engine::cli::content_type_for(std::path::Path::new(name));
     engine
-        .extract_sync(
-            data,
-            name.to_string(),
-            ct.map(str::to_string),
-            auto(OutputFormat::PropertyGraph),
-        )
+        .extract_sync(data, name.to_string(), ct.map(str::to_string), options)
         .await
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
@@ -356,7 +369,7 @@ async fn same_input_same_bytes() {
 #[tokio::test]
 async fn unreachable_model_falls_back_with_a_warning() {
     let engine = unreachable_engine();
-    let doc = run(&engine, TEAM.as_bytes(), "team.csv").await;
+    let doc = run_with_model(&engine, TEAM.as_bytes(), "team.csv").await;
     assert_deterministic(&doc);
     assert_eq!(of_type(&doc, "Organization").len(), 3);
     let w = doc["meta"]["warnings"].to_string();
@@ -381,7 +394,10 @@ async fn reachable_model_keeps_the_model_path() {
         Ok(r#"{"entity_types":[{"name":"Person","properties":{"name":{"type":"string","required":true}},"keys":["name"]}],"relation_types":[]}"#.to_string())
     });
     engine.register_provider(Arc::new(mock), true);
-    let doc = run(&engine, TEAM.as_bytes(), "team.csv").await;
+    // Without the opt-in, the same table never reaches the reachable model.
+    let first = run(&engine, TEAM.as_bytes(), "team.csv").await;
+    assert_deterministic(&first);
+    let doc = run_with_model(&engine, TEAM.as_bytes(), "team.csv").await;
     assert!(
         doc["meta"]["ai_calls"].as_u64().unwrap_or(0) >= 1,
         "{:#}",
@@ -393,7 +409,7 @@ async fn reachable_model_keeps_the_model_path() {
 }
 
 #[tokio::test]
-async fn http_upload_without_schema_falls_back() {
+async fn http_upload_without_schema_reads_without_a_model() {
     let engine = unreachable_engine();
     let boundary = "TABLEBOUNDARY";
     let mut body = Vec::new();

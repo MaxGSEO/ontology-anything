@@ -258,6 +258,12 @@ impl StrategyRegistry {
         &self.default_name
     }
 
+    /// True when `name` is a strategy that ships with the engine (not a plugin, nor a
+    /// custom strategy that replaced a built-in one).
+    pub fn is_builtin(&self, name: &str) -> bool {
+        self.builtin.contains(name)
+    }
+
     /// Every registered name, sorted.
     pub fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.strategies.keys().cloned().collect();

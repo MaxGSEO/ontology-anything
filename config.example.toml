@@ -23,6 +23,7 @@ audio_overlap_secs = 3
 video_keyframe_interval_secs = 5
 
 [provider]
+# "openrouter", "offline" (never calls a model) or a [[providers]] name below.
 default_provider = "openrouter"
 
 [provider.openrouter]
@@ -43,7 +44,7 @@ base_backoff_ms = 200
 # "ollama"}` in API options, or `default_provider = "ollama"` above. One-off runs need no
 # entry: `extract notes.md --base-url http://localhost:11434/v1 --model llama3.1`.
 # [[providers]]
-# name = "ollama"                      # unique; not "openrouter"
+# name = "ollama"                      # unique; not "openrouter" or "offline"
 # kind = "openai_compatible"           # the only kind so far
 # base_url = "http://localhost:11434/v1"
 # text_model = "llama3.1"              # required
