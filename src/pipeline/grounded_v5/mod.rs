@@ -2214,6 +2214,7 @@ impl GroundedV5Strategy {
             meta: ExtractionMeta {
                 source_encoding: None,
                 source_encoding_method: None,
+                entity_typing: None,
                 schema_derived_from: None,
                 source_blake3: Default::default(),
                 source_tags: Default::default(),

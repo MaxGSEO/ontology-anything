@@ -388,11 +388,16 @@ impl OntologyEngine {
         // Resolve provider & strategy
         let provider_name = options.provider.as_ref().and_then(|p| p.name.as_deref());
         let provider = self.providers.read().unwrap().get(provider_name)?;
-        let strategy = self
-            .strategies
-            .read()
-            .unwrap()
-            .get(&options.extraction_strategy)?;
+        // Entity typing reads the entity list itself; it is not a registered strategy.
+        let typing = options.entity_typing.is_some();
+        let strategy: Arc<dyn ExtractionStrategy> = if typing {
+            Arc::new(crate::pipeline::entity_typing::EntityTypingStrategy)
+        } else {
+            self.strategies
+                .read()
+                .unwrap()
+                .get(&options.extraction_strategy)?
+        };
         let verifier = self.verifiers.read().unwrap().get(&options.verifier)?;
 
         // Fast magic-byte modality detection before heavy CPU/ffmpeg preprocessing
@@ -444,11 +449,21 @@ impl OntologyEngine {
             &detected_mime,
             verifier.name(),
         );
+        // A new typing prompt is a new result.
+        let strategy_key = if typing {
+            format!(
+                "{}+{}",
+                strategy.name(),
+                crate::pipeline::entity_typing::PROMPT_VERSION
+            )
+        } else {
+            strategy.name().to_string()
+        };
         let cache_key = ContentCache::compute_key(
             &content_hash,
             &schema_hash,
             options.schema_mode,
-            strategy.name(),
+            &strategy_key,
             &provider_key,
             &model_key,
             options.output_format,
@@ -477,6 +492,33 @@ impl OntologyEngine {
             return mark_cache_hit(&cached, cached_report.as_deref());
         }
         self.metrics.record_cache_miss();
+
+        // The entity list goes to the typing path as it is written, unread.
+        if typing {
+            let part = match data {
+                Payload::One(data) => crate::pipeline::entity_typing::raw_part(&data)?,
+                #[cfg(feature = "documents")]
+                Payload::Files(_) => {
+                    return Err(EngineError::BadRequest(
+                        "entity_typing reads one entity list file, not several".into(),
+                    ))
+                }
+            };
+            info!(file = %filename, "entity typing: entity list sent to the model");
+            return self
+                .run_parts(
+                    vec![part],
+                    options,
+                    provider,
+                    strategy,
+                    verifier,
+                    filename,
+                    content_hash,
+                    cache_key,
+                    stages,
+                )
+                .await;
+        }
 
         // Preprocess on blocking pool (CPU bound: image resize, ffmpeg, WAV split, UTF-8
         // check, document conversion). Move `data` in without copying and drop it right

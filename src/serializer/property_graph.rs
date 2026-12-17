@@ -23,7 +23,8 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// written only when the input schema states it, so it does not change the version.
 /// The same holds for `meta` keys that describe the run and appear only when they have
 /// something to say (`schema_derived_from`, `source_encoding` and
-/// `source_encoding_method` for input that was not UTF-8).
+/// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
+/// counts of an entity-typing run).
 pub const CONTRACT_VERSION: &str = "1.3";
 
 /// `meta` with the contract name and version first.
