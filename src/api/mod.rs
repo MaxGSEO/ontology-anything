@@ -614,10 +614,11 @@ impl OntologyEngine {
         // offline at once; online when the model call fails (no key, no network). A
         // document's tables are carved out of its prose first, as the CLI's check does.
         let mut parts = parts;
-        if options.ontology_schema.is_none()
+        let carve = options.ontology_schema.is_none()
             && options.schema_mode == crate::schema::SchemaMode::Auto
-            && provider.name() == crate::provider::offline::OFFLINE_PROVIDER
-        {
+            && provider.name() == crate::provider::offline::OFFLINE_PROVIDER;
+        note_text_tables(&mut parts, carve);
+        if carve {
             crate::schema::doc_tables::carve_tables(&mut parts, &filename);
             skip_offline_prose(&mut parts, &filename);
         }
@@ -1776,6 +1777,33 @@ fn structured_type_from_name(content_type: Option<String>, filename: &str) -> Op
 /// facts or tables (an e-mail's body beside its graph and attached CSV, a note in a ZIP
 /// of tables), its prose parts are skipped with a warning and the rest is read, tables
 /// included. Their warnings move to a kept part.
+/// Notes on every text part that holds text tables other than Markdown pipe tables
+/// (MySQL, psql, ASCII box, Org, reST, GFM without outer pipes, fixed-width): which
+/// shapes were read, how many, and the border, prompt and footer lines skipped. The note
+/// goes to `meta.warnings` without making the result partial, with or without a schema.
+/// Text tables beside prose are read only when `carve` (offline, no schema) cuts them out;
+/// otherwise a model reads that prose whole and nothing is noted.
+fn note_text_tables(parts: &mut [crate::preprocess::LocatedInput], carve: bool) {
+    for p in parts.iter_mut() {
+        if p.prebuilt.is_some() || p.input.modality != crate::ir::Modality::Text {
+            continue;
+        }
+        let text = crate::pipeline::grounded_v5::borrow_full_text(&p.input);
+        let Some(note) =
+            crate::pipeline::grounded_v2::structured::text_tables::summary(&text, carve)
+        else {
+            continue;
+        };
+        drop(text);
+        let note = match &p.file {
+            Some(f) => format!("{f}: {note}"),
+            None => note,
+        };
+        info!("{note}");
+        p.notes.push(note);
+    }
+}
+
 fn skip_offline_prose(parts: &mut Vec<crate::preprocess::LocatedInput>, upload: &str) {
     // A transcript's cue text restates its facts and is skipped later without a warning.
     let reads_offline = |p: &crate::preprocess::LocatedInput| {

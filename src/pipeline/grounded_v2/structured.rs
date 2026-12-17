@@ -725,10 +725,7 @@ fn flatten_values(prefix: &str, v: &Value, out: &mut Vec<(String, String, bool)>
 // ---------------------------------------------------------------------------
 
 fn is_separator_row(line: &str) -> bool {
-    let t = line.trim();
-    t.starts_with('|')
-        && t.contains('-')
-        && t.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+    text_tables::is_markdown_separator(line)
 }
 
 fn split_md_row(line: &str, line_start: usize) -> Vec<Cell> {
@@ -767,6 +764,13 @@ pub fn has_separator_row(text: &str) -> bool {
     text.contains('|') && text.lines().any(is_separator_row)
 }
 
+/// A cheap test that `text` may hold a table [`markdown_table_blocks`] reads: a Markdown
+/// separator row, or a text table's rule, border or aligned columns
+/// ([`text_tables::may_hold`]).
+pub fn may_hold_table(text: &str) -> bool {
+    has_separator_row(text) || text_tables::may_hold(text)
+}
+
 /// The text of a heading line without its `#` marks: `## Staff ##` -> `Staff`.
 fn heading_text(l: &str) -> &str {
     l.trim()
@@ -775,13 +779,14 @@ fn heading_text(l: &str) -> &str {
         .trim()
 }
 
-/// One pipe table of a text, as [`parse_markdown`] reads it.
+/// One table of a text, as [`parse_markdown`] reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableBlock {
-    /// Char range from the header row's line start to the last row's end.
+    /// Char range from the table's first line start (a top border included) to the last
+    /// line's end.
     pub start: usize,
     pub end: usize,
-    /// 0-based line of the header row.
+    /// 0-based line of the table's first line.
     pub line: usize,
     /// The heading right above the table (blank lines aside), e.g. an HTML `<caption>`.
     pub title: Option<String>,
@@ -789,62 +794,87 @@ pub struct TableBlock {
     pub section: Option<String>,
 }
 
-/// The pipe tables of a text in which prose and tables mix (a document converted to
-/// text: HTML, DOCX, PDF, PPTX, HWP, ODT, RTF), and how many chars of prose lie outside
-/// them, counted as [`parse_markdown`] counts its `prose` ranges. A table is what
-/// [`parse_markdown`] reads as one: a `|` header row, a separator row, then `|` rows.
-pub fn markdown_table_blocks(text: &str) -> (Vec<TableBlock>, usize) {
-    let lines: Vec<(usize, &str)> = {
-        let mut offset = 0usize;
-        text.split('\n')
-            .map(|l| {
-                let at = offset;
-                offset += l.chars().count() + 1;
-                (at, l)
-            })
-            .collect()
-    };
+/// The tables of a text with the prose around them: what [`parse_markdown`] and
+/// [`markdown_table_blocks`] share.
+struct Scanned {
+    tables: Vec<(text_tables::TextTable, TableBlock)>,
+    prose: Vec<(usize, usize)>,
+}
+
+/// Reads the tables of `text` ([`text_tables::find`]: Markdown pipe tables and text tables
+/// of every shape) and the prose ranges outside them. A run of lines that are only `#`
+/// headings (a table's title) holds no facts, so it is not prose; neither are the
+/// prompts and footers a database shell prints around its tables. An offline run of a
+/// titled table, or of a pasted `mysql>` session, then needs no model.
+///
+/// With `in_prose` false, text tables count only when no prose lies beside them (a pasted
+/// `mysql>` session, a `.rst` table file): a model that reads a document's prose then
+/// reads it as it always has, text tables included. The offline carving of a document's
+/// tables ([`markdown_table_blocks`]) passes true.
+fn scan(text: &str, in_prose: bool) -> Scanned {
+    let lines = text_tables::split_lines(text);
+    let found = text_tables::find(&lines);
+    let s = scan_lines(text, &lines, found.clone());
+    if in_prose
+        || s.prose.is_empty()
+        || found
+            .iter()
+            .all(|t| t.kind == text_tables::TextTableKind::Markdown)
+    {
+        return s;
+    }
+    tracing::debug!(
+        tables = found.len(),
+        "text tables beside prose left to the prose reader; Markdown pipe tables only"
+    );
+    let markdown = found
+        .into_iter()
+        .filter(|t| t.kind == text_tables::TextTableKind::Markdown)
+        .collect();
+    scan_lines(text, &lines, markdown)
+}
+
+fn scan_lines(
+    text: &str,
+    lines: &[text_tables::Line<'_>],
+    found: Vec<text_tables::TextTable>,
+) -> Scanned {
+    let chrome = text_tables::chrome_lines(lines, &found);
     let total = text.chars().count();
-    let mut blocks = Vec::new();
-    let mut prose = 0usize;
+    let mut tables = Vec::with_capacity(found.len());
+    let mut prose = Vec::new();
     let mut prose_start: Option<usize> = None;
     let mut prose_has_text = false;
     let mut above: Option<&str> = None;
     let mut section: Option<&str> = None;
+    let mut next = found.into_iter().peekable();
     let mut i = 0usize;
     while i < lines.len() {
-        let (off, l) = lines[i];
-        let is_table = l.trim_start().starts_with('|')
-            && i + 1 < lines.len()
-            && is_separator_row(lines[i + 1].1);
-        if is_table {
+        let l = lines[i];
+        if let Some(t) = next.next_if(|t| t.first == i) {
             if let Some(ps) = prose_start.take().filter(|_| prose_has_text) {
-                prose += off - ps;
+                prose.push((ps, l.off));
             }
             prose_has_text = false;
-            let width = split_md_row(l.trim_start(), 0).len();
-            let mut j = i + 2;
-            while j < lines.len() && lines[j].1.trim_start().starts_with('|') {
-                j += 1;
-            }
-            if width >= 2 && j > i + 2 {
-                let (last_off, last) = lines[j - 1];
-                blocks.push(TableBlock {
-                    start: off,
-                    end: last_off + last.trim_end().chars().count(),
-                    line: i,
-                    title: above.map(str::to_string),
-                    section: section.map(str::to_string),
-                });
-            }
+            let last = lines[t.last];
+            let block = TableBlock {
+                start: l.off,
+                end: last.off + last.text.trim_end().chars().count(),
+                line: i,
+                title: above.map(str::to_string),
+                section: section.map(str::to_string),
+            };
             above = None;
-            i = j;
+            i = t.last + 1;
+            if t.usable() {
+                tables.push((t, block));
+            }
             continue;
         }
-        if !l.trim().is_empty() {
-            prose_start.get_or_insert(off);
-            if is_heading_line(l) {
-                let h = heading_text(l);
+        if !l.text.trim().is_empty() && chrome.binary_search(&i).is_err() {
+            prose_start.get_or_insert(l.off);
+            if is_heading_line(l.text) {
+                let h = heading_text(l.text);
                 if !h.is_empty() {
                     above = Some(h);
                     section = Some(h);
@@ -857,78 +887,50 @@ pub fn markdown_table_blocks(text: &str) -> (Vec<TableBlock>, usize) {
         i += 1;
     }
     if let Some(ps) = prose_start.filter(|_| prose_has_text) {
-        prose += total - ps;
+        prose.push((ps, total));
     }
-    (blocks, prose)
+    if !chrome.is_empty() {
+        tracing::debug!(
+            lines = chrome.len(),
+            "database shell prompts and footers around text tables skipped"
+        );
+    }
+    Scanned { tables, prose }
 }
 
+/// The tables of a text in which prose and tables mix (a document converted to text:
+/// HTML, DOCX, PDF, PPTX, HWP, ODT, RTF; an e-mail body; a terminal session), and how
+/// many chars of prose lie outside them, counted as [`parse_markdown`] counts its `prose`
+/// ranges. A table is what [`parse_markdown`] reads as one: a Markdown pipe table or a
+/// text table ([`text_tables`]).
+pub fn markdown_table_blocks(text: &str) -> (Vec<TableBlock>, usize) {
+    let s = scan(text, true);
+    let prose = s.prose.iter().map(|(a, b)| b - a).sum();
+    (s.tables.into_iter().map(|(_, b)| b).collect(), prose)
+}
+
+/// The tables of a text, Markdown pipe tables and text tables alike, with the prose
+/// ranges outside them; `None` when it holds no table. Text tables beside prose are left
+/// in the prose (see [`scan`]); [`markdown_table_blocks`] carves them out offline.
 pub fn parse_markdown(text: &str) -> Option<ParsedStructured> {
-    let mut lines: Vec<(usize, &str)> = Vec::new();
-    let mut offset = 0usize;
-    for l in text.split('\n') {
-        lines.push((offset, l));
-        offset += l.chars().count() + 1;
-    }
-    let mut tables = Vec::new();
-    let mut prose = Vec::new();
-    let mut prose_start: Option<usize> = None;
-    // A run of lines that are only `#` headings (a table's title) holds no facts, so it
-    // is not prose: an offline run with a titled table then needs no model.
-    let mut prose_has_text = false;
-    let mut i = 0usize;
-    while i < lines.len() {
-        let (off, l) = lines[i];
-        let is_table = l.trim_start().starts_with('|')
-            && i + 1 < lines.len()
-            && is_separator_row(lines[i + 1].1);
-        if is_table {
-            if let Some(ps) = prose_start.take().filter(|_| prose_has_text) {
-                prose.push((ps, off));
+    let s = scan(text, false);
+    let tables: Vec<Table> = s
+        .tables
+        .into_iter()
+        .map(|(t, _)| {
+            let (mut headers, mut rows) = (t.headers, t.rows);
+            let header_rows = csv::merge_header_rows(&mut headers, &mut rows);
+            Table {
+                headers,
+                rows,
+                header_rows,
             }
-            prose_has_text = false;
-            let lead = l.chars().take_while(|c| c.is_whitespace()).count();
-            let headers: Vec<String> = split_md_row(l.trim_start(), off + lead)
-                .into_iter()
-                .map(|c| c.value)
-                .collect();
-            let mut rows = Vec::new();
-            let mut j = i + 2;
-            while j < lines.len() && lines[j].1.trim_start().starts_with('|') {
-                let (ro, rl) = lines[j];
-                let lead = rl.chars().take_while(|c| c.is_whitespace()).count();
-                let mut cells: Vec<Option<Cell>> = split_md_row(rl.trim_start(), ro + lead)
-                    .into_iter()
-                    .map(|c| (!c.value.is_empty()).then_some(c))
-                    .collect();
-                cells.resize(headers.len(), None);
-                rows.push(cells);
-                j += 1;
-            }
-            if headers.len() >= 2 && !rows.is_empty() {
-                let mut headers = headers;
-                let header_rows = csv::merge_header_rows(&mut headers, &mut rows);
-                tables.push(Table {
-                    headers,
-                    rows,
-                    header_rows,
-                });
-            }
-            i = j;
-            continue;
-        }
-        if !l.trim().is_empty() {
-            prose_start.get_or_insert(off);
-            prose_has_text |= !is_heading_line(l);
-        }
-        i += 1;
-    }
-    if let Some(ps) = prose_start.filter(|_| prose_has_text) {
-        prose.push((ps, text.chars().count()));
-    }
+        })
+        .collect();
     (!tables.is_empty()).then_some(ParsedStructured {
         kind: StructuredKind::Markdown,
         tables,
-        prose,
+        prose: s.prose,
     })
 }
 
@@ -937,6 +939,7 @@ pub fn parse_markdown(text: &str) -> Option<ParsedStructured> {
 // ---------------------------------------------------------------------------
 
 pub mod header_match;
+pub mod text_tables;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColumnRole {

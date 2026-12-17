@@ -12,9 +12,7 @@
 use tracing::{debug, info};
 
 use crate::ir::{Modality, Provenance};
-use crate::pipeline::grounded_v2::structured::{
-    has_separator_row, markdown_table_blocks, TableBlock,
-};
+use crate::pipeline::grounded_v2::structured::{markdown_table_blocks, may_hold_table, TableBlock};
 use crate::preprocess::{
     CarvedTable, LocatedInput, LocatorMap, MultimodalChunk, PreprocessedInput,
 };
@@ -48,12 +46,12 @@ fn carvable(p: &LocatedInput) -> bool {
     p.prebuilt.is_none()
         && p.input.modality == Modality::Text
         && !p.restates_prebuilt
-        // Cheap first: no separator row, no pipe table (a CSV is never parsed here).
+        // Cheap first: no rule, border or aligned columns, no table (a CSV is never parsed here).
         && p
             .input
             .chunks
             .iter()
-            .any(|c| c.text.as_deref().is_some_and(has_separator_row))
+            .any(|c| c.text.as_deref().is_some_and(may_hold_table))
         && !super::table_induce::reads_offline(p)
 }
 

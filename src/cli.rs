@@ -285,7 +285,10 @@ pub fn is_obsidian_note(path: &Path) -> bool {
 
 /// True when the file at `path` is read without a model, so `--offline` needs no
 /// schema: tables (CSV, TSV, spreadsheets, JSON arrays, JSONL, YAML, Parquet; their schema
-/// is induced from the columns), nested JSON, YAML, TOML and XML documents (read as a
+/// is induced from the columns), text tables in `.txt`, `.md`, `.rst`, `.org` or files
+/// without an extension (MySQL, psql, ASCII box, fixed-width, reST, Org, GFM without outer
+/// pipes; told by content, see [`crate::pipeline::grounded_v2::structured::text_tables`]),
+/// nested JSON, YAML, TOML and XML documents (read as a
 /// tree), source code, notebooks, chat exports, subtitles and meeting transcripts
 /// (SRT, WebVTT, SBV), logs known by their lines (Apache/nginx access logs, syslog
 /// RFC 3164/5424, logfmt; a `.log` of prose still needs a schema), Obsidian notes
