@@ -43,6 +43,16 @@ pub const INPUT_EXTENSIONS: &[(&str, &str)] = &[
     ("jsonld", "application/ld+json"),
     ("rdf", "application/rdf+xml"),
     ("owl", "application/rdf+xml"),
+    // Graph files: nodes and edges read without a model (see `preprocess::graph`). A
+    // `.gml` file may be Graph Modelling Language or Geography Markup Language (XML);
+    // its content decides.
+    ("graphml", "application/graphml+xml"),
+    ("gexf", "application/gexf+xml"),
+    ("gml", "text/x-gml"),
+    ("dot", "text/vnd.graphviz"),
+    ("gv", "text/vnd.graphviz"),
+    ("mmd", "text/vnd.mermaid"),
+    ("mermaid", "text/vnd.mermaid"),
     ("html", "text/html"),
     ("htm", "text/html"),
     ("xhtml", "application/xhtml+xml"),
@@ -445,6 +455,10 @@ fn bytes_read_without_model(
     }
     if let Some(syntax) = crate::preprocess::rdf::sniff_bytes(data, ct, &mime) {
         debug!(syntax = syntax.name(), "offline input check: rdf data");
+        return true;
+    }
+    if let Some(format) = crate::preprocess::graph::sniff_bytes(data, ct, &mime) {
+        debug!(format = format.name(), "offline input check: graph file");
         return true;
     }
     crate::preprocess::structured::is_archive_mime(&mime)

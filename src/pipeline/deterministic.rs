@@ -293,7 +293,7 @@ pub fn prebuilt_ir(
     let (passages, source_kind, original) = (p.passages, p.source_kind, p.original);
     let (before_e, before_r) = (entities.len(), relations.len());
     let mut ext = ProposedExtensions::default();
-    let mut held: Vec<HeldFact> = Vec::new();
+    let mut held: Vec<HeldFact> = p.held;
     let schema = match (options.schema_mode, user_schema) {
         (SchemaMode::Strict, Some(s)) => {
             let mut schema = s.clone();

@@ -11,6 +11,7 @@ pub fn base(source_blake3: &str, strategy: &str, models: Vec<String>) -> FactLin
         strategy: strategy.to_string(),
         models,
         accepted_by: String::new(),
+        derived_from: None,
     }
 }
 
@@ -65,6 +66,19 @@ impl LineageStamp {
         l
     }
 
+    /// Stamps `lineage` when it has none or only a reader's `derived_from`, which it keeps.
+    pub fn fill(&self, lineage: &mut Option<Box<FactLineage>>, prov: &[Provenance]) {
+        match lineage {
+            None => *lineage = Some(Box::new(self.build(prov))),
+            Some(l) if l.is_pending() => {
+                let derived = l.derived_from.take();
+                **l = self.build(prov);
+                l.derived_from = derived;
+            }
+            Some(_) => {}
+        }
+    }
+
     /// What `accepted_by` says for a fact with provenance `prov`: the only part of a
     /// stamped lineage that differs from fact to fact.
     pub fn accepted_by(&self, prov: &[Provenance]) -> &'static str {
@@ -84,13 +98,9 @@ pub fn stamp(
 ) {
     let s = LineageStamp::for_ir(ir, source_blake3, strategy, used, deterministic);
     for e in &mut ir.entities {
-        if e.lineage.is_none() {
-            e.lineage = Some(Box::new(s.build(&e.provenance)));
-        }
+        s.fill(&mut e.lineage, &e.provenance);
     }
     for r in &mut ir.relations {
-        if r.lineage.is_none() {
-            r.lineage = Some(Box::new(s.build(&r.provenance)));
-        }
+        s.fill(&mut r.lineage, &r.provenance);
     }
 }

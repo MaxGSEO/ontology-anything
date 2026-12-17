@@ -348,6 +348,38 @@ pub struct FactLineage {
     /// `symbolic_parser`, `decision_model`, `vision_model`, `model`, `plugin:<name>`,
     /// or `unchecked` (verifier `off`).
     pub accepted_by: String,
+    /// The lineage a fact read back from this engine's own output (`-f graphml`,
+    /// `-f neo4j_csv`, `-f mermaid`) carried there: the file, places and check it first
+    /// came from, kept apart from the fact's properties.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived_from: Option<Box<DerivedFrom>>,
+}
+
+/// Where a fact read back from this engine's own graph output first came from.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct DerivedFrom {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source_blake3: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub strategy: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub accepted_by: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f64>,
+    /// The places it was stated (`x.ics, line 8`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locators: Vec<String>,
+    /// The quotes that stated it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidences: Vec<String>,
+}
+
+impl DerivedFrom {
+    pub fn is_empty(&self) -> bool {
+        *self == DerivedFrom::default()
+    }
 }
 
 impl FactLineage {
@@ -359,6 +391,23 @@ impl FactLineage {
             ("models", self.models.join(",")),
             ("accepted_by", self.accepted_by.clone()),
         ]
+    }
+
+    /// A lineage that holds only [`FactLineage::derived_from`], set by a reader before the
+    /// engine knows the run: the run's fields are stamped in, `derived_from` is kept.
+    pub fn pending(derived_from: DerivedFrom) -> Self {
+        FactLineage {
+            derived_from: Some(Box::new(derived_from)),
+            ..FactLineage::default()
+        }
+    }
+
+    /// True for a lineage [`FactLineage::pending`] made that has not been stamped yet.
+    pub fn is_pending(&self) -> bool {
+        self.source_blake3.is_empty()
+            && self.strategy.is_empty()
+            && self.accepted_by.is_empty()
+            && self.derived_from.is_some()
     }
 
     /// Folds another part's lineage of the same fact in: models and checks are unioned.
