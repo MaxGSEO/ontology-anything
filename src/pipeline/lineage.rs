@@ -194,6 +194,12 @@ impl LineageStamp {
         accepted_by(prov, self.deterministic, self.decision)
     }
 
+    /// True when the part was read without a model: the source typed all its entities,
+    /// also one that came with its own lineage.
+    pub fn reads_source(&self) -> bool {
+        self.deterministic
+    }
+
     /// What `by` says for an entity this stamp gives its lineage: the same for every
     /// fact of the part, borrowed from the stamp's one model list.
     pub fn typed_by(&self) -> TypedBy<'_> {

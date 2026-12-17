@@ -695,6 +695,8 @@ fn write_stripped<W: std::io::Write + ?Sized>(
         if i > 0 {
             out.write_all(b",")?;
         }
+        // As `lineage::stamp` marks them when it stamps in place.
+        e.typed_by_source |= lineage.is_some_and(|s| s.reads_source());
         // A reader's `derived_from` is kept: such a fact is stamped through `set`.
         let pending = e.lineage.as_ref().is_some_and(|l| l.is_pending());
         let last = e.status.is_none() && e.retracted_reason.is_none() && !pending;
