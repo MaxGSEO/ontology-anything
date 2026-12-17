@@ -285,7 +285,7 @@ const DISCORD: &str = r#"{"guild":{"id":"1","name":"Acme"},"channel":{"id":"2","
 const KAKAO_KO: &str =
     "프로젝트 아틀라스 님과 카카오톡 대화\n저장한 날짜 : 2024-01-05 18:00:00\n\n\
 --------------- 2024년 1월 5일 금요일 ---------------\n\
-[김하나] [오전 9:15] 배포 일정 공유드려요\n\
+[솔나루] [오전 9:15] 배포 일정 공유드려요\n\
 [박민수] [오후 1:02] 확인했습니다\n두 번째 줄입니다\n";
 
 const KAKAO_EN: &str = "Talk_2024.1.5 18:00-1.txt\nDate Saved : 2024-01-05 18:00:00\n\n\
@@ -323,7 +323,7 @@ async fn chat_exports_name_speakers_messages_and_threads() {
         (
             "kakao.txt",
             KAKAO_KO,
-            "김하나",
+            "솔나루",
             "박민수",
             "2024-01-05T09:15",
         ),
@@ -434,7 +434,7 @@ async fn chat_exports_name_speakers_messages_and_threads() {
 const ICS: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Team\r\nBEGIN:VEVENT\r\nUID:launch-1@acme\r\n\
 DTSTART:20240105T090000Z\r\nDTEND:20240105T100000Z\r\nSUMMARY:Atlas launch review\r\nLOCATION:Room 4B\r\n\
 ORGANIZER;CN=Alice Park:mailto:alice@acme.io\r\nATTENDEE;CN=Bob Lee;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:bob@acme.io\r\n\
-ATTENDEE;CN=\"Kim, Hana\";ROLE=OPT-PARTICIPANT:mailto:hana@acme.io\r\nDESCRIPTION:Go/no-go for\\n the launch\r\n\
+ATTENDEE;CN=\"Sol, Naru\";ROLE=OPT-PARTICIPANT:mailto:naru@acme.io\r\nDESCRIPTION:Go/no-go for\\n the launch\r\n\
 BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Reminder\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
 
 const VCF: &str =
@@ -457,7 +457,7 @@ async fn calendars_and_contacts_become_people_events_and_organizations() {
     assert_eq!(org["provenance"][0]["line"], 10);
     let att = relation(&doc, "ATTENDS", "Bob Lee", "Atlas launch review");
     assert_eq!(att["properties"]["status"], "accepted");
-    relation(&doc, "ATTENDS", "Kim, Hana", "Atlas launch review");
+    relation(&doc, "ATTENDS", "Sol, Naru", "Atlas launch review");
     relation(&doc, "HELD_AT", "Atlas launch review", "Room 4B");
     relation(&doc, "PART_OF", "Atlas launch review", "Team");
     assert_eq!(
@@ -716,7 +716,7 @@ async fn rtf_and_odt_prose_is_text_and_their_tables_are_read_offline() {
             "{file}: {text}"
         );
         assert!(
-            text.contains("| Hana Kim | Product Designer |"),
+            text.contains("| Naru Sol | Product Designer |"),
             "{file}: {text}"
         );
         assert_eq!(parts[0].title.as_deref(), Some("Team"), "{file}");
@@ -724,12 +724,12 @@ async fn rtf_and_odt_prose_is_text_and_their_tables_are_read_offline() {
         let doc = run_with(&offline(), &data, file, strict_team()).await;
         assert_eq!(doc["meta"]["ai_calls"], 0, "{file}");
         assert_located(&doc);
-        let hana = entity(&doc, "Person", "Hana Kim");
+        let naru = entity(&doc, "Person", "Naru Sol");
         assert!(
-            hana["provenance"][0]["paragraph"].as_u64().is_some(),
-            "{file}: {hana}"
+            naru["provenance"][0]["paragraph"].as_u64().is_some(),
+            "{file}: {naru}"
         );
-        relation(&doc, "WORKS_AT", "Hana Kim", "Developer Experience");
+        relation(&doc, "WORKS_AT", "Naru Sol", "Developer Experience");
         relation(&doc, "LEADS", "Alex Chen", "Ontology Engine");
     }
 }
@@ -795,10 +795,10 @@ async fn parquet_is_read_like_a_csv_file() {
     let doc = run_with(&offline(), &data, "team.parquet", strict_team()).await;
     assert_eq!(doc["meta"]["ai_calls"], 0);
     assert_located(&doc);
-    let hana = entity(&doc, "Person", "Hana Kim");
-    assert_eq!(hana["properties"]["role"], "Product Designer");
-    assert!(hana["provenance"][0]["line"].as_u64().is_some(), "{hana}");
-    relation(&doc, "WORKS_AT", "Hana Kim", "Developer Experience");
+    let naru = entity(&doc, "Person", "Naru Sol");
+    assert_eq!(naru["properties"]["role"], "Product Designer");
+    assert!(naru["provenance"][0]["line"].as_u64().is_some(), "{naru}");
+    relation(&doc, "WORKS_AT", "Naru Sol", "Developer Experience");
     relation(&doc, "LEADS", "Mateo Alvarez", "OpenRouter Adapter");
 }
 
@@ -868,8 +868,8 @@ async fn zip_reads_every_file_and_names_it_in_each_fact() {
         "src.billing.invoice.Invoice.subtotal",
     );
     // A table file.
-    let hana = entity(&doc, "Person", "Hana Kim");
-    assert_eq!(hana["provenance"][0]["file"], "data/team.csv");
+    let naru = entity(&doc, "Person", "Naru Sol");
+    assert_eq!(naru["provenance"][0]["file"], "data/team.csv");
     relation(&doc, "WORKS_AT", "Priya Natarajan", "Core Platform Team");
     // A chat file: the same person as in other files is one entity with both sources.
     let bob = entity(&doc, "Person", "Bob Lee");

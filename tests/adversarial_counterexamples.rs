@@ -11,7 +11,7 @@ use ontology_engine::config::PreprocessingConfig;
 use ontology_engine::preprocess::preprocess_parts;
 
 const TEAM: &str = "examples/team.csv";
-const WANT: [&str; 3] = ["Alex Chen", "Hana Kim", "Developer Experience"];
+const WANT: [&str; 3] = ["Alex Chen", "Naru Sol", "Developer Experience"];
 
 fn offline_team(file: &Path) {
     let args = [
@@ -72,7 +72,7 @@ fn html_text(page: &str) -> String {
         .join("\n")
 }
 
-const KOREAN: &str = "이름,역할,프로젝트,조직\n김하나,디자이너,리뷰콘솔,개발자경험팀\n박지민,엔지니어,온톨로지엔진,코어플랫폼팀\n";
+const KOREAN: &str = "이름,역할,프로젝트,조직\n솔나루,디자이너,리뷰콘솔,개발자경험팀\n박지민,엔지니어,온톨로지엔진,코어플랫폼팀\n";
 
 #[test]
 fn utf16le_korean_without_bom_or_charset_is_detected() {
@@ -87,7 +87,7 @@ fn utf16le_korean_without_bom_or_charset_is_detected() {
             .filter_map(|c| c.text.clone())
             .collect();
         assert!(
-            text.contains("김하나") && text.contains("코어플랫폼팀"),
+            text.contains("솔나루") && text.contains("코어플랫폼팀"),
             "le={le}: {text:?}"
         );
     }

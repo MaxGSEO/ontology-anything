@@ -11,7 +11,7 @@ use ontology_engine::config::PreprocessingConfig;
 use ontology_engine::preprocess::preprocess_parts;
 
 const TEAM: &str = "examples/team.csv";
-const WANT: [&str; 3] = ["Alex Chen", "Hana Kim", "Developer Experience"];
+const WANT: [&str; 3] = ["Alex Chen", "Naru Sol", "Developer Experience"];
 
 fn offline_team(file: &Path, extra: &[&str]) {
     let mut args = vec![

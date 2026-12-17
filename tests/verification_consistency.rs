@@ -192,7 +192,7 @@ async fn zip_archive_applies_l3_cross_source_verification_with_hold_reject_warn(
     let engine = offline_engine();
     let schema = team_schema();
 
-    let csv_a = b"person,project\nAlex Chen,Ontology Engine\nHana Kim,Data Pipeline\n";
+    let csv_a = b"person,project\nAlex Chen,Ontology Engine\nNaru Sol,Data Pipeline\n";
     let csv_b = b"person,project\nAlex Chen,Ontology Engine\nMinho Park,Search Index\n";
     let zip_bytes = make_zip(&[("team_a.csv", csv_a), ("team_b.csv", csv_b)]);
 
@@ -1006,7 +1006,7 @@ fn cli_flags_and_merge_folder_apply_post_merge_l3_verification() {
     let file_b = data_dir.join("b.csv");
     std::fs::write(
         &file_a,
-        "person,project\nAlex Chen,Ontology Engine\nHana Kim,Data Pipeline\n",
+        "person,project\nAlex Chen,Ontology Engine\nNaru Sol,Data Pipeline\n",
     )
     .unwrap();
     std::fs::write(

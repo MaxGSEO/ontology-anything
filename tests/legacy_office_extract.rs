@@ -117,11 +117,11 @@ fn doc_and_xls_in_a_folder_and_a_zip_extract_offline_without_skips() {
     let docs = extract(&folder);
     assert_eq!(docs.len(), 2, "both files are read: {docs:?}");
     let doc_names = check(&docs[0], "folder team-ko.doc", "paragraph");
-    assert!(doc_names.iter().any(|n| n == "김하나"), "{doc_names:?}");
+    assert!(doc_names.iter().any(|n| n == "솔나루"), "{doc_names:?}");
     // The empty language cell of Priya's row does not shift her organization.
     assert!(doc_names.iter().any(|n| n == "Priya Natarajan"));
     let xls_names = check(&docs[1], "folder team.xls", "sheet");
-    assert!(xls_names.iter().any(|n| n == "Hana Kim"), "{xls_names:?}");
+    assert!(xls_names.iter().any(|n| n == "Naru Sol"), "{xls_names:?}");
     let cell = &docs[1]["entities"][0]["provenance"][0];
     assert_eq!(cell["sheet"], "Team");
     assert!(cell["cell_range"].as_str().is_some(), "{cell}");

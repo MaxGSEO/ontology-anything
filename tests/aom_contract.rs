@@ -633,7 +633,7 @@ fn the_same_entity_keeps_its_key_and_id_across_documents() {
         // Acme first, then another organization.
         "Alex Chen,CTO,Ontology Engine,Rust,Acme Corp\nPriya Natarajan,Staff Engineer,Evidence Verifier,Rust,Core Platform Team\n",
         // Acme last, with extra spaces.
-        "Mateo Alvarez,ML Infra Lead,OpenRouter Adapter,Rust,Core Platform Team\nHana Kim,Designer,Review Console,TypeScript,Acme   Corp\n",
+        "Mateo Alvarez,ML Infra Lead,OpenRouter Adapter,Rust,Core Platform Team\nNaru Sol,Designer,Review Console,TypeScript,Acme   Corp\n",
         // Acme in capitals, in a longer document.
         "Ana Lima,Engineer,Search,Go,Data Team\nBo Park,Engineer,Index,Go,Data Team\nCy Ng,Lead,Graph,Rust,ACME Corp\n",
     ];

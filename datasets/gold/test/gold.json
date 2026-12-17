@@ -11512,8 +11512,8 @@
     },
     {
      "type": "Person",
-     "name": "Hana Kim",
-     "key": "hana kim",
+     "name": "Naru Sol",
+     "key": "naru sol",
      "aliases": [],
      "evidence": {
       "row": 169
@@ -14245,7 +14245,7 @@
     },
     {
      "type": "WORKS_FOR",
-     "source": "Hana Kim",
+     "source": "Naru Sol",
      "target": "Vireo Software",
      "evidence": {
       "row": 169
@@ -309698,8 +309698,8 @@
     },
     {
      "type": "Person",
-     "name": "Hana Kim",
-     "key": "hana kim",
+     "name": "Naru Sol",
+     "key": "naru sol",
      "aliases": [],
      "evidence": {
       "row": 103
@@ -311141,7 +311141,7 @@
     },
     {
      "type": "WORKS_FOR",
-     "source": "Hana Kim",
+     "source": "Naru Sol",
      "target": "Summit Robotics",
      "evidence": {
       "row": 103
@@ -358505,8 +358505,8 @@
     },
     {
      "type": "Person",
-     "name": "Hana Kim",
-     "key": "hana kim",
+     "name": "Naru Sol",
+     "key": "naru sol",
      "aliases": [],
      "evidence": {
       "char_start": 3678,
@@ -359878,7 +359878,7 @@
     },
     {
      "type": "WORKS_FOR",
-     "source": "Hana Kim",
+     "source": "Naru Sol",
      "target": "Meridian Systems",
      "evidence": {
       "char_start": 3678,

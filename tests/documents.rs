@@ -277,7 +277,7 @@ async fn xlsx_tables_run_offline_with_sheet_and_cells() {
         .await
         .unwrap();
     assert_eq!(doc["meta"]["ai_calls"], 0);
-    let p = prov(&doc, "Hana Kim");
+    let p = prov(&doc, "Naru Sol");
     assert_eq!(p["sheet"], "Team");
     assert_eq!(p["cell_range"], "A1:E5");
     assert!(doc["relations"].as_array().unwrap().len() >= 8, "{doc:#}");
