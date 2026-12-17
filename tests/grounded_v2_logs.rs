@@ -53,6 +53,7 @@ fn schema() -> OntologySchema {
         label: None,
     };
     let rel = |name: &str, s: &str, t: &str| RelationTypeDef {
+        aliases: Vec::new(),
         roles: Default::default(),
         iri: None,
         iri_source: None,

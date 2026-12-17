@@ -1511,7 +1511,19 @@ pub(crate) fn schema_from_triples(
             .filter_map(|o| iri_of(&o))
             .next();
         let name = rel_name(s);
+        // `skos:altLabel` texts are the names a table column may give the relation's
+        // other end (`manager` for `reportsTo`).
+        let mut aliases: Vec<String> = Vec::new();
+        for o in objects(s, &format!("{SKOS}altLabel")) {
+            if let Term::Literal { value, .. } = o {
+                let v = value.trim();
+                if !v.is_empty() && !aliases.iter().any(|a| a == v) {
+                    aliases.push(v.to_string());
+                }
+            }
+        }
         relation_types.push(RelationTypeDef {
+            aliases,
             roles: Default::default(),
             label: label_text(s, &name),
             name,

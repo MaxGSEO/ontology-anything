@@ -616,6 +616,13 @@ pub(crate) fn write(
             pos.push(("owl:inverseOf".into(), inverses));
         }
         pos.extend(name_pos(&rt.name, rt.label.as_deref(), &[]));
+        // Column names for the relation's other end, for a lossless reread.
+        if !rt.aliases.is_empty() {
+            pos.push((
+                "skos:altLabel".into(),
+                rt.aliases.iter().map(|a| literal(a)).collect(),
+            ));
+        }
         if !rt.disjoint_with.is_empty() {
             pos.push((
                 "owl:propertyDisjointWith".into(),

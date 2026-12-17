@@ -182,12 +182,29 @@ fn map_columns(
             _ => Col::Extra(snake(h)),
         })
         .collect();
-    // Second pass: attach wide-row secondary columns to their referenced entity columns.
+    // Second pass: attach wide-row secondary columns to their referenced entity columns,
+    // first those the plan gives another type's property (`dept_location`).
     for j in 0..cols.len() {
-        if matches!(cols[j], Col::Extra(_)) {
-            if let Some(ep) = ref_entity_prop(schema, headers, &cols, j) {
-                cols[j] = ep;
+        if !matches!(cols[j], Col::Extra(_)) {
+            continue;
+        }
+        if let Some(HeaderRole::Prop(t, p)) = &plan.columns[j] {
+            let owners: Vec<usize> = cols
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| matches!(c, Col::Entity { ty, .. } if ty == t))
+                .map(|(i, _)| i)
+                .collect();
+            if let [owner_col] = owners.as_slice() {
+                cols[j] = Col::EntityProp {
+                    owner_col: *owner_col,
+                    prop: p.clone(),
+                };
+                continue;
             }
+        }
+        if let Some(ep) = ref_entity_prop(schema, headers, &cols, j) {
+            cols[j] = ep;
         }
     }
     let unmatched: Vec<usize> = cols
@@ -408,6 +425,7 @@ impl Builder<'_> {
 
     fn record_table(
         &mut self,
+        name: &str,
         t: &Table,
         row_ty: &str,
         cols: &[Col],
@@ -416,7 +434,7 @@ impl Builder<'_> {
     ) {
         let def = self.idx.entity_type(row_ty);
         let keys: Vec<String> = def.map(|d| d.keys.clone()).unwrap_or_default();
-        let (mut rows, mut totals) = (0usize, 0usize);
+        let (mut rows, mut totals, mut no_entity) = (0usize, 0usize, 0usize);
         // Columns of numbers written with a decimal comma, and date columns whose values
         // prove a day-month order (`13/02/2024` makes the column's `04/02/2024` 4 February).
         let reads: Vec<CellRead> = cols
@@ -543,6 +561,9 @@ impl Builder<'_> {
                 used.push(c);
             }
             if used.is_empty() {
+                if row.iter().flatten().any(|c| !c.value.trim().is_empty()) {
+                    no_entity += 1;
+                }
                 continue;
             }
             // A row without a name column is named by its key (`C-2001`).
@@ -642,7 +663,9 @@ impl Builder<'_> {
                 for b_idx in (a_idx + 1)..ref_entities.len() {
                     let (_, ty_a, ref id_a, cell_a) = ref_entities[a_idx];
                     let (_, ty_b, ref id_b, cell_b) = ref_entities[b_idx];
-                    if ty_a == ty_b {
+                    // An entity of the row's own type (`reports_to`) is another row's
+                    // subject: this row's department is not its department.
+                    if ty_a == ty_b || ty_a == row_ty || ty_b == row_ty {
                         continue;
                     }
                     let cands: Vec<(&str, bool)> = self
@@ -683,6 +706,15 @@ impl Builder<'_> {
             );
         }
         if let Some(w) = left.warning(row_ty) {
+            self.out.warnings.push(w);
+        }
+        // Rows with cells but no cell of the row entity's own (only a department, say).
+        if no_entity > 0 {
+            let w = format!(
+                "table \"{name}\": {no_entity} of {} rows produced no {row_ty} entity",
+                rows + no_entity
+            );
+            warn!(table = %name, row_type = row_ty, rows = rows + no_entity, no_entity, "{w}");
             self.out.warnings.push(w);
         }
         info!(
@@ -1124,6 +1156,7 @@ fn apply_columns(t: &mut Table, cols: &Columns, schema: &OntologySchema) {
 /// The record tables of `text`, or `None` when it has no table the schema maps (the
 /// caller then takes its usual route).
 pub(super) fn extract(
+    source: &str,
     text: &str,
     mime: &str,
     schema: &OntologySchema,
@@ -1156,13 +1189,18 @@ pub(super) fn extract(
         next: 0,
     };
     let mut prev_end = 0usize;
-    for (((t, spans), plan), pivot) in tables.iter().zip(&plans).zip(&pivots) {
+    for (k, (((t, spans), plan), pivot)) in tables.iter().zip(&plans).zip(&pivots).enumerate() {
         let span = spans.first().copied().unwrap_or_else(|| table_span(t));
         let title_unit = stated_unit_above(&chars, prev_end, span.0);
         prev_end = prev_end.max(spans.last().map_or(span.1, |s| s.1));
         match plan {
             Some((ty, cols, unmatched)) => {
-                b.record_table(t, ty, cols, &chars, title_unit.as_deref());
+                let name = if tables.len() == 1 {
+                    source.to_string()
+                } else {
+                    format!("{source} #{}", k + 1)
+                };
+                b.record_table(&name, t, ty, cols, &chars, title_unit.as_deref());
                 b.out.tables_mapped += 1;
                 // Strict mode leaves these columns out; other modes keep them as
                 // undeclared properties.
@@ -1281,6 +1319,7 @@ relation_types:
         let page3_start = page2_start + page2.chars().count() + 2;
 
         let facts = extract(
+            "contracts.pdf",
             &text,
             "application/pdf",
             &schema,
@@ -1367,8 +1406,16 @@ Contract ID,Title,Value (USD),Signed On,Status,Supplier,Supplier Country,Supplie
 C-5001,Alloy Supply,480000,2024-07-02,Active,Borealis Metals,Sweden,Mining,Elena Vance,VP Procurement,elena@borealis.se
 C-5002,Freight SLA,125000,2024-08-15,Pending,Cobalt Freight,Germany,Logistics,Jonas Lind,Director,jonas@cobalt.de
 ";
-        let facts = extract(csv, "text/csv", &schema, &idx, SchemaMode::Strict, None)
-            .expect("wide row CSV should be extracted");
+        let facts = extract(
+            "t.csv",
+            csv,
+            "text/csv",
+            &schema,
+            &idx,
+            SchemaMode::Strict,
+            None,
+        )
+        .expect("wide row CSV should be extracted");
         assert_eq!(facts.tables_mapped, 1);
 
         let c1 = facts

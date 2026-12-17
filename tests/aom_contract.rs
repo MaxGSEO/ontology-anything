@@ -2609,6 +2609,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
             label: None,
         }],
         relation_types: vec![RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             name: "EMPTY_TARGET".to_string(),
             description: None,
@@ -2790,6 +2791,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
         ],
         relation_types: vec![
             RelationTypeDef {
+                aliases: Vec::new(),
                 roles: Default::default(),
                 name: "MENTIONS".into(),
                 description: None,
@@ -2808,6 +2810,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
                 separator: None,
             },
             RelationTypeDef {
+                aliases: Vec::new(),
                 roles: Default::default(),
                 name: "locatedIn".into(),
                 description: None,

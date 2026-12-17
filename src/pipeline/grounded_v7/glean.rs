@@ -407,6 +407,7 @@ mod tests {
         OntologySchema {
             entity_types: vec![],
             relation_types: vec![RelationTypeDef {
+                aliases: Vec::new(),
                 roles: Default::default(),
                 iri: None,
                 iri_source: None,
@@ -529,6 +530,7 @@ mod tests {
         ];
         let mut sc = schema();
         sc.relation_types.push(RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             iri: None,
             iri_source: None,

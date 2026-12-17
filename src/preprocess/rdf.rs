@@ -1211,6 +1211,7 @@ fn induce_schema(
         }
         let iri = pred_iri.get(&r.relation_type).map(|i| i.to_string());
         schema.relation_types.push(RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             name: r.relation_type.clone(),
             description: None,

@@ -334,6 +334,7 @@ mod tests {
     fn parses_entity_first_output() {
         let mut schema = OntologySchema::default();
         schema.relation_types.push(RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             iri: None,
             iri_source: None,

@@ -44,6 +44,7 @@ pub(crate) fn entity_def(name: &str) -> EntityTypeDef {
 
 fn relation_def(name: &str, source: &str, target: &str) -> RelationTypeDef {
     RelationTypeDef {
+        aliases: Vec::new(),
         roles: Default::default(),
         name: name.to_string(),
         description: None,
