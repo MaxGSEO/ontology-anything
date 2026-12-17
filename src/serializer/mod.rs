@@ -99,7 +99,7 @@ pub enum Layout {
     /// format's envelope `{"content" | "files", "format", "media_type", "meta"}`.
     Envelope,
     /// What a reader opens: the JSON document, or a text format's own text. `neo4j_csv`
-    /// keeps its envelope (one stream cannot hold three files; see [`write_neo4j_files`]).
+    /// keeps its envelope (one stream cannot hold four files; see [`write_neo4j_files`]).
     Raw,
 }
 
@@ -183,7 +183,8 @@ fn write_body(
     }
 }
 
-/// Writes `neo4j_csv`'s `nodes.csv`, `relationships.csv` and `meta.json` into `dir`
+/// Writes `neo4j_csv`'s `nodes.csv`, `relationships.csv`, `meta.json` and
+/// `schema.ogs.json` into `dir`
 /// (created when missing) while consuming `ir`.
 pub fn write_neo4j_files(ir: OntologyIR, dir: &std::path::Path) -> std::io::Result<()> {
     let log = Logged::start(OutputFormat::Neo4jCsv, &ir);
@@ -192,6 +193,7 @@ pub fn write_neo4j_files(ir: OntologyIR, dir: &std::path::Path) -> std::io::Resu
         neo4j_csv::NODES_FILE,
         neo4j_csv::RELATIONSHIPS_FILE,
         neo4j_csv::META_FILE,
+        neo4j_csv::OGS_FILE,
     ]
     .iter()
     .filter_map(|f| std::fs::metadata(dir.join(f)).ok())

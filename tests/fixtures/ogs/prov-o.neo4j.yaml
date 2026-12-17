@@ -1,0 +1,96 @@
+# W3C PROV-O as ohi LinkML (https://github.com/NeverBlink-OSS/ohi, Apache-2.0) writes it:
+# model/converter/examples/prov-o.neo4j.yaml, a Neo4j OGS 1.1.0 model. Copied unchanged.
+schema: https://neo4j.com/docs/ontology-graph-spec/1.1.0/schema.json
+version: "1"
+id: prov
+name: W3C PROVenance Interchange Ontology (PROV-O)
+nodes:
+  activity:
+    label: Activity
+    properties:
+      ended_at_time:
+        type: ZONED DATETIME
+        reference: http://www.w3.org/ns/prov#endedAtTime
+      id:
+        type: STRING
+        key: true
+      started_at_time:
+        type: ZONED DATETIME
+        reference: http://www.w3.org/ns/prov#startedAtTime
+    description: Something that occurs over a period of time and acts upon or with entities.
+  agent:
+    label: Agent
+    properties:
+      id:
+        type: STRING
+        key: true
+    description: Something that bears some form of responsibility for an activity taking place, for the existence of an entity, or for another agent's activity.
+  entity:
+    label: Entity
+    properties:
+      id:
+        type: STRING
+        key: true
+    description: A physical, digital, conceptual, or other kind of thing with some fixed aspects; entities may be real or imaginary.
+relationships:
+  used:
+    type: USED
+    from:
+      node: activity
+    to:
+      node: entity
+    extensions:
+      custom:
+        linkml:
+          slot: used
+  was-associated-with:
+    type: WAS_ASSOCIATED_WITH
+    from:
+      node: activity
+    to:
+      node: agent
+    extensions:
+      custom:
+        linkml:
+          slot: was_associated_with
+    reference: http://www.w3.org/ns/prov#wasAssociatedWith
+  acted-on-behalf-of:
+    type: ACTED_ON_BEHALF_OF
+    from:
+      node: agent
+      max_count: 1
+    to:
+      node: agent
+    extensions:
+      custom:
+        linkml:
+          slot: acted_on_behalf_of
+    reference: http://www.w3.org/ns/prov#actedOnBehalfOf
+  was-attributed-to:
+    type: WAS_ATTRIBUTED_TO
+    from:
+      node: entity
+      max_count: 1
+    to:
+      node: agent
+    extensions:
+      custom:
+        linkml:
+          slot: was_attributed_to
+    reference: http://www.w3.org/ns/prov#wasAttributedTo
+  was-generated-by:
+    type: WAS_GENERATED_BY
+    from:
+      node: entity
+      max_count: 1
+    to:
+      node: activity
+    extensions:
+      custom:
+        linkml:
+          slot: was_generated_by
+    reference: http://www.w3.org/ns/prov#wasGeneratedBy
+extensions:
+  custom:
+    linkml:
+      id: http://www.w3.org/ns/prov-o#
