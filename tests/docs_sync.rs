@@ -524,6 +524,32 @@ fn docs_quote_the_recorded_open_benchmark_results() {
     }
 }
 
+/// The Ontology Trilogy opens the README on purpose, and the sections that sell the
+/// project stay: a 2026-12 trim moved the first to the end and dropped the others.
+#[test]
+fn readme_opens_with_the_trilogy_and_keeps_its_selling_sections() {
+    let readme = read("README.md");
+    let sections: Vec<&str> = readme
+        .lines()
+        .filter_map(|l| l.strip_prefix("## "))
+        .collect();
+    assert_eq!(sections[..2], ["The Ontology Trilogy", "Highlights"]);
+    for want in ["Swap anything", "Works with the trilogy", "Benchmarks"] {
+        assert!(sections.contains(&want), "README lost the {want} section");
+    }
+    let first_link = readme
+        .lines()
+        .find(|l| l.starts_with('[') && !l.starts_with("[!") && l.contains("](#"))
+        .expect("README navigation");
+    assert!(first_link.starts_with("[Trilogy](#the-ontology-trilogy)"));
+    let highlights = section(&readme, "\n## Highlights\n");
+    let rows = highlights.lines().filter(|l| l.starts_with("| **")).count();
+    assert!(rows >= 8, "README Highlights has only {rows} rows");
+    for limit in ["**Known limits.**", "held-out"] {
+        assert!(section(&readme, "\n## Benchmarks\n").contains(limit));
+    }
+}
+
 /// The badge row stays one line of static badges: no live CI status (it shows
 /// "failing" whenever a run breaks) and no benchmark number that can go stale.
 #[test]
