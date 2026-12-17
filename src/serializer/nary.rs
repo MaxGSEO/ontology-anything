@@ -117,6 +117,7 @@ pub fn reify(ir: &mut OntologyIR, format: OutputFormat) -> usize {
             }
             relation_names.insert(name.clone());
             ir.schema.relation_types.push(RelationTypeDef {
+                aliases: Vec::new(),
                 name: name.clone(),
                 description: Some(format!("The {} of a {}.", role.name, rt.name)),
                 source: node_type.clone(),

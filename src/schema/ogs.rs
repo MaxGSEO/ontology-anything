@@ -1266,6 +1266,7 @@ fn read(doc: &Y, custom: bool) -> Result<(OntologySchema, Vec<String>), String> 
         }
         let iri = str_at(&r, "reference");
         relation_types.push(RelationTypeDef {
+            aliases: Vec::new(),
             roles: from_ext(ext, "roles").unwrap_or_default(),
             name: name.clone(),
             description: str_at(&r, "description"),

@@ -239,6 +239,7 @@ impl Reader<'_> {
         self.ref_rel_names
             .insert((source.to_string(), prop.to_string()), name.clone());
         self.relations.push(RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             name,
             description: pd

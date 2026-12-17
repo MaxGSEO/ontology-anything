@@ -997,7 +997,8 @@ fn deterministic_mapping_rows(
         .columns
         .iter()
         .filter_map(|c| match c {
-            Some(header_match::HeaderRole::Name(t)) => Some(t.clone()),
+            Some(header_match::HeaderRole::Name(t))
+            | Some(header_match::HeaderRole::Entity { ty: t, .. }) => Some(t.clone()),
             _ => None,
         })
         .collect();
@@ -1027,7 +1028,70 @@ fn deterministic_mapping_rows(
         tracing::debug!(header = %headers[i], role = ?role, "header matched by the shared header rules");
         m.columns[i] = Some(role);
     }
+    for (c, found) in self_links_by_values(&m, rows, schema) {
+        if let Ok((rel, e, ty)) = found {
+            tracing::info!(header = %headers[c], relation = %rel, "column matched to a relation from its row by its values");
+            m.columns[c] = Some(ColumnRole::EntityName(ty));
+            m.links.push((rel, e, c));
+        }
+    }
     m
+}
+
+/// Open columns whose filled cells mostly repeat the names of an entity column of type T
+/// (`manager` holding names of the `employee` column): with exactly one relation from T
+/// to T, that relation from the entity column to this one (`Ok((relation, entity
+/// column, T))`); with several, their names (`Err`), so the column stays open and the
+/// warning names them.
+type SelfLink = (
+    usize,
+    std::result::Result<(String, usize, String), Vec<String>>,
+);
+
+fn self_links_by_values(
+    m: &HeaderMapping,
+    rows: &[Vec<Option<Cell>>],
+    schema: &OntologySchema,
+) -> Vec<SelfLink> {
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let named: Vec<(usize, &str, std::collections::HashSet<String>)> = m
+        .columns
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| match r {
+            Some(ColumnRole::EntityName(t)) => Some((
+                i,
+                t.as_str(),
+                header_match::column_values(rows, i).into_iter().collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let mut out: Vec<SelfLink> = Vec::new();
+    for c in (0..m.columns.len()).filter(|&c| m.columns[c].is_none()) {
+        let values = header_match::column_values(rows, c);
+        let Some((e, ty, _)) = named
+            .iter()
+            .find(|(_, _, set)| header_match::mostly_in(&values, set))
+        else {
+            continue;
+        };
+        let mut rels: Vec<String> = schema
+            .relation_types
+            .iter()
+            .filter(|r| !r.is_nary() && r.source == *ty && r.target == *ty)
+            .map(|r| r.name.clone())
+            .collect();
+        rels.sort();
+        match rels.len() {
+            0 => {}
+            1 => out.push((c, Ok((rels.remove(0), *e, ty.to_string())))),
+            _ => out.push((c, Err(rels))),
+        }
+    }
+    out
 }
 
 /// Headers that name a type, `<type> <prop>`, or a property one type owns, exactly.
@@ -1158,6 +1222,14 @@ pub fn mapping_warnings(t: &Table, m: &HeaderMapping, schema: &OntologySchema) -
     } else {
         header_match::plan(schema, &t.headers, &t.rows)
     };
+    let mut plan = plan;
+    for (c, found) in self_links_by_values(m, &t.rows, schema) {
+        if let Err(rels) = found {
+            if !plan.ambiguous.iter().any(|(i, _)| *i == c) {
+                plan.ambiguous.push((c, rels));
+            }
+        }
+    }
     let mut out = plan.warnings(&t.headers, &unmatched);
     let mut orphans: Vec<(&str, Vec<&str>)> = Vec::new();
     for (c, role) in m.columns.iter().enumerate() {

@@ -268,6 +268,7 @@ async fn v3_routes_novel_prose_to_llm_with_anchors_and_supports_all_output_forma
             },
         ],
         relation_types: vec![RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             iri: None,
             iri_source: None,

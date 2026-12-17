@@ -365,6 +365,7 @@ fn synthetic_graph(raw_entities: usize) -> (OntologySchema, Vec<Entity>, Vec<Rel
             },
         ],
         relation_types: vec![RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             iri: None,
             iri_source: None,

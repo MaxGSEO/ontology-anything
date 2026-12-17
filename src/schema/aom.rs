@@ -330,6 +330,7 @@ fn entity_from_columns(
                 .any(|r| r.name == rel && r.source == name && r.target == target)
             {
                 rels.push(RelationTypeDef {
+                    aliases: Vec::new(),
                     roles: Default::default(),
                     name: rel.clone(),
                     description,
@@ -1018,6 +1019,7 @@ fn relations_from_keys(
             Vec::new()
         };
         relation_types.push(RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             name,
             description: None,
@@ -1110,6 +1112,7 @@ fn apply_links(
                     .any(|r| r.name == name && r.source == l.source && r.target == l.target)
                 {
                     relation_types.push(RelationTypeDef {
+                        aliases: Vec::new(),
                         roles: Default::default(),
                         name,
                         description: l.description,
@@ -1449,6 +1452,7 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
         if !seen.contains(&parent) {
             seen.push(parent.clone());
             relation_types.push(RelationTypeDef {
+                aliases: Vec::new(),
                 roles: Default::default(),
                 name: parent,
                 description: None,

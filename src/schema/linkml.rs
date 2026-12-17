@@ -767,6 +767,7 @@ pub fn schema_from_linkml(doc: &Y) -> Result<(OntologySchema, Vec<String>), Stri
                         matches!(r.range_of(&pd, &p), Range::Class(_)).then(|| upper_snake(&p))
                     });
                     raw_relations.push(RelationTypeDef {
+                        aliases: Vec::new(),
                         roles: Default::default(),
                         name: rel,
                         description: str_at(&def, "description"),
@@ -1096,6 +1097,7 @@ fn relationship(
         "linkml relationship class read as a relation type"
     );
     Some(RelationTypeDef {
+        aliases: Vec::new(),
         name: cname.to_string(),
         description: str_at(c, "description"),
         source: roles[0].role_type.clone(),

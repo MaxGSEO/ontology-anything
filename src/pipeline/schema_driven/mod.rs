@@ -3523,6 +3523,7 @@ pub async fn extract(
     let mut known: Vec<(String, String)> = Vec::new();
     if input.modality == Modality::Text && !schema.entity_types.is_empty() {
         if let Some(tables) = record_table::extract(
+            &ctx.filename,
             &source,
             &input.detected_mime,
             &schema,
@@ -3971,6 +3972,7 @@ pub async fn extract(
                 continue;
             }
             schema.relation_types.push(RelationTypeDef {
+                aliases: Vec::new(),
                 roles: Default::default(),
                 iri: None,
                 iri_source: None,

@@ -176,6 +176,7 @@ fn strict_schema() -> OntologySchema {
             },
         ],
         relation_types: vec![RelationTypeDef {
+            aliases: Vec::new(),
             roles: Default::default(),
             iri: None,
             iri_source: None,

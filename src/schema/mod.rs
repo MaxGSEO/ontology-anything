@@ -1088,6 +1088,11 @@ pub struct RelationTypeDef {
     /// (`part of` for `BFO_0000050`, named `PART_OF`); written back as `skos:prefLabel`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// Other names a table column may give the relation's other end (`manager`, `boss`
+    /// for `REPORTS_TO`). Written `aliases` in YAML and JSON, read from `skos:altLabel`
+    /// in OWL and written back as `skos:altLabel`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     /// IRI of this property in a public vocabulary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iri: Option<String>,
@@ -1166,6 +1171,8 @@ struct RelationTypeDefIn {
     #[serde(default)]
     label: Option<String>,
     #[serde(default)]
+    aliases: Vec<String>,
+    #[serde(default)]
     iri: Option<String>,
     #[serde(default)]
     iri_source: Option<IriSource>,
@@ -1210,6 +1217,7 @@ impl TryFrom<RelationTypeDefIn> for RelationTypeDef {
             properties: d.properties,
             cardinality: d.cardinality,
             label: d.label,
+            aliases: d.aliases,
             iri: d.iri,
             iri_source: d.iri_source,
             same_as: d.same_as,
@@ -2529,6 +2537,7 @@ const RELATION_KEYS: &[&str] = &[
     "key_name",
     "separator",
     "roles",
+    "aliases",
 ];
 const ROLE_KEYS: &[&str] = &["name", "type", "required", "multivalued", "min", "max"];
 const PROPERTY_KEYS: &[&str] = &[
