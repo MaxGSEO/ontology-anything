@@ -783,3 +783,24 @@ fn docs_say_truncated_files_keep_their_complete_start() {
             .reject_damaged
     );
 }
+
+/// The README's "Text tables" row names every text table shape the reader knows, by the
+/// name `meta.warnings` uses, so neither can change without the other.
+#[test]
+fn readme_lists_every_text_table_shape() {
+    use ontology_engine::pipeline::grounded_v2::structured::text_tables::TextTableKind;
+    let readme = read("README.md");
+    let row = readme
+        .lines()
+        .find(|l| l.starts_with("| Text tables |"))
+        .expect("README.md Supported inputs has a `Text tables` row");
+    for k in TextTableKind::ALL {
+        assert!(
+            row.contains(k.label()),
+            "README Text tables row misses `{}`",
+            k.label()
+        );
+    }
+    let skill = read("skills/ontology-anything/SKILL.md");
+    assert!(skill.contains("mysql>") && skill.contains("psql") && skill.contains("fixed-width"));
+}
