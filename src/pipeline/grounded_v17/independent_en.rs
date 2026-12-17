@@ -348,6 +348,7 @@ mod tests {
             key_columns: Vec::new(),
             key_name: None,
             label: None,
+            separator: None,
         });
         let raw = "Reasoning: E1 works for E2.\nOutput:\nR|WORKS_FOR|E1|E2\n";
         let rels = parse_entity_first_rels(raw, &[10, 20], &schema);

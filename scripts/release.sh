@@ -48,7 +48,7 @@ fi
 
 # Until the release commit exists, a failure puts every edited file back, so a failed
 # run never leaves a half-bumped tree behind.
-release_files=(Cargo.toml crates/oa-convert/Cargo.toml crates/oa-charset/Cargo.toml .claude-plugin/plugin.json Cargo.lock CHANGELOG.md)
+release_files=(Cargo.toml crates/oa-convert/Cargo.toml crates/oa-charset/Cargo.toml .claude-plugin/plugin.json Cargo.lock CHANGELOG.md CITATION.cff README.md)
 committed=0
 restore() {
   local rc=$?
@@ -130,11 +130,28 @@ else:
     )
 
 changelog_path.write_text(changelog, encoding="utf-8")
+
+
+# The citation moves with the release: CITATION.cff (GitHub's "Cite this repository") and
+# the README's Citation BibTeX name the same version, release date and year (key included).
+def replace_once(path: Path, pattern: str, value: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    new_text, count = re.subn(pattern, lambda m: m.group(1) + value, text, count=1, flags=re.MULTILINE)
+    if count != 1:
+        raise SystemExit(f"release: failed to update {pattern!r} in {path}")
+    path.write_text(new_text, encoding="utf-8")
+
+
+replace_once(Path("CITATION.cff"), r"^(version:\s*)\S+", version)
+replace_once(Path("CITATION.cff"), r"^(date-released:\s*)\S+", today)
+replace_once(Path("README.md"), r"^(  version = \{)[^}]*", version)
+replace_once(Path("README.md"), r"^(  year    = \{)[^}]*", today[:4])
+replace_once(Path("README.md"), r"^(@software\{ontologyanything)\d{4}", today[:4])
 PY
 
 cargo update --workspace --offline || cargo update --workspace
 
-git add Cargo.toml crates/oa-convert/Cargo.toml crates/oa-charset/Cargo.toml .claude-plugin/plugin.json Cargo.lock CHANGELOG.md
+git add "${release_files[@]}"
 git commit -m "chore(release): ${tag}"
 committed=1
 git tag -a "${tag}" -m "Release ${tag}"

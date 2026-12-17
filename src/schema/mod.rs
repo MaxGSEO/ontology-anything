@@ -11,6 +11,7 @@ pub mod inline;
 pub mod jsonld;
 pub mod jsonschema;
 pub mod linkml;
+pub mod list_cells;
 pub mod load;
 pub mod ogs;
 pub mod owl;
@@ -1073,6 +1074,11 @@ pub struct RelationTypeDef {
     /// with `schema.` before a table when the source names one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_name: Option<String>,
+    /// The mark between several targets written in one table cell (`;`, `|`, `,`,
+    /// `newline`): such a cell is always split, one target per value. Without it a
+    /// column is split only when its values prove a list ([`list_cells`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub separator: Option<String>,
 }
 
 /// One column pair of a multi-column foreign key: `source` on the relation's source
@@ -2323,6 +2329,7 @@ const RELATION_KEYS: &[&str] = &[
     "disjoint_with",
     "key_columns",
     "key_name",
+    "separator",
 ];
 const PROPERTY_KEYS: &[&str] = &[
     "type",

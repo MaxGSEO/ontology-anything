@@ -2616,6 +2616,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
             key_columns: Vec::new(),
             key_name: None,
             label: None,
+            separator: None,
         }],
         constraints: vec![],
     };
@@ -2793,6 +2794,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             },
             RelationTypeDef {
                 name: "locatedIn".into(),
@@ -2809,6 +2811,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             },
         ],
         constraints: vec![],

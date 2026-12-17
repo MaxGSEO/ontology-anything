@@ -1,0 +1,8 @@
+entity_types:
+  - name: Paper
+    properties: {title: {type: string, required: true}, genre: string}
+    keys: [title]
+  - name: Author
+    properties: {name: {type: string, required: true}}
+relation_types:
+  - {name: WRITTEN_BY, source: Paper, target: Author}

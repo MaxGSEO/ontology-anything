@@ -84,7 +84,7 @@ cargo install --git https://github.com/gogoymh/ontology-anything   # or download
 ontology-anything doctor                                           # shows anything your machine is missing
 ```
 
-You can try it without an API key. From a clone, run it offline and Rust parses CSV, TSV, JSON, JSONL, YAML, TOML, XML, and HTML or Markdown tables and spreadsheets with zero model calls, and nested documents too: API responses, `docker-compose.yml`, config TOML, XML exports. Without `--schema`, the schema comes from the columns or the tree: `organization` values become `Organization` entities, `orders.customer_id` links to `customers.csv`, `parent_id`, `manager_id` or `reports_to` links rows of its own table (a 6-row `categories.csv` with 4 parents gives 4 `Category` → `Category` `HAS_PARENT` relations), `employees` inside a department become `Employee` entities linked by `HAS_EMPLOYEE`, and `manager: "Alice"` becomes a `MANAGER` relation. A `Weight (g)` column becomes `weight_g` with `unit: g`, and a column that writes `1.5 t` and `300 kg` is read in tonnes. Headings and paragraphs around a table are skipped with a warning. Tables inside HTML, DOCX, PDF, PPTX, HWP, ODT, RTF and EPUB documents read the same way without `--schema`, each citing its page, paragraph or slide. A file declared as CSV or TSV keeps a short row and a long row, skips a title line and a `sep=` line, and gives a blank or repeated header its own name. JSON and JSONL as real pipelines write them read too: a broken or cut-off JSONL line is skipped, `NaN` and `Infinity` become null, `//` and `/* */` comments are ignored, a number past `f64` such as `1e400` stays as written, a document cut off before its closing bracket keeps the records finished before the cut, a repeated key keeps its last value, and a `.json` or `.jsonl` file that reads nowhere fails with the line and column of its first error. `meta.warnings` counts each of those repairs and does not quote a cell:
+You can try it without an API key. From a clone, run it offline and Rust parses CSV, TSV, JSON, JSONL, YAML, TOML, XML, and HTML or Markdown tables and spreadsheets with zero model calls, and nested documents too: API responses, `docker-compose.yml`, config TOML, XML exports. Without `--schema`, the schema comes from the columns or the tree: `organization` values become `Organization` entities, `orders.customer_id` links to `customers.csv`, `parent_id`, `manager_id` or `reports_to` links rows of its own table (a 6-row `categories.csv` with 4 parents gives 4 `Category` → `Category` `HAS_PARENT` relations), `employees` inside a department become `Employee` entities linked by `HAS_EMPLOYEE`, and `manager: "Alice"` becomes a `MANAGER` relation. A cell that lists several values becomes one entity per value, as a JSON array does: `authors` holding `Alice Kim, Bob Lee` (or `;`, `|`, a line break inside a spreadsheet cell) gives two `Author` entities linked by `HAS_AUTHOR`, each citing its own name in the cell, while `Kim, Alice`, `1,200` and `Seoul, Korea` stay one value. A `Weight (g)` column becomes `weight_g` with `unit: g`, and a column that writes `1.5 t` and `300 kg` is read in tonnes. Headings and paragraphs around a table are skipped with a warning. Tables inside HTML, DOCX, PDF, PPTX, HWP, ODT, RTF and EPUB documents read the same way without `--schema`, each citing its page, paragraph or slide. A file declared as CSV or TSV keeps a short row and a long row, skips a title line and a `sep=` line, and gives a blank or repeated header its own name. JSON and JSONL as real pipelines write them read too: a broken or cut-off JSONL line is skipped, `NaN` and `Infinity` become null, `//` and `/* */` comments are ignored, a number past `f64` such as `1e400` stays as written, a document cut off before its closing bracket keeps the records finished before the cut, a repeated key keeps its last value, and a `.json` or `.jsonl` file that reads nowhere fails with the line and column of its first error. `meta.warnings` counts each of those repairs and does not quote a cell:
 
 ```bash
 ontology-anything extract examples/team.csv --offline                                 # schema induced from the columns
@@ -1160,6 +1160,23 @@ It is built to pair with [auto-ontology-mcp](https://github.com/gogoymh/auto-ont
 | Search and export | None | Full-text search, Obsidian vault export, lint |
 
 So merging graphs across documents, incremental updates, schemas that grow with the corpus, a SQLite file or SQL dump used as a store (reading one is just another input), live database connections, and graph storage or querying (Cypher, SPARQL) all live in auto-ontology-mcp or your own store, not here. The server takes direct uploads, the CLI can also fetch a URL, and live streams are out of scope. It ships as a CLI and an API with health probes and Prometheus metrics, not a dashboard.
+
+## Citation
+
+Ontology Anything is chapter I of the [Ontology Trilogy](#the-ontology-trilogy); [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) (II) and [Auto Ontology MCP](https://github.com/gogoymh/auto-ontology-mcp) (III) are cited the same way.
+
+If you use it in your work, please cite it as below. GitHub's **Cite this repository** button gives the same entry from [`CITATION.cff`](CITATION.cff).
+
+```bibtex
+@software{ontologyanything2026,
+  author  = {유, 민형},
+  title   = {Ontology Anything: Turn any data into a verified ontology},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/gogoymh/ontology-anything},
+  license = {Apache-2.0}
+}
+```
 
 ## License
 

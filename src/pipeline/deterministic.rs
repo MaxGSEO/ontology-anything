@@ -58,6 +58,7 @@ fn relation_def(name: &str, source: &str, target: &str) -> RelationTypeDef {
         key_columns: Vec::new(),
         key_name: None,
         label: None,
+        separator: None,
     }
 }
 

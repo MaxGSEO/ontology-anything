@@ -764,6 +764,7 @@ pub fn schema_from_linkml(doc: &Y) -> Result<(OntologySchema, Vec<String>), Stri
                         disjoint_with: Vec::new(),
                         key_columns: Vec::new(),
                         key_name: None,
+                        separator: None,
                     });
                 }
                 range => {
