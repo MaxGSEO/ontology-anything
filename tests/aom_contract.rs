@@ -3233,3 +3233,49 @@ fn an_obsidian_note_is_a_note_source_with_its_vault_path() {
     assert!(without["source"].get("original").is_none());
     assert_eq!(without["meta"]["contract_version"], "1.6");
 }
+
+/// `add_records` has no field for who typed a record (`property_graph`'s `by`, for Meta
+/// Ontology Lean's MOL-132): records a model typed still fit the store's tool schema, carry
+/// no `by` column the store would refuse, and the loss report counts them. Records the
+/// source typed lose nothing.
+#[test]
+fn who_typed_a_record_is_reported_lost_and_never_sent() {
+    use ontology_engine::ir::OntologyIR;
+    use ontology_engine::schema::OutputFormat;
+    use ontology_engine::serializer::loss_report::serialize_with_loss_report;
+
+    let ir = |model: &str, check: &str| -> OntologyIR {
+        let entity = |id: &str, name: &str| {
+            json!({"id": id, "type": "Person", "properties": {"name": name},
+                   "provenance": [{"modality": "text", "evidence": name, "verified": true}],
+                   "lineage": {"source_blake3": "h", "strategy": "s", "models": [model],
+                               "accepted_by": check}})
+        };
+        serde_json::from_value(json!({
+            "meta": {"input_modality": "text", "schema_mode": "strict", "extraction_strategy": "s",
+                     "cache_hit": false, "provider": "p", "model_used": model, "elapsed_ms": 0},
+            "schema": {"entity_types": [{"name": "Person", "keys": ["name"],
+                                         "properties": {"name": {"type": "string"}}}],
+                       "relation_types": []},
+            "entities": [entity("a", "Mina Park"), entity("b", "Ben Cho")],
+            "relations": []
+        }))
+        .unwrap()
+    };
+    let lost = |ir: &OntologyIR| {
+        let (out, report) = serialize_with_loss_report(ir, OutputFormat::AutoOntologyMcp, None);
+        check_contract(&out, "who typed a record");
+        for batch in out["records"].as_array().unwrap() {
+            for row in batch["records"].as_array().unwrap() {
+                assert!(row.get("by").is_none(), "{row}");
+            }
+        }
+        report
+            .losses
+            .iter()
+            .find(|l| l.feature == "entity_typed_by")
+            .map(|l| l.count)
+    };
+    assert_eq!(lost(&ir("gpt", "exact_quote_verifier")), Some(2));
+    assert_eq!(lost(&ir("deterministic", "symbolic_parser")), None);
+}
