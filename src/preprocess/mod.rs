@@ -1,4 +1,6 @@
 pub mod audio;
+pub mod avro;
+pub mod columnar;
 #[cfg(feature = "documents")]
 pub mod document;
 pub mod ffmpeg;
@@ -72,11 +74,34 @@ pub fn detect_modality(
 
     let detected = detect_magic_bytes(data)
         .or_else(|| {
-            parquet::is_parquet(data)
-                .then(|| Ok((Modality::Text, parquet::PARQUET_MIME.to_string())))
+            columnar::sniff(data).map(|k| k.map(|k| (Modality::Text, k.mime().to_string())))
         })
         .or_else(|| detect_document(data, claimed_content_type))
         .transpose()?;
+    // Declared Parquet, Avro or Arrow without its magic bytes: cut off or not that format,
+    // never text for a model.
+    if detected.is_none() {
+        let base = claimed_content_type.map(|c| {
+            c.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase()
+        });
+        if let Some(kind) = base.as_deref().and_then(columnar::Kind::from_mime) {
+            tracing::warn!(
+                format = kind.name(),
+                bytes = data.len(),
+                "declared columnar file without its magic bytes"
+            );
+            return Err(EngineError::InvalidMedia(format!(
+                "{} file is cut off or damaged at byte 0: it does not start with the {} magic bytes ({} bytes read)",
+                kind.name(),
+                kind.magic(),
+                data.len()
+            )));
+        }
+    }
     let claimed_modality = claimed_content_type.and_then(modality_from_mime);
 
     match (detected, claimed_modality) {
@@ -440,6 +465,46 @@ pub struct Prebuilt {
     pub original: Option<String>,
 }
 
+thread_local! {
+    /// The upload being preprocessed on this thread, so a reader that keeps the input
+    /// (Parquet) shares its buffer instead of copying the file.
+    static UPLOAD: std::cell::RefCell<Option<bytes::Bytes>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with `upload` as the buffer [`shared_bytes`] shares from.
+pub fn with_upload<T>(upload: &bytes::Bytes, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<bytes::Bytes>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            UPLOAD.with(|u| *u.borrow_mut() = prev);
+        }
+    }
+    let _reset = Reset(UPLOAD.with(|u| u.borrow_mut().replace(upload.clone())));
+    f()
+}
+
+/// `data` as shared bytes: a view of the upload buffer when `data` lies inside it (no
+/// copy), else a copy (a file decompressed or taken out of an archive).
+pub(crate) fn shared_bytes(data: &[u8]) -> bytes::Bytes {
+    UPLOAD.with(|u| match &*u.borrow() {
+        Some(b)
+            if !data.is_empty()
+                && b.as_ptr() as usize <= data.as_ptr() as usize
+                && data.as_ptr() as usize + data.len() <= b.as_ptr() as usize + b.len() =>
+        {
+            b.slice_ref(data)
+        }
+        _ => {
+            tracing::debug!(
+                bytes = data.len(),
+                "input copied for a reader that keeps it"
+            );
+            bytes::Bytes::copy_from_slice(data)
+        }
+    })
+}
+
 /// Detects the input and preprocesses it into one or more parts.
 pub fn preprocess_parts(
     data: &[u8],
@@ -473,7 +538,7 @@ pub fn preprocess_parts_named(
 /// container (Parquet, SQLite, ZIP, TAR, a compressed stream), a document, or e-mail,
 /// whose parts name their own charsets.
 fn reads_whole_text(mime: &str) -> bool {
-    if mime == parquet::PARQUET_MIME {
+    if columnar::is_columnar_mime(mime) {
         return false;
     }
     #[cfg(feature = "documents")]
@@ -553,8 +618,8 @@ fn detected_parts(
     cfg: &PreprocessingConfig,
     walk: &mut structured::Walk,
 ) -> Result<Vec<LocatedInput>> {
-    if detected_mime == parquet::PARQUET_MIME {
-        return parquet::preprocess_parquet(data, cfg);
+    if let Some(kind) = columnar::Kind::from_mime(&detected_mime) {
+        return columnar::preprocess(data, kind, cfg);
     }
     // RDF data (Turtle, N-Triples, N-Quads, TriG, JSON-LD, RDF/XML) before the JSON and
     // XML tree readers: its triples are the facts.
@@ -717,8 +782,8 @@ fn parts_at(
         claimed_content_type,
         cfg,
         |data, modality, detected_mime| {
-            if detected_mime == parquet::PARQUET_MIME {
-                return parquet::preprocess_parquet(data, cfg);
+            if let Some(kind) = columnar::Kind::from_mime(&detected_mime) {
+                return columnar::preprocess(data, kind, cfg);
             }
             if modality == Modality::Text {
                 if let Some(parts) =

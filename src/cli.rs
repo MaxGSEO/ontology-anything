@@ -92,6 +92,11 @@ pub const INPUT_EXTENSIONS: &[(&str, &str)] = &[
     ("sqlite3", "application/vnd.sqlite3"),
     ("db", "application/vnd.sqlite3"),
     ("parquet", "application/vnd.apache.parquet"),
+    ("avro", "application/vnd.apache.avro"),
+    ("arrow", "application/vnd.apache.arrow.file"),
+    ("feather", "application/vnd.apache.arrow.file"),
+    ("ipc", "application/vnd.apache.arrow.file"),
+    ("arrows", "application/vnd.apache.arrow.stream"),
     ("py", "text/x-python"),
     ("pyi", "text/x-python"),
     ("js", "text/javascript"),
@@ -284,7 +289,8 @@ pub fn is_obsidian_note(path: &Path) -> bool {
 }
 
 /// True when the file at `path` is read without a model, so `--offline` needs no
-/// schema: tables (CSV, TSV, spreadsheets, JSON arrays, JSONL, YAML, Parquet; their schema
+/// schema: tables (CSV, TSV, spreadsheets, JSON arrays, JSONL, YAML, Parquet, Avro, Arrow
+/// and Feather, nested columns included; their schema
 /// is induced from the columns), text tables in `.txt`, `.md`, `.rst`, `.org` or files
 /// without an extension (MySQL, psql, ASCII box, fixed-width, reST, Org, GFM without outer
 /// pipes; told by content, see [`crate::pipeline::grounded_v2::structured::text_tables`]),
@@ -378,6 +384,12 @@ fn bytes_read_without_model(
     if modality != crate::ir::Modality::Text {
         return true;
     }
+    // Parquet, Avro and Arrow are read without a model; a damaged one gets its reader's
+    // error (where it breaks), not a request for a schema.
+    if crate::preprocess::columnar::is_columnar_mime(&mime) {
+        debug!(mime, "offline input check: columnar data");
+        return true;
+    }
     if crate::preprocess::structured::compressed_codec(&mime).is_some() {
         let limits = oa_convert::archive::ZipLimits::default();
         if depth >= limits.max_depth {
@@ -446,7 +458,8 @@ fn bytes_read_without_model(
 }
 
 /// Types a file of flat tables may have (CSV, TSV, spreadsheets, JSON arrays, JSON
-/// Lines, YAML lists, Parquet), compressed or not: the ones worth reading to find out.
+/// Lines, YAML lists, Parquet, Avro, Arrow), compressed or not: the ones worth reading to
+/// find out.
 #[cfg(feature = "documents")]
 const TABLE_MIMES: &[&str] = &[
     "text/csv",
@@ -458,6 +471,9 @@ const TABLE_MIMES: &[&str] = &[
     "application/vnd.oasis.opendocument.spreadsheet",
     "application/vnd.ms-excel",
     "application/vnd.apache.parquet",
+    "application/vnd.apache.avro",
+    "application/vnd.apache.arrow.file",
+    "application/vnd.apache.arrow.stream",
 ];
 
 /// True when the file's name says it may hold flat tables (see [`table_file`]); cheap,
