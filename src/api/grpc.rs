@@ -179,9 +179,12 @@ impl OntologyService for GrpcOntologyService {
                     if !meta.content_type.is_empty() {
                         content_type = Some(meta.content_type);
                     }
-                    match parse_grpc_options(&meta.options_json)
-                        .and_then(|o| with_encoding(o, &meta.encoding))
-                    {
+                    // A `match`, not `and_then`: clippy flags a closure returning `Status`.
+                    let parsed = match parse_grpc_options(&meta.options_json) {
+                        Ok(o) => with_encoding(o, &meta.encoding),
+                        Err(e) => Err(e),
+                    };
+                    match parsed {
                         Ok(o) => options = o,
                         Err(e) => {
                             drop(file);
