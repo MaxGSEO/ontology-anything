@@ -3,7 +3,7 @@
   "description": "Turn any file into a verified ontology: entities and relations with provenance for every fact.",
   "version": "0.1.0",
   "author": {
-    "name": "gogoymh"
+    "name": "Minhyeong Yu"
   },
   "homepage": "https://github.com/gogoymh/ontology-anything",
   "repository": "https://github.com/gogoymh/ontology-anything",

@@ -125,3 +125,33 @@ fn citation_section_names_the_trilogy_chapter() {
     assert!(section.contains("**Cite this repository**"));
     assert!(section.contains("[`CITATION.cff`](CITATION.cff)"));
 }
+
+/// Every citation names the author by the English name "Minhyeong Yu" and nothing else:
+/// no Hangul name, user ID, alias or affiliation in CITATION.cff, the README BibTeX or the
+/// Claude plugin manifest.
+#[test]
+fn citations_name_the_author_in_english_only() {
+    let readme = read("README.md");
+    let (_, _, bib) = bibtex(citation_section(&readme));
+    assert_eq!(bib["author"], "Yu, Minhyeong");
+
+    let cff: serde_yaml::Value = serde_yaml::from_str(&read("CITATION.cff")).unwrap();
+    let authors = cff["authors"].as_sequence().expect("CITATION.cff authors");
+    assert_eq!(authors.len(), 1, "one author: {authors:?}");
+    let author = authors[0].as_mapping().expect("author is a mapping");
+    let keys: Vec<&str> = author.keys().filter_map(|k| k.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["family-names", "given-names"],
+        "no alias or affiliation"
+    );
+    assert_eq!(authors[0]["family-names"].as_str(), Some("Yu"));
+    assert_eq!(authors[0]["given-names"].as_str(), Some("Minhyeong"));
+
+    let plugin: serde_json::Value =
+        serde_json::from_str(&read(".claude-plugin/plugin.json")).unwrap();
+    assert_eq!(
+        plugin["author"],
+        serde_json::json!({"name": "Minhyeong Yu"})
+    );
+}
