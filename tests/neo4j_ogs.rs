@@ -462,9 +462,13 @@ fn loss_report_lists_ogs_per_feature() {
         let got = feat(name);
         assert_eq!((got.kept, got.total, got.native), want, "{name}");
     }
-    // The model carries what the CSV files cannot: inheritance and the relation rules.
-    assert!(r.preserves_inheritance, "{r:?}");
-    for kept in [
+    // Neo4j reads its own fields only. Rules the model holds only in
+    // `extensions.custom.ontology_anything` are losses that name the extension, not
+    // preserved features (MOL-122, meta-ontology-lean bb1b0c3f): relation inheritance
+    // and the relation rules.
+    assert!(!r.preserves_inheritance, "{r:?}");
+    assert_eq!((r.inheritance.kept, r.inheritance.total), (3, 4), "{r:?}");
+    for lost in [
         "disjoint_with",
         "symmetric",
         "transitive",
@@ -472,8 +476,20 @@ fn loss_report_lists_ogs_per_feature() {
         "property_chain",
     ] {
         assert!(
-            r.preserved_features.iter().any(|f| f == kept),
-            "{kept}: {r:?}"
+            !r.preserved_features.iter().any(|f| f == lost),
+            "{lost}: {r:?}"
+        );
+        let item = r
+            .losses
+            .iter()
+            .find(|l| l.feature == lost)
+            .unwrap_or_else(|| panic!("{lost} not lost: {r:?}"));
+        assert_eq!(item.severity, "info", "{lost}");
+        assert!(
+            item.reason
+                .contains("kept only in extensions.custom.ontology_anything"),
+            "{lost}: {}",
+            item.reason
         );
     }
 

@@ -8,6 +8,16 @@
 //! serialized output back (JSON formats by structure, text formats fact by fact) and
 //! says how many of them survived (`kept` of `total`). A format that drops one location
 //! of one fact is not lossless.
+//!
+//! A superseded or retracted fact counts as kept only when the output does not read it
+//! as current: Turtle and JSON-LD are read back for a direct triple (edge) of each such
+//! relation, which RDF takes as current whatever an `rdf:Statement` about it says. Schema
+//! rules count as kept only when the format's own readers read them: a rule that only a
+//! side block holds (`extensions.custom.ontology_anything` of a Neo4j OGS model, the
+//! JSON-LD `schema` literal) is listed in `losses` with `info` severity and a reason that
+//! names the block, and the run's `meta` never counts. Meta Ontology Lean's
+//! `meta-ontology oa-loss` (MOL-122, meta-ontology-lean bb1b0c3f) checks these claims
+//! against its own readers.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -129,6 +139,9 @@ struct Seen {
     props: HashSet<String>,
     /// The output says whether the fact is superseded or retracted.
     status: bool,
+    /// The output also asserts the relation as a plain current triple or edge (Turtle,
+    /// JSON-LD), which RDF reads as current whatever its statement says.
+    asserted: bool,
 }
 
 impl Seen {
@@ -184,6 +197,9 @@ struct Facts {
     rels: Vec<Seen>,
     /// `(is relation type, type, parent)` links found in the output's schema.
     links: HashSet<(bool, String, String)>,
+    /// Links only a side block holds, which the format's readers skip (`neo4j_csv`:
+    /// `extensions.custom.ontology_anything`).
+    side_links: HashSet<(bool, String, String)>,
 }
 
 impl Facts {
@@ -192,6 +208,7 @@ impl Facts {
             ents: (0..ir.entities.len()).map(|_| Seen::default()).collect(),
             rels: (0..ir.relations.len()).map(|_| Seen::default()).collect(),
             links: HashSet::new(),
+            side_links: HashSet::new(),
         }
     }
 }
@@ -275,18 +292,73 @@ fn local_name(iri: &str) -> &str {
     iri.rsplit([':', '#', '/']).next().unwrap_or(iri)
 }
 
+/// JSON-LD term expansion as far as this crate's documents need it: a context term
+/// (`{"@id": ...}` or a string), a `prefix:local` name, an absolute IRI, else `@vocab`.
+fn expand_term(ctx: Option<&serde_json::Map<String, Value>>, key: &str) -> String {
+    let entry = ctx.and_then(|c| c.get(key));
+    if let Some(id) = entry.and_then(|e| e.get("@id").or(Some(e)).and_then(Value::as_str)) {
+        return id.to_string();
+    }
+    if let Some((p, rest)) = key.split_once(':') {
+        if let Some(ns) = ctx.and_then(|c| c.get(p)).and_then(Value::as_str) {
+            return format!("{ns}{rest}");
+        }
+        return key.to_string();
+    }
+    let vocab = ctx
+        .and_then(|c| c.get("@vocab"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    format!("{vocab}{key}")
+}
+
+/// The `@id` of a JSON-LD reference (`{"@id": ...}`) or a plain string.
+fn ref_id(v: &Value) -> Option<&str> {
+    v.get("@id").and_then(Value::as_str).or_else(|| v.as_str())
+}
+
+/// Whether JSON-LD node `node` states `predicate` with object `object` as a direct edge.
+fn json_ld_asserts(
+    ctx: Option<&serde_json::Map<String, Value>>,
+    node: &serde_json::Map<String, Value>,
+    predicate: &str,
+    object: &str,
+) -> bool {
+    node.iter().any(|(k, val)| {
+        !k.starts_with('@')
+            && expand_term(ctx, k) == predicate
+            && match val {
+                Value::Array(items) => items.iter().any(|x| ref_id(x) == Some(object)),
+                other => ref_id(other) == Some(object),
+            }
+    })
+}
+
 fn read_json_ld(ir: &OntologyIR, v: &Value, f: &mut Facts) {
     let ents = index(ir.entities.iter().map(|e| e.id.as_str()));
     let rels = index(ir.relations.iter().map(|r| r.id.as_str()));
-    for node in v
+    let ctx = v.get("@context").and_then(Value::as_object);
+    let graph: Vec<&serde_json::Map<String, Value>> = v
         .get("@graph")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-    {
-        let Some(obj) = node.as_object() else {
-            continue;
-        };
+        .filter_map(Value::as_object)
+        .collect();
+    let by_iri: HashMap<&str, Vec<&serde_json::Map<String, Value>>> = {
+        let mut m: HashMap<&str, Vec<_>> = HashMap::new();
+        for n in &graph {
+            if n.get("@type").and_then(Value::as_str) == Some("rdf:Statement") {
+                continue;
+            }
+            if let Some(id) = n.get("@id").and_then(Value::as_str) {
+                m.entry(id).or_default().push(*n);
+            }
+        }
+        m
+    };
+    for obj in graph {
+        let mut asserted = false;
         let targets: Vec<&mut Seen> = if let Some(idx) = obj
             .get("entity_id")
             .and_then(Value::as_str)
@@ -307,6 +379,19 @@ fn read_json_ld(ir: &OntologyIR, v: &Value, f: &mut Facts) {
             else {
                 continue;
             };
+            // The triple this statement is about, also asserted on its subject's node?
+            let part = |k: &str| obj.get(k).and_then(ref_id);
+            if let (Some(s), Some(p), Some(o)) = (
+                part("rdf:subject"),
+                part("rdf:predicate"),
+                part("rdf:object"),
+            ) {
+                asserted = by_iri
+                    .get(s)
+                    .into_iter()
+                    .flatten()
+                    .any(|n| json_ld_asserts(ctx, n, p, o));
+            }
             let set: HashSet<usize> = idx.iter().copied().collect();
             f.rels
                 .iter_mut()
@@ -336,6 +421,7 @@ fn read_json_ld(ir: &OntologyIR, v: &Value, f: &mut Facts) {
             }
             seen.props.extend(obj.keys().cloned());
             seen.status |= obj.contains_key("fact_status");
+            seen.asserted |= asserted;
         }
     }
 }
@@ -526,6 +612,32 @@ fn read_turtle(ir: &OntologyIR, text: &str, f: &mut Facts) {
     }
     let sub_class = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
     let sub_property = "http://www.w3.org/2000/01/rdf-schema#subPropertyOf";
+    // What each statement is about: `rdf:subject`, `rdf:predicate`, `rdf:object`.
+    let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+    let mut about: HashMap<&str, [Option<&str>; 3]> = HashMap::new();
+    let mut all: HashSet<(&str, &str, &str)> = HashSet::with_capacity(triples.len());
+    for (s, p, o) in &triples {
+        all.insert((s.as_str(), p.as_str(), o.as_str()));
+        let slot = match p.strip_prefix(rdf) {
+            Some("subject") => 0,
+            Some("predicate") => 1,
+            Some("object") => 2,
+            _ => continue,
+        };
+        about.entry(s.as_str()).or_default()[slot] = Some(o.as_str());
+    }
+    for (stmt, [s, p, o]) in &about {
+        let (Some(s), Some(p), Some(o), Some(targets)) = (s, p, o, subjects.get(*stmt)) else {
+            continue;
+        };
+        if all.contains(&(*s, *p, *o)) {
+            for &(is_rel, i) in targets {
+                if is_rel {
+                    f.rels[i].asserted = true;
+                }
+            }
+        }
+    }
     for (s, p, o) in &triples {
         if p == sub_class || p == sub_property {
             if let (Some(a), Some(b)) = (s.strip_prefix(&oa_ns), o.strip_prefix(&oa_ns)) {
@@ -721,19 +833,31 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
     rows
 }
 
+/// `(is relation type, type, parent)` of every `subclass_of` link of a schema.
+fn schema_links(s: &crate::schema::OntologySchema) -> HashSet<(bool, String, String)> {
+    let ents = s
+        .entity_types
+        .iter()
+        .filter_map(|e| Some((false, e.name.clone(), e.subclass_of.clone()?)));
+    let rels = s
+        .relation_types
+        .iter()
+        .filter_map(|r| Some((true, r.name.clone(), r.subclass_of.clone()?)));
+    ents.chain(rels).collect()
+}
+
 fn read_neo4j(ir: &OntologyIR, v: &Value, f: &mut Facts) {
-    if let Some((schema, _)) =
-        ogs_text(v).and_then(|t| crate::schema::ogs::schema_from_ogs_text(t).ok())
-    {
-        for e in &schema.entity_types {
-            if let Some(p) = &e.subclass_of {
-                f.links.insert((false, e.name.clone(), p.clone()));
-            }
+    // Only Neo4j's own fields count; `extensions.custom.ontology_anything` (which Neo4j
+    // does not read) is noted as a side block.
+    if let Some(text) = ogs_text(v) {
+        if let Ok(native) = crate::schema::ogs::native_schema_from_ogs_text(text) {
+            f.links = schema_links(&native);
         }
-        for r in &schema.relation_types {
-            if let Some(p) = &r.subclass_of {
-                f.links.insert((true, r.name.clone(), p.clone()));
-            }
+        if let Ok((full, _)) = crate::schema::ogs::schema_from_ogs_text(text) {
+            f.side_links = schema_links(&full)
+                .into_iter()
+                .filter(|l| !f.links.contains(l))
+                .collect();
         }
     }
     let files = v.get("files").unwrap_or(v);
@@ -908,6 +1032,123 @@ fn count_facts<'a>(
     }
 }
 
+/// What a format's readers read of an output, searched for schema rules, and the side
+/// block (text, where it is) that only this engine reads back.
+struct RuleTexts {
+    native: String,
+    side: Option<(String, &'static str)>,
+}
+
+/// Drops `extensions` blocks at any depth: Neo4j reads none of them.
+fn strip_extensions(v: &mut Value) {
+    match v {
+        Value::Object(m) => {
+            m.remove("extensions");
+            m.values_mut().for_each(strip_extensions);
+        }
+        Value::Array(a) => a.iter_mut().for_each(strip_extensions),
+        _ => {}
+    }
+}
+
+/// A text format's body without the run's meta: the Turtle `oa:ExtractionRun` block,
+/// GraphML graph-level `g_` keys and data, Mermaid `%% meta.` comments.
+fn without_meta(format: OutputFormat, text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_run = false;
+    for line in text.lines() {
+        let t = line.trim_start();
+        let skip = match format {
+            OutputFormat::Turtle => {
+                if t.starts_with("[] a oa:ExtractionRun") {
+                    in_run = true;
+                }
+                let was = in_run;
+                if in_run && t.ends_with(" .") {
+                    in_run = false;
+                }
+                was
+            }
+            OutputFormat::GraphMl => {
+                t.starts_with("<data key=\"g_") || t.starts_with("<key id=\"g_")
+            }
+            OutputFormat::Mermaid => t.starts_with("%% meta."),
+            _ => false,
+        };
+        if !skip {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The texts the schema-rule checks search (see [`RuleTexts`]). The run's `meta` is never
+/// searched: warnings that name a rule are no rule.
+fn rule_texts(format: OutputFormat, output: &Value) -> RuleTexts {
+    match format {
+        OutputFormat::Turtle | OutputFormat::GraphMl | OutputFormat::Mermaid => RuleTexts {
+            native: text_of(output)
+                .map(|t| without_meta(format, t))
+                .unwrap_or_default(),
+            side: None,
+        },
+        OutputFormat::Neo4jCsv => {
+            let files = output.get("files").unwrap_or(output);
+            let file = |name: &str| files.get(name).and_then(Value::as_str).unwrap_or("");
+            let ogs = ogs_text(output).unwrap_or_default();
+            let mut native_ogs: Value = serde_json::from_str(ogs).unwrap_or(Value::Null);
+            strip_extensions(&mut native_ogs);
+            RuleTexts {
+                native: [
+                    file(super::neo4j_csv::NODES_FILE),
+                    file(super::neo4j_csv::RELATIONSHIPS_FILE),
+                    &native_ogs.to_string(),
+                ]
+                .concat(),
+                side: Some((
+                    ogs.to_string(),
+                    "extensions.custom.ontology_anything of schema.ogs.json, which Neo4j does not read",
+                )),
+            }
+        }
+        OutputFormat::JsonLd => {
+            let (native, side) = json_without(output, "schema");
+            RuleTexts {
+                native,
+                side: side.map(|s| {
+                    (
+                        s,
+                        "the `schema` JSON literal (`@json`), which RDF readers keep as one opaque value",
+                    )
+                }),
+            }
+        }
+        OutputFormat::PropertyGraph | OutputFormat::AutoOntologyMcp => RuleTexts {
+            native: json_without(output, "meta").0,
+            side: None,
+        },
+    }
+}
+
+/// `output` as JSON text without its top-level `meta` and `key`, and the text of `key`.
+fn json_without(output: &Value, key: &str) -> (String, Option<String>) {
+    let Some(m) = output.as_object() else {
+        return (output.to_string(), None);
+    };
+    let mut out = String::from("{");
+    for (k, v) in m.iter().filter(|(k, _)| *k != "meta" && *k != key) {
+        if out.len() > 1 {
+            out.push(',');
+        }
+        out.push_str(&Value::String(k.clone()).to_string());
+        out.push(':');
+        out.push_str(&v.to_string());
+    }
+    out.push('}');
+    (out, m.get(key).map(Value::to_string))
+}
+
 /// Computes a [`LossReport`] by inspecting both the source `ir` and the serialized `output`
 /// (a format's JSON, a text format's envelope, or the bare text of a text format).
 pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value) -> LossReport {
@@ -953,25 +1194,51 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         norm,
         &mut c,
     );
-    let mut fact_status = Kept::default();
-    for (has, seen) in ir
-        .entities
+    // A superseded or retracted fact is kept when the output says so and does not also
+    // assert it as current. A plain triple is fine when a current fact states the same.
+    let current: HashSet<(&str, &str, &str)> = ir
+        .relations
         .iter()
-        .map(|e| e.status.is_some())
-        .zip(&facts.ents)
-        .chain(
-            ir.relations
-                .iter()
-                .map(|r| r.status.is_some())
-                .zip(&facts.rels),
-        )
-    {
-        if has {
+        .filter(|r| r.status.is_none())
+        .map(|r| {
+            (
+                r.source_id.as_str(),
+                r.relation_type.as_str(),
+                r.target_id.as_str(),
+            )
+        })
+        .collect();
+    let mut fact_status = Kept::default();
+    let mut read_as_current = 0usize;
+    for (e, seen) in ir.entities.iter().zip(&facts.ents) {
+        if e.status.is_some() {
             fact_status.total += 1;
             fact_status.kept += usize::from(seen.status);
         }
     }
+    for (r, seen) in ir.relations.iter().zip(&facts.rels) {
+        if r.status.is_none() {
+            continue;
+        }
+        fact_status.total += 1;
+        let twin = current.contains(&(
+            r.source_id.as_str(),
+            r.relation_type.as_str(),
+            r.target_id.as_str(),
+        ));
+        if seen.asserted && !twin {
+            read_as_current += 1;
+            tracing::warn!(
+                format = fmt,
+                relation = %r.id,
+                "loss report: a superseded or retracted relation is also asserted as a current triple"
+            );
+        } else {
+            fact_status.kept += usize::from(seen.status);
+        }
+    }
     let mut inheritance = Kept::default();
+    let mut inheritance_side = 0usize;
     let links = ir
         .schema
         .entity_types
@@ -997,13 +1264,18 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
             v
         };
         let parents = forms(parent);
-        let found = forms(name).into_iter().any(|n| {
-            parents
-                .iter()
-                .any(|p| facts.links.contains(&(is_rel, n.clone(), p.clone())))
-        });
-        if found {
+        let names = forms(name);
+        let found_in = |set: &HashSet<(bool, String, String)>| {
+            names.iter().any(|n| {
+                parents
+                    .iter()
+                    .any(|p| set.contains(&(is_rel, n.clone(), p.clone())))
+            })
+        };
+        if found_in(&facts.links) {
             inheritance.kept += 1;
+        } else if found_in(&facts.side_links) {
+            inheritance_side += 1;
         }
     }
     tracing::info!(
@@ -1016,16 +1288,17 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         temporal_total = c.temporal.total,
         inheritance_kept = inheritance.kept,
         inheritance_total = inheritance.total,
+        inheritance_side_only = inheritance_side,
         status_kept = fact_status.kept,
         status_total = fact_status.total,
+        status_read_as_current = read_as_current,
         "loss report: facts counted"
     );
 
     let ogs_model = (format == OutputFormat::Neo4jCsv)
         .then(|| ogs_text(output))
         .flatten();
-    // The OGS model is a JSON string inside the envelope: its own text is searched too.
-    let raw = output.to_string() + ogs_model.unwrap_or_default();
+    let texts = rule_texts(format, output);
     let disjoint_count = ir
         .schema
         .entity_types
@@ -1086,20 +1359,35 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
     check(
         "fact_status",
         fact_status,
-        format!(
-            "{fmt} format dropped the superseded / retracted status of {} of {} facts, so they read as current",
-            fact_status.missing(),
-            fact_status.total
-        ),
+        if read_as_current > 0 {
+            format!(
+                "{fmt} format reads {} of {} superseded / retracted facts as current ({read_as_current} asserted as plain triples beside their rdf:Statement)",
+                fact_status.missing(),
+                fact_status.total
+            )
+        } else {
+            format!(
+                "{fmt} format dropped the superseded / retracted status of {} of {} facts, so they read as current",
+                fact_status.missing(),
+                fact_status.total
+            )
+        },
     );
     check(
         "inheritance",
         inheritance,
-        format!(
-            "{fmt} format does not encode {} of {} schema subclass_of / subPropertyOf links",
-            inheritance.missing(),
-            inheritance.total
-        ),
+        match (inheritance_side, &texts.side) {
+            (n, Some((_, place))) if n > 0 => format!(
+                "{fmt} format does not encode {} of {} schema subclass_of / subPropertyOf links in fields its readers read; {n} of them are kept only in {place}",
+                inheritance.missing(),
+                inheritance.total
+            ),
+            _ => format!(
+                "{fmt} format does not encode {} of {} schema subclass_of / subPropertyOf links",
+                inheritance.missing(),
+                inheritance.total
+            ),
+        },
     );
     check(
         "provenance_locators",
@@ -1145,20 +1433,51 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         }
     }
 
-    // Check disjointness preservation
-    if disjoint_count > 0 {
-        let has_disjoint = raw.contains("disjoint_with") || raw.contains("disjointWith");
-        if has_disjoint {
-            preserved.push("disjoint_with".into());
+    // A rule counts as kept only when the text the format's readers read has it; one only
+    // a side block holds is an `info` loss that names the block.
+    let mut rule = |feature: &str, count: usize, marks: &[&str], axiom: &str| {
+        if count == 0 {
+            return;
+        }
+        let native = marks.iter().any(|m| texts.native.contains(m));
+        let side = texts
+            .side
+            .as_ref()
+            .filter(|(t, _)| !native && marks.iter().any(|m| t.contains(m)));
+        tracing::debug!(
+            format = fmt,
+            feature,
+            count,
+            native,
+            side_only = side.is_some(),
+            "loss report: rule checked"
+        );
+        if native {
+            preserved.push(feature.into());
+        } else if let Some((_, place)) = side {
+            losses.push(LossItem {
+                feature: feature.into(),
+                count,
+                severity: "info".into(),
+                reason: format!(
+                    "{fmt} format does not carry {axiom} in fields its readers read: kept only in {place}"
+                ),
+            });
         } else {
             losses.push(LossItem {
-                feature: "disjoint_with".into(),
-                count: disjoint_count,
+                feature: feature.into(),
+                count,
                 severity: "warning".into(),
-                reason: format!("{fmt} format does not carry owl:disjointWith axioms"),
+                reason: format!("{fmt} format does not carry {axiom}"),
             });
         }
-    }
+    };
+    rule(
+        "disjoint_with",
+        disjoint_count,
+        &["\"disjoint_with\"", "disjointWith"],
+        "owl:disjointWith axioms",
+    );
 
     // Relation rules: `disjoint_with` on relation types (`owl:propertyDisjointWith`),
     // `property_chain` (`owl:propertyChainAxiom`), `asymmetric` (`owl:AsymmetricProperty`),
@@ -1226,24 +1545,12 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         ),
     ];
     for (feature, count, marks, axiom) in relation_rules {
-        if count == 0 {
-            continue;
-        }
-        if marks.iter().any(|m| raw.contains(m)) {
-            preserved.push(feature.into());
-        } else {
-            losses.push(LossItem {
-                feature: feature.into(),
-                count,
-                severity: "warning".into(),
-                reason: format!("{fmt} format does not carry {axiom}"),
-            });
-        }
+        rule(feature, count, &marks, axiom);
     }
 
     // Check held facts preservation
     if held_count > 0 {
-        let has_held = raw.contains("\"held\"") || raw.contains("held_facts");
+        let has_held = texts.native.contains("\"held\"") || texts.native.contains("held_facts");
         if has_held {
             preserved.push("held_facts".into());
         } else {
@@ -1260,7 +1567,7 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
 
     // Check proposed_extensions preservation
     if ext_count > 0 {
-        if raw.contains("proposed_extensions") {
+        if texts.native.contains("proposed_extensions") {
             preserved.push("proposed_extensions".into());
         } else {
             losses.push(LossItem {
@@ -1343,6 +1650,23 @@ mod tests {
         assert_eq!(rows[0], vec!["a", "b"]);
         assert_eq!(rows[1], vec!["x,1", "say \"hi\"\nok"]);
         assert_eq!(rows[2], vec!["", ""]);
+    }
+
+    #[test]
+    fn rule_texts_skip_the_runs_meta_and_name_side_blocks() {
+        let ttl = "@prefix oa: <urn:x:vocab:> .\n\n[] a oa:ExtractionRun ;\n    oa:warnings \"owl:SymmetricProperty not read\" .\n\noa:knows a owl:ObjectProperty .\n";
+        let t = rule_texts(OutputFormat::Turtle, &Value::String(ttl.into()));
+        assert!(!t.native.contains("SymmetricProperty"), "{}", t.native);
+        assert!(t.native.contains("oa:knows a owl:ObjectProperty"));
+        let mmd = "graph LR\n%% meta.warnings: [\"inverseOf\"]\n  n_a --> n_b\n";
+        let t = rule_texts(OutputFormat::Mermaid, &Value::String(mmd.into()));
+        assert!(!t.native.contains("inverseOf") && t.native.contains("n_a --> n_b"));
+        let ld = serde_json::json!({"@graph": [], "meta": {"warnings": ["\"symmetric\""]},
+            "schema": {"relation_types": [{"name": "R", "disjoint_with": ["S"]}]}});
+        let t = rule_texts(OutputFormat::JsonLd, &ld);
+        assert_eq!(t.native, r#"{"@graph":[]}"#);
+        let (side, place) = t.side.expect("schema literal");
+        assert!(side.contains("\"disjoint_with\"") && place.contains("`schema`"));
     }
 
     #[test]

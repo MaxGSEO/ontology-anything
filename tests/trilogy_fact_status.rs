@@ -446,6 +446,8 @@ async fn statuses_reach_the_property_graph_and_the_loss_report() {
         json!({"kept": 3, "total": 3})
     );
 
+    // Turtle and JSON-LD keep the ended PAID_FROM only as an `rdf:Statement`: a plain
+    // triple would read as current in RDF whatever the statement says (MOL-122).
     for format in [OutputFormat::Turtle, OutputFormat::JsonLd] {
         let out = extract(&engine, EXPENSES, format).await;
         let report = &out["meta"]["loss_report"];
@@ -455,6 +457,22 @@ async fn statuses_reach_the_property_graph_and_the_loss_report() {
             "{format:?}"
         );
     }
+    let ld = extract(&engine, EXPENSES, OutputFormat::JsonLd).await;
+    let graph = ld["@graph"].as_array().unwrap();
+    let ended = graph
+        .iter()
+        .find(|n| n["@type"] == "rdf:Statement" && n["fact_status"] == "superseded")
+        .expect("the ended PAID_FROM is a statement");
+    let (s, o) = (&ended["rdf:subject"]["@id"], &ended["rdf:object"]["@id"]);
+    // The old and the corrected rent share one IRI: every node of it counts.
+    let accounts: Vec<&Value> = graph
+        .iter()
+        .filter(|n| &n["@id"] == s && n["@type"] != "rdf:Statement")
+        .flat_map(|n| n["paid_from"].as_array().into_iter().flatten())
+        .map(|x| &x["@id"])
+        .collect();
+    assert_eq!(accounts.len(), 1, "{accounts:?}");
+    assert_ne!(accounts[0], o, "the ended account is no direct edge");
     let graphml = extract(&engine, EXPENSES, OutputFormat::GraphMl).await;
     let report = &graphml["meta"]["loss_report"];
     assert_eq!(report["fact_status"]["total"], 3);
