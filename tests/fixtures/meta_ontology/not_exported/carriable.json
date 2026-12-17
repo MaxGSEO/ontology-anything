@@ -1,0 +1,52 @@
+{
+  "synthesized_count": 0,
+  "all_subsumptions_verified": true,
+  "concepts": [],
+  "ontology_anything_schema": {
+    "name": "meta_ontology_shared_schema",
+    "version": "0.1.0",
+    "description": "Verified shared schema exported by meta-ontology for Ontology Anything (--schema).",
+    "entity_types": [
+      {
+        "name": "Agent",
+        "iri": "urn:meta-ontology:kin/Agent",
+        "description": "Entity type from kin.",
+        "attributes": [{"required": true, "name": "name", "is_key": true, "data_type": "string"}]
+      },
+      {
+        "name": "Person",
+        "subclass_of": "Agent",
+        "disjoint_with": ["Organization"],
+        "iri": "urn:meta-ontology:kin/Person",
+        "description": "Entity type from kin.",
+        "attributes": [
+          {"required": true, "name": "name", "is_key": true, "data_type": "string"},
+          {"required": false, "name": "status", "data_type": "string", "enum_values": ["active", "retired"]}
+        ]
+      },
+      {
+        "name": "Organization",
+        "subclass_of": "Agent",
+        "iri": "urn:meta-ontology:kin/Organization",
+        "description": "Entity type from kin.",
+        "attributes": [{"required": true, "name": "name", "is_key": true, "data_type": "string"}]
+      }
+    ],
+    "relation_types": [
+      {"name": "HAS_PARENT", "source": "Person", "target": "Person", "cardinality": "many_to_one"},
+      {"name": "HAS_MOTHER", "source": "Person", "target": "Person", "subclass_of": "HAS_PARENT"},
+      {"name": "HAS_FATHER", "source": "Person", "target": "Person", "subclass_of": "HAS_PARENT"},
+      {"name": "MEMBER_OF", "source": "Person", "target": "Organization"}
+    ],
+    "constraints": [
+      {"kind": "relation_count", "target": "Person", "params": {"relation": "MEMBER_OF", "min": 1}}
+    ]
+  },
+  "not_exported": {
+    "carries": ["dom", "rng", "key", "irrefl", "symm", "trans", "inv", "disjProp", "chain", "diffInd"],
+    "not_carried": {},
+    "written_as_any": [],
+    "without_relation_type": [],
+    "domain_or_range_only": []
+  }
+}

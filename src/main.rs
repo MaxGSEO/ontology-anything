@@ -574,16 +574,16 @@ async fn serve() -> AnyResult<ExitCode> {
 }
 
 async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
-    let (schema, schema_warnings, schema_derived_from) = match args.schema.as_deref() {
+    let (schema, schema_warnings, origin) = match args.schema.as_deref() {
         Some(p) => {
-            let (s, w, lineage) = cli::load_schema_with_lineage(p)?;
+            let (s, w, origin) = cli::load_schema_with_lineage(p)?;
             // Rules the schema could not hold are said here too, not only in `meta.warnings`.
             for w in &w {
                 eprintln!("warning: {w}");
             }
-            (Some(s), w, lineage)
+            (Some(s), w, origin)
         }
-        None => (None, Vec::new(), None),
+        None => (None, Vec::new(), Default::default()),
     };
     let open = args.mode == Some(Mode::Open);
     if open && args.check_direction {
@@ -673,7 +673,8 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
         verifier: String::new(),
         source_tags: args.source_tags.iter().cloned().collect(),
         schema_warnings,
-        schema_derived_from,
+        schema_derived_from: origin.derived_from,
+        schema_not_exported: origin.not_exported,
         check_direction: args.check_direction,
         execution_mode: args.execution_mode.map(CliExecutionMode::into_mode),
         verification_level: args
@@ -1642,6 +1643,7 @@ async fn extract_dir_merged(
     let source_uri = options.source_uri.clone();
     let schema_warnings = options.schema_warnings.clone();
     let schema_derived_from = options.schema_derived_from.clone();
+    let schema_not_exported = options.schema_not_exported.clone();
     let verification_level = options.verification_level.take();
     let verification_policy = options.verification_policy;
     let user_schema = options.ontology_schema.clone();
@@ -1890,6 +1892,9 @@ async fn extract_dir_merged(
     }
     if schema_derived_from.is_some() {
         merged.meta.schema_derived_from = schema_derived_from.clone();
+    }
+    if schema_not_exported.is_some() {
+        merged.meta.schema_not_exported = schema_not_exported.clone();
     }
     if !source_tags.is_empty() {
         merged.meta.source_tags = source_tags.clone();

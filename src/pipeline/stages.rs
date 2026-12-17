@@ -206,6 +206,7 @@ impl ExtractionStrategy for ComposableStrategy {
                 source_encoding_method: None,
                 entity_typing: None,
                 schema_derived_from: None,
+                schema_not_exported: None,
                 input_modality: input.modality,
                 schema_mode: options.schema_mode,
                 extraction_strategy: self.name.clone(),

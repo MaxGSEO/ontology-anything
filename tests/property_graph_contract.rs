@@ -1111,3 +1111,58 @@ fn mol_kernel_budget_bounds_match_kernel_ok() {
     assert!(cw(250, 9).kernel_ok()); // 250 x 10 = 2500
     assert!(!cw(251, 9).kernel_ok());
 }
+
+/// Meta Ontology Lean's `not_exported` block (MOL-121) reaches `meta.schema_not_exported`
+/// as written, so MOL's `roundtrip` and auto-ontology-mcp see every stated loss. Like
+/// `schema_derived_from`, the key appears only when the schema had the block, and the
+/// contract version stays 1.4 either way.
+#[test]
+fn schema_not_exported_reaches_meta_only_when_the_schema_has_it() {
+    let fixture = "tests/fixtures/meta_ontology/not_exported/concepts.json";
+    let concepts: Value = serde_json::from_str(
+        &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(fixture))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(CONTRACT_VERSION, "1.4");
+
+    let out = extract(&[
+        "examples/team.csv",
+        "--schema",
+        fixture,
+        "-f",
+        "property_graph",
+    ]);
+    let meta = &out["meta"];
+    assert_eq!(meta["contract"], CONTRACT);
+    assert_eq!(meta["contract_version"], "1.4");
+    assert_eq!(
+        meta["schema_not_exported"], concepts["not_exported"],
+        "{meta}"
+    );
+    assert_eq!(
+        meta["schema_not_exported"]["not_carried"],
+        serde_json::json!({"disj": 2, "maxCard": 2, "sub": 5})
+    );
+
+    // The same schema without the block: no key, same version.
+    let dir = tempfile::tempdir().unwrap();
+    let plain = dir.path().join("concepts.json");
+    let mut without = concepts.clone();
+    without.as_object_mut().unwrap().remove("not_exported");
+    std::fs::write(&plain, without.to_string()).unwrap();
+    let out = extract(&[
+        "examples/team.csv",
+        "--schema",
+        plain.to_str().unwrap(),
+        "-f",
+        "property_graph",
+    ]);
+    assert!(
+        out["meta"].get("schema_not_exported").is_none(),
+        "{}",
+        out["meta"]
+    );
+    assert_eq!(out["meta"]["contract_version"], "1.4");
+    assert!(!out["meta"]["warnings"].to_string().contains("not exported"));
+}

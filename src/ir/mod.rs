@@ -542,6 +542,11 @@ pub struct ExtractionMeta {
     /// tool, report SHA-256, number of sources). Present only when the schema had it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_derived_from: Option<SchemaLineage>,
+    /// What the schema's export said it left out (Meta Ontology Lean's `not_exported`:
+    /// `not_carried` counts by rule kind and the names it could not type), as written.
+    /// Present only when the schema had it and it states a loss.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema_not_exported: Option<serde_json::Value>,
     /// The encoding a non-UTF-8 input was read with, by its WHATWG name
     /// (`windows-1251`, `Shift_JIS`, `UTF-16LE`). Absent for UTF-8 input.
     #[serde(default, skip_serializing_if = "Option::is_none")]

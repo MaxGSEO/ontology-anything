@@ -80,6 +80,34 @@ Since MOL-96 (`918be7a`) Meta Ontology Lean reads the SHACL shapes the Turtle ou
 
 Since MOL-118 (`c0fdada9`) Meta Ontology Lean also checks real data, 540 ESWC 2023 things its `bench/realdata` typed into each OAEI Conference ontology with a one-off script; `extract entities.json --type-entities --schema conference.owl` makes those cases here, one `property_graph` entity per key and class, keyed by `key`. Answers that name an unknown class or two disjoint classes go back to the model once and are dropped if still wrong, with the counts in `meta.entity_typing` (HTTP and gRPC: `"entity_typing": {"batch_size": 45}`).
 
+### What the export leaves out (`not_exported`)
+
+Since MOL-121 (`0a611ff7`), `meta-ontology concepts` and `export --to ontology-anything` write a `not_exported` block next to `ontology_anything_schema`. The block has `not_carried` (rule kinds the export did not write, with counts), `written_as_any` (relation types with a `*` end), `without_relation_type` (properties with rules but no relation type) and `domain_or_range_only`. `--schema` and `ontology_schema` read the block and turn it into warnings on stderr and in `meta.warnings`. Each kind gets one line with its count. A kind an Ontology Anything schema can hold also gets the key that would hold it. A name list shows its first five names and how many are left. `property_graph` and the other outputs copy the block as written to `meta.schema_not_exported`, so MOL's `roundtrip` can tell a stated loss from a silent one. The key follows the `schema_derived_from` rule: it is written only when the schema has a block that states a loss, and `contract_version` stays 1.4. With no block, an empty block, or zero counts, there are no warnings and the output does not change. Unknown keys inside the block are ignored and logged at info level. The pinned export is [`not_exported/`](../tests/fixtures/meta_ontology/not_exported/).
+
+The table below maps each MOL rule kind (`Conversion.ruleKind`) to the Ontology Anything schema key that holds it. MOL's `oaCarries` lists the kinds its export writes today. The kinds below that line already have a key here, so MOL can add them to `oaCarries` without any change on this side. [`carriable.json`](../tests/fixtures/meta_ontology/not_exported/carriable.json) writes `sub`, `disj`, `subProp`, `func`, `minCard` and `enum` in MOL's export shape. `--schema` loads it with no warning, and the validator enforces each rule (`mol_carriable_*` in [`tests/schema_formats.rs`](../tests/schema_formats.rs)). The loader keeps the same table as `schema::load::MOL_CARRIABLE`.
+
+| MOL kind | Rule | Ontology Anything schema key | MOL exports it |
+|---|---|---|:-:|
+| `dom` | property domain | `relation_types[].source` | ✓ |
+| `rng` | property range | `relation_types[].target` | ✓ |
+| `key` | key property | `entity_types[].keys` (MOL writes `key_attributes`, `is_key`) and a `unique` constraint | ✓ |
+| `irrefl` | irreflexive property | `constraints[]` `kind: irreflexive` | ✓ |
+| `symm` | symmetric property | `constraints[]` `kind: symmetric` | ✓ |
+| `trans` | transitive property | `constraints[]` `kind: transitive` | ✓ |
+| `inv` | inverse properties | `constraints[]` `kind: inverse_of`, `params.relation` | ✓ |
+| `disjProp` | disjoint properties | `relation_types[].disjoint_with` | ✓ |
+| `chain` | property chain | `constraints[]` `kind: property_chain` | ✓ |
+| `diffInd` | different individuals | `constraints[]` `kind: different_from`, `params.members` | ✓ |
+| `sub` | subclass | `entity_types[].subclass_of` | |
+| `disj` | disjoint classes | `entity_types[].disjoint_with` | |
+| `subProp` | subproperty | `relation_types[].subclass_of` (sub-relations count toward the parent's cardinality) | |
+| `minCard` | at least *n* values | `constraints[]` `kind: relation_count`, `params: {relation, min}` (`class` when qualified); `required: true` on a property for *n* = 1 | |
+| `maxCard` | at most *n* values | `constraints[]` `kind: relation_count`, `params: {relation, max}`; `cardinality: many_to_one` for *n* = 1 | |
+| `func` | functional property | `relation_types[].cardinality: many_to_one` (inverse functional: `one_to_many`) | |
+| `enum` | value list | `properties.<name>.enum_values` | |
+
+The other kinds MOL counts under `not_carried` (`isA`, `edge` and `attr` facts, `domAny` and `rngAny` unions, `someVal`, `allVal`, `hasVal`, `union`, `inter`, `comp`, `oneOf`, `defn`, `unit`, `internal` and the `*Rev` forms) have no schema key here. They are facts, or class expressions that a schema of named types cannot hold. They stay in `not_exported`.
+
 ## Scope
 
 Ontology Anything is stateless: one input goes in, and verified facts with provenance come out. It owns three things: how many kinds of input it reads, how accurate the facts are, and how many formats it writes. It keeps nothing between requests, so the same input under the same options always gives the same facts.

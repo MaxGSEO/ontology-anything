@@ -8,7 +8,7 @@ use serde_json::Value;
 use super::{
     aom, graphql, jsonld, jsonschema, linkml, ogs, owl, prose, rdfxml, sql, turtle, xml,
     EntityTypeDef, IriSource, OntologySchema, PropertyDef, RelationTypeDef, SchemaConstraint,
-    SchemaLineage,
+    SchemaLineage, SchemaOrigin,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,19 +209,12 @@ pub fn schema_from_text(
     schema_from_text_with_lineage(raw, ext).map(|(s, w, f, _)| (s, w, f))
 }
 
-/// [`schema_from_text`] plus what the file says it was made from ([`schema_lineage`]).
+/// [`schema_from_text`] plus what the file says it was made from ([`schema_lineage`])
+/// and what its export left out ([`schema_not_exported`]).
 pub fn schema_from_text_with_lineage(
     raw: &str,
     ext: &str,
-) -> Result<
-    (
-        OntologySchema,
-        Vec<String>,
-        SchemaFormat,
-        Option<SchemaLineage>,
-    ),
-    String,
-> {
+) -> Result<(OntologySchema, Vec<String>, SchemaFormat, SchemaOrigin), String> {
     let format = detect(raw, ext);
     let raw = raw.trim_start_matches('\u{feff}');
     let (schema, warnings) = match format {
@@ -327,11 +320,11 @@ pub fn schema_from_text_with_lineage(
                 schema,
                 w,
                 value_format(&value, format == SchemaFormat::Yaml),
-                schema_lineage(&value),
+                schema_origin(&value),
             ));
         }
     };
-    Ok((schema, warnings, format, None))
+    Ok((schema, warnings, format, SchemaOrigin::default()))
 }
 
 /// What a schema document says it was made from: the top-level `derived_from` that
@@ -362,6 +355,135 @@ pub fn schema_lineage(v: &Value) -> Option<SchemaLineage> {
         lineage.sources
     );
     Some(lineage)
+}
+
+/// [`schema_lineage`] and [`schema_not_exported`] of one schema document.
+pub fn schema_origin(v: &Value) -> SchemaOrigin {
+    SchemaOrigin {
+        derived_from: schema_lineage(v),
+        not_exported: schema_not_exported(v),
+    }
+}
+
+/// Meta Ontology Lean rule kinds (`Conversion.ruleKind`) that this engine's schema has a
+/// key for, with that key. The export may still leave them out; `docs/integrations.md`
+/// keeps the same table for MOL's `oaCarries`.
+pub const MOL_CARRIABLE: &[(&str, &str)] = &[
+    ("dom", "relation_types[].source"),
+    ("rng", "relation_types[].target"),
+    ("key", "entity_types[].keys"),
+    ("irrefl", "constraints[] kind irreflexive"),
+    ("symm", "constraints[] kind symmetric"),
+    ("trans", "constraints[] kind transitive"),
+    ("inv", "constraints[] kind inverse_of"),
+    ("disjProp", "relation_types[].disjoint_with"),
+    ("chain", "constraints[] kind property_chain"),
+    ("diffInd", "constraints[] kind different_from"),
+    ("sub", "entity_types[].subclass_of"),
+    ("disj", "entity_types[].disjoint_with"),
+    ("subProp", "relation_types[].subclass_of"),
+    ("minCard", "constraints[] kind relation_count params.min"),
+    ("maxCard", "constraints[] kind relation_count params.max"),
+    ("func", "relation_types[].cardinality many_to_one"),
+    ("enum", "properties.<name>.enum_values"),
+];
+
+/// Names a `not_exported` list warning shows before `and N more`.
+const NOT_EXPORTED_NAMES_SHOWN: usize = 5;
+
+/// The `not_exported` lists, with what each warning calls them.
+const NOT_EXPORTED_LISTS: [(&str, &str); 3] = [
+    ("written_as_any", "relation types written with `*` ends"),
+    (
+        "without_relation_type",
+        "properties with rules but no relation type",
+    ),
+    (
+        "domain_or_range_only",
+        "properties with only a domain or only a range",
+    ),
+];
+
+/// The top-level `not_exported` block Meta Ontology Lean writes beside
+/// `ontology_anything_schema` (MOL-121, `oaNotExported`): rule kinds the export left
+/// out with counts, and the relations and properties it could not type. Returned as
+/// written, for `meta.schema_not_exported`; `None` when there is none or it states no
+/// loss (only `carries`, zero counts, empty lists).
+pub fn schema_not_exported(v: &Value) -> Option<Value> {
+    let block = v.get("not_exported")?.as_object()?;
+    let counted = block
+        .get("not_carried")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.values().any(|n| n.as_u64().is_some_and(|n| n > 0)));
+    let listed = NOT_EXPORTED_LISTS.iter().any(|(k, _)| {
+        block
+            .get(*k)
+            .and_then(Value::as_array)
+            .is_some_and(|a| !a.is_empty())
+    });
+    (counted || listed).then(|| Value::Object(block.clone()))
+}
+
+/// One warning per rule kind in `not_exported.not_carried` (with its count, and the key
+/// that could hold it when this schema has one) and one per non-empty name list.
+fn not_exported_warnings(v: &Value) -> Vec<String> {
+    let Some(block) = schema_not_exported(v) else {
+        return Vec::new();
+    };
+    let block = block
+        .as_object()
+        .expect("schema_not_exported returns an object");
+    for k in block.keys() {
+        if k != "carries" && k != "not_carried" && !NOT_EXPORTED_LISTS.iter().any(|(l, _)| l == k) {
+            tracing::info!(key = %k, "meta-ontology not_exported: unknown key ignored");
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(kinds) = block.get("not_carried").and_then(Value::as_object) {
+        for (kind, n) in kinds {
+            let Some(n) = n.as_u64() else {
+                tracing::info!(kind = %kind, "meta-ontology not_exported: count is not a number, ignored");
+                continue;
+            };
+            if n == 0 {
+                continue;
+            }
+            out.push(match MOL_CARRIABLE.iter().find(|(k, _)| k == kind) {
+                Some((_, key)) => format!(
+                    "meta-ontology schema: {n} `{kind}` rules not exported; an Ontology Anything schema can hold them as {key}, the export left them out"
+                ),
+                None => format!(
+                    "meta-ontology schema: {n} `{kind}` rules not exported; an Ontology Anything schema has no place for them"
+                ),
+            });
+        }
+    }
+    for (key, what) in NOT_EXPORTED_LISTS {
+        let names: Vec<&str> = block
+            .get(key)
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if names.is_empty() {
+            continue;
+        }
+        let shown = names[..names.len().min(NOT_EXPORTED_NAMES_SHOWN)].join(", ");
+        let rest = names.len().saturating_sub(NOT_EXPORTED_NAMES_SHOWN);
+        let more = if rest > 0 {
+            format!(" and {rest} more")
+        } else {
+            String::new()
+        };
+        out.push(format!(
+            "meta-ontology schema: {} {what} not exported ({key}): {shown}{more}",
+            names.len()
+        ));
+    }
+    tracing::info!(
+        warnings = out.len(),
+        "meta-ontology schema states what its export left out"
+    );
+    out
 }
 
 /// One warning per `owl:imports` in `triples`: the imported ontology is never fetched,
@@ -751,6 +873,7 @@ fn meta_ontology_schema_from_value(v: &Value) -> Result<(OntologySchema, Vec<Str
         &mut warnings,
         "meta-ontology schema",
     );
+    warnings.extend(not_exported_warnings(v));
     let constraints: Vec<SchemaConstraint> = match obj.get("constraints") {
         Some(v) if !v.is_null() => serde_json::from_value(v.clone())
             .map_err(|e| format!("meta-ontology constraints: {e}"))?,
