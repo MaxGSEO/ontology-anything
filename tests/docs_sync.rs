@@ -651,7 +651,7 @@ fn readme_sells_swappable_algorithms_and_formats() {
     let readme = read("README.md");
     assert!(readme.contains("(docs/extending.md)"));
     let swap = section(&read("docs/extending.md"), "\n## Swap Anything\n");
-    let algo_row = section(&readme, "\n## How it works\n");
+    let algo_row = section(&readme, "\n## How It Works\n");
     let format_row = section(&readme, "\n## Outputs\n");
     let formats_doc = read("docs/output-formats.md");
 
@@ -660,13 +660,13 @@ fn readme_sells_swappable_algorithms_and_formats() {
     let count = format!("{builtin} built-in");
     assert!(
         algo_row.contains(&count),
-        "README How it works should say {count}"
+        "README How It Works should say {count}"
     );
     assert!(swap.contains(&count), "Swap Anything should say {count}");
     let d = default_strategy();
     assert!(algo_row.contains(&format!("`{d}` by default")));
     for flag in ["`--strategy`", "`--verifier`", "`-f`"] {
-        assert!(algo_row.contains(flag), "README How it works misses {flag}");
+        assert!(algo_row.contains(flag), "README How It Works misses {flag}");
     }
     assert!(swap.contains(&format!("{d} (default)")));
 
