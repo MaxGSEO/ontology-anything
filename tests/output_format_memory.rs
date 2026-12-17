@@ -105,11 +105,17 @@ fn every_output_format_peaks_near_the_property_graph() {
             std::fs::metadata(&path).unwrap().len()
         };
         assert!(written > 1_000_000, "{}: {written} bytes", format.as_str());
-        eprintln!(
-            "{:<18} peak RSS {:>5} MB, output {:>4} MB",
-            format.as_str(),
-            peak / (1 << 20),
-            written / (1 << 20)
+        // Straight to stderr, past libtest's capture: seven runs on a busy machine take
+        // minutes, and a line per run shows the test is moving and what each format used.
+        let _ = std::io::Write::write_all(
+            &mut std::io::stderr(),
+            format!(
+                "output_format_memory: {:<18} peak RSS {:>5} MB, output {:>4} MB\n",
+                format.as_str(),
+                peak / (1 << 20),
+                written / (1 << 20)
+            )
+            .as_bytes(),
         );
         peaks.push((format, peak));
     }

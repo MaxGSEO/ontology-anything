@@ -1,6 +1,7 @@
 //! Semantic preservation verification and `loss_report` generation across output
 //! formats (`property_graph`, `json_ld`, `turtle`, `auto_ontology_mcp`, `neo4j_csv`,
-//! `graphml`, `mermaid`) (Task 9).
+//! `graphml`, `mermaid`) (Task 9). For `neo4j_csv`, the `ogs` section counts the schema
+//! features its `schema.ogs.json` model keeps, read back from that file.
 //!
 //! Provenance, temporal qualifiers and inheritance are counted fact by fact: the report
 //! takes every distinct source location and quote each fact has in the IR, reads the
@@ -75,6 +76,31 @@ pub struct LossReport {
     pub fact_status: Kept,
     pub preserved_features: Vec<String>,
     pub losses: Vec<LossItem>,
+    /// The Neo4j OGS model `neo4j_csv` writes beside its CSV files: per schema feature,
+    /// how many items it keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ogs: Option<OgsReport>,
+}
+
+/// What a Neo4j Ontology Graph Specification model kept of the schema.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OgsReport {
+    pub file: String,
+    pub spec: String,
+    /// Every feature's items are all kept (`kept == total`).
+    pub lossless: bool,
+    /// Per feature: `native` items in Neo4j's own fields, `kept` those plus the ones only
+    /// `extensions.custom.ontology_anything` holds (Neo4j itself does not read it).
+    pub features: Vec<crate::schema::ogs::OgsFeature>,
+}
+
+/// The `schema.ogs.json` text of a `neo4j_csv` output (its envelope or its `files`).
+fn ogs_text(output: &Value) -> Option<&str> {
+    output
+        .get("files")
+        .unwrap_or(output)
+        .get(super::neo4j_csv::OGS_FILE)
+        .and_then(Value::as_str)
 }
 
 /// Serializes `ir` into `format` and computes a [`LossReport`] verifying preservation of
@@ -696,6 +722,20 @@ fn parse_csv(text: &str) -> Vec<Vec<String>> {
 }
 
 fn read_neo4j(ir: &OntologyIR, v: &Value, f: &mut Facts) {
+    if let Some((schema, _)) =
+        ogs_text(v).and_then(|t| crate::schema::ogs::schema_from_ogs_text(t).ok())
+    {
+        for e in &schema.entity_types {
+            if let Some(p) = &e.subclass_of {
+                f.links.insert((false, e.name.clone(), p.clone()));
+            }
+        }
+        for r in &schema.relation_types {
+            if let Some(p) = &r.subclass_of {
+                f.links.insert((true, r.name.clone(), p.clone()));
+            }
+        }
+    }
     let files = v.get("files").unwrap_or(v);
     let file = |name: &str| files.get(name).and_then(Value::as_str).unwrap_or("");
     let ids = stable_id_map(ir);
@@ -967,7 +1007,11 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         "loss report: facts counted"
     );
 
-    let raw = output.to_string();
+    let ogs_model = (format == OutputFormat::Neo4jCsv)
+        .then(|| ogs_text(output))
+        .flatten();
+    // The OGS model is a JSON string inside the envelope: its own text is searched too.
+    let raw = output.to_string() + ogs_model.unwrap_or_default();
     let disjoint_count = ir
         .schema
         .entity_types
@@ -1204,6 +1248,43 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         }
     }
 
+    let ogs = ogs_model.map(|text| {
+        let features = crate::schema::ogs::feature_counts(&ir.schema, text);
+        for feat in features.iter().filter(|x| x.kept < x.total) {
+            losses.push(LossItem {
+                feature: format!("ogs_{}", feat.feature),
+                count: feat.total - feat.kept,
+                severity: "loss".into(),
+                reason: format!(
+                    "{} does not keep {} of {} schema {}",
+                    super::neo4j_csv::OGS_FILE,
+                    feat.total - feat.kept,
+                    feat.total,
+                    feat.feature
+                ),
+            });
+        }
+        for feat in &features {
+            tracing::info!(
+                format = fmt,
+                feature = %feat.feature,
+                kept = feat.kept,
+                native = feat.native,
+                total = feat.total,
+                "loss report: ogs feature counted"
+            );
+        }
+        OgsReport {
+            file: super::neo4j_csv::OGS_FILE.to_string(),
+            spec: crate::schema::ogs::SPEC.to_string(),
+            lossless: features.iter().all(|x| x.kept >= x.total),
+            features,
+        }
+    });
+    if format == OutputFormat::Neo4jCsv && ogs.is_none() {
+        tracing::warn!("loss report: neo4j_csv output has no schema.ogs.json");
+    }
+
     let lossless = losses.is_empty();
     tracing::info!(
         format = fmt,
@@ -1224,6 +1305,7 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
         fact_status,
         preserved_features: preserved,
         losses,
+        ogs,
     }
 }
 

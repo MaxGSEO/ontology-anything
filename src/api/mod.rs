@@ -492,12 +492,14 @@ impl OntologyEngine {
         let name_owned = filename.clone();
         let parts = tokio::task::spawn_blocking(move || match data {
             Payload::One(data) => {
-                let res = preprocess_parts_named(
-                    &data,
-                    ct_owned.as_deref(),
-                    Some(name_owned.as_str()).filter(|n| !n.is_empty()),
-                    &cfg_pre,
-                );
+                let res = crate::preprocess::with_upload(&data, || {
+                    preprocess_parts_named(
+                        &data,
+                        ct_owned.as_deref(),
+                        Some(name_owned.as_str()).filter(|n| !n.is_empty()),
+                        &cfg_pre,
+                    )
+                });
                 drop(data);
                 res
             }
@@ -1460,7 +1462,7 @@ impl OutputSink {
         }))
     }
 
-    /// A sink for `neo4j_csv`, whose three files go into `dir` (created when missing).
+    /// A sink for `neo4j_csv`, whose four files go into `dir` (created when missing).
     pub fn shared_dir(dir: std::path::PathBuf) -> SharedSink {
         Arc::new(std::sync::Mutex::new(Self {
             writer: Box::new(std::io::sink()),

@@ -79,13 +79,23 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
-parquet = { version = "60.2.0", default-features = false, features = ["snap", "zstd", "flate2-zlib-rs"] }
+parquet = { version = "60.2.0", default-features = false, features = ["arrow", "json", "snap", "zstd", "flate2-zlib-rs"] }
+# Arrow IPC files (Feather v2) and streams, at the version parquet's `arrow` feature uses.
+arrow-array = { version = "60.2.0", default-features = false }
+arrow-schema = { version = "60.2.0", default-features = false }
+arrow-ipc = { version = "60.2.0", default-features = false, features = ["lz4", "zstd"] }
+# Avro container block codecs (already in the tree through parquet and oa-convert).
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+snap = "1"
+zstd = { version = "0.14", default-features = false }
 
 [build-dependencies]
 protoc-bin-vendored = "3"
 tonic-build = "0.12"
 
 [dev-dependencies]
+# Independent Avro writer for tests/columnar_inputs.rs fixtures.
+apache-avro = { version = "0.23", default-features = false, features = ["snappy", "zstandard"] }
 # Compressed fixtures for tests/compressed_inputs.rs (the same crates oa-convert reads with).
 zstd = { version = "0.14", default-features = false }
 bzip2 = "0.6"
