@@ -33,6 +33,7 @@ use crate::pipeline::grounded_v2::structured::{Cell, Table};
 use crate::pipeline::grounded_v2::table_shape;
 use crate::pipeline::grounded_v3::structured_ext;
 use crate::preprocess::{CellCopy, LocatedInput, LocatorMap, Prebuilt};
+use crate::schema::list_cells::{self, Separator};
 use crate::schema::table_rows::{self, LeftOut, LeftOutRows, NumberFormat, RowScan};
 use crate::schema::{EntityTypeDef, OntologySchema, PropertyDef, RelationTypeDef};
 
@@ -466,6 +467,23 @@ impl<'t> TextIndex<'t> {
     }
 }
 
+/// Which CSV record of `text` char `ch` is in, and how many records `text` holds: a line
+/// break inside a quoted cell does not end a record.
+fn record_of(text: &str, ch: usize) -> Option<(usize, usize)> {
+    let (mut record, mut quoted, mut at) = (0usize, false, None);
+    for (k, c) in text.chars().enumerate() {
+        if k == ch {
+            at = Some(record);
+        }
+        match c {
+            '"' => quoted = !quoted,
+            '\n' if !quoted => record += 1,
+            _ => {}
+        }
+    }
+    Some((at?, record + 1))
+}
+
 /// `C` -> 3, `AA` -> 27.
 fn col_number(letters: &str) -> Option<u32> {
     let mut n = 0u32;
@@ -604,7 +622,7 @@ impl Source<'_> {
                 d = loc.clone();
                 if d.sheet.is_some() {
                     if let Some(cell) =
-                        self.cell_of(idx, *start, *end, d.cell_range.as_deref(), line, col)
+                        self.cell_of(idx, *start, *end, d.cell_range.as_deref(), line, ch, col)
                     {
                         d.cell_range = Some(cell);
                     }
@@ -639,8 +657,10 @@ impl Source<'_> {
         )
     }
 
-    /// The single cell (`C7`) of a sheet segment `A1:E50` that holds a value, when the
-    /// segment has one text line per sheet row.
+    /// The single cell (`C7`) of a sheet segment `A1:E50` that holds the value at char
+    /// `ch` on `line`: one text line per sheet row, or, when a cell breaks its line
+    /// (Excel Alt+Enter), one CSV record per sheet row.
+    #[allow(clippy::too_many_arguments)]
     fn cell_of(
         &self,
         idx: &TextIndex<'_>,
@@ -648,16 +668,21 @@ impl Source<'_> {
         end: usize,
         range: Option<&str>,
         line: usize,
+        ch: usize,
         col: usize,
     ) -> Option<String> {
         let (a, b) = range?.split_once(':')?;
         let ((c1, r1), (_, r2)) = (parse_cell(a)?, parse_cell(b)?);
+        let rows = r2.checked_sub(r1)? as usize;
         let first_line = idx.locate(start).1;
         let last_line = idx.locate(end.saturating_sub(1).max(start)).1;
-        if r2.checked_sub(r1)? as usize != last_line - first_line || line < first_line {
-            return None;
-        }
-        let row = r1 + (line - first_line) as u32;
+        let at = if rows == last_line - first_line {
+            line.checked_sub(first_line)?
+        } else {
+            let (at, records) = record_of(idx.slice(start, end), ch.checked_sub(start)?)?;
+            (records == rows + 1).then_some(at)?
+        };
+        let row = r1 + at as u32;
         Some(format!("{}{row}", col_letters(c1 + col as u32)))
     }
 }
@@ -687,8 +712,9 @@ struct Plan {
     units: Vec<Option<String>>,
     /// Total and footnote rows, by row number, that are no records.
     left_out: BTreeMap<usize, LeftOut>,
-    /// Column, entity type, relation type.
-    dims: Vec<(usize, String, String)>,
+    /// Column, entity type, relation type, and the separator of a list column (one
+    /// entity per piece of a cell).
+    dims: Vec<(usize, String, String, Option<Separator>)>,
     /// Column, target table, target column, relation type, cardinality.
     fks: Vec<(usize, usize, usize, String, &'static str)>,
     /// Columns other tables point at.
@@ -1125,6 +1151,38 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
                 break;
             }
             let c = &prof.columns[i];
+            let excluded = skip.contains(&i)
+                || prof.primary_key.contains(&i)
+                || plans[t].fks.iter().any(|f| f.0 == i)
+                || c.datatype != Datatype::String
+                || is_key_like(h)
+                || is_generic(h);
+            // A list column (`Alice Kim, Bob Lee`, `rust|cli`): one entity per piece.
+            let list = (!excluded)
+                .then(|| {
+                    list_cells::column_separator(
+                        h,
+                        raw.values[i].iter().flatten().map(String::as_str),
+                    )
+                })
+                .flatten();
+            if let Some(sep) = list {
+                let ty = oa_names::table_entity_type(h);
+                if ty == plans[t].row_type {
+                    continue;
+                }
+                if !types.contains(&ty) {
+                    if types.len() >= MAX_ENTITY_TYPES {
+                        debug!(table = %sources[t].name, column = i, "entity type cap reached; list column kept as a property");
+                        continue;
+                    }
+                    types.push(ty.clone());
+                }
+                let rel = list_relation_name(h);
+                debug!(table = %sources[t].name, column = %h, separator = sep.name(), entity_type = %ty, relation = %rel, "list column becomes one entity per value");
+                dims.push((i, ty, rel, Some(sep)));
+                continue;
+            }
             let repeated = c.non_null >= 2
                 && c.distinct >= 1
                 && c.distinct < c.non_null
@@ -1154,7 +1212,7 @@ fn plan_tables(sources: &[Source<'_>]) -> Vec<Plan> {
                 types.push(ty.clone());
             }
             let rel = oa_names::fk_relation_name(h, h);
-            dims.push((i, ty, rel));
+            dims.push((i, ty, rel, None));
         }
         plans[t].dims = dims;
     }
@@ -1341,6 +1399,65 @@ fn note_left_out(
     }
 }
 
+/// `authors` -> `HAS_AUTHOR`, `Tech Stacks` -> `HAS_TECH_STACK`: the relation a list
+/// column makes, named like a JSON array of the same key (`tree_induce`).
+fn list_relation_name(header: &str) -> String {
+    let parts: Vec<&str> = header
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .collect();
+    let Some((last, head)) = parts.split_last() else {
+        return oa_names::fk_relation_name(header, header);
+    };
+    let mut words: Vec<String> = head.iter().map(|w| w.to_string()).collect();
+    words.push(oa_names::singularize(last));
+    let joined = words.join("_");
+    oa_names::fk_relation_name(&joined, &joined)
+}
+
+/// One entity per value of a list cell, each linked from the row: the entity and its
+/// link are both cited at that value's own place in the cell, never the whole cell. A
+/// value met in an earlier row is the same entity.
+#[allow(clippy::too_many_arguments)]
+fn list_cell(
+    src: &Source<'_>,
+    idx: &TextIndex<'_>,
+    facts: &mut Facts,
+    c: &Cell,
+    col: usize,
+    ty: &str,
+    rel: &str,
+    sep: Separator,
+    row_id: &str,
+) {
+    let raw = idx.slice(c.char_start, c.char_end);
+    for (text, s, e) in list_cells::locate(&c.value, raw, sep) {
+        let value = crate::ir::nfc(text);
+        let value = value.as_ref();
+        let (start, end) = (c.char_start + s, c.char_start + e);
+        let line = idx.locate(start).1;
+        let doc = src.doc_at(idx, start, line, col);
+        let prov = src.prov(idx, start, end, doc);
+        let id = stable_entity_id(ty, value);
+        if !facts.has_entity(&id) {
+            let mut props = BTreeMap::new();
+            props.insert("name".to_string(), Value::String(value.to_string()));
+            facts.add_entity(Entity {
+                lineage: Default::default(),
+                status: None,
+                retracted_reason: None,
+                id: id.clone(),
+                entity_type: ty.to_string(),
+                properties: props,
+                aliases: Vec::new(),
+                provenance: vec![prov.clone()],
+                confidence: Some(1.0),
+            });
+        }
+        facts.add_relation(rel, row_id, &id, prov);
+    }
+}
+
 /// At most this many values a foreign-key warning quotes.
 const MAX_UNMATCHED_EXAMPLES: usize = 3;
 
@@ -1429,6 +1546,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
         let mut row_no = 0usize;
         let mut at = 0usize;
         let mut left = LeftOutRows::default();
+        let mut list_cells_split = 0usize;
         let repair = src.each_row(|row, copied| {
             let k = at;
             at += 1;
@@ -1512,8 +1630,13 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                         .or_insert_with(|| row_id.clone());
                 }
             }
-            for (i, ty, rel) in &plan.dims {
+            for (i, ty, rel, sep) in &plan.dims {
                 let Some(c) = cell(*i) else { continue };
+                if let Some(sep) = sep {
+                    list_cell(src, &idx, &mut facts, c, *i, ty, rel, *sep, &row_id);
+                    list_cells_split += 1;
+                    continue;
+                }
                 let value = crate::ir::nfc(c.value.trim());
                 let value = value.as_ref();
                 if value.is_empty() {
@@ -1587,6 +1710,9 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                 "table {} has a header row but no data rows; only its schema was induced",
                 src.name
             ));
+        }
+        if list_cells_split > 0 {
+            debug!(table = %src.name, cells = list_cells_split, "list cells read one entity per value");
         }
         debug!(table = %src.name, rows = row_no, sampled = plan.rows_sampled, "table read without a model");
     }
@@ -1704,6 +1830,7 @@ pub(crate) fn relation_def(
         key_columns: Vec::new(),
         key_name: None,
         label: None,
+        separator: None,
     }
 }
 
@@ -1738,7 +1865,7 @@ fn build_schema(sources: &[Source<'_>], plans: &[Plan]) -> OntologySchema {
         if def.keys.is_empty() {
             def.keys = plan.keys.clone();
         }
-        for (i, ty, _) in &plan.dims {
+        for (i, ty, _, _) in &plan.dims {
             let header = &src.headers[*i];
             let d = entity(
                 &mut schema,
@@ -1752,15 +1879,26 @@ fn build_schema(sources: &[Source<'_>], plans: &[Plan]) -> OntologySchema {
     }
     let mut rel_seen: HashSet<(String, String, String)> = HashSet::new();
     for (src, plan) in sources.iter().zip(plans) {
-        for (i, ty, rel) in &plan.dims {
+        for (i, ty, rel, sep) in &plan.dims {
             if rel_seen.insert((rel.clone(), plan.row_type.clone(), ty.clone())) {
-                schema.relation_types.push(relation_def(
-                    rel,
-                    &plan.row_type,
-                    ty,
-                    "many_to_one",
-                    format!("Column {} of table {}", src.headers[*i], src.name),
-                ));
+                let (card, desc) = match sep {
+                    Some(s) => (
+                        "many_to_many",
+                        format!(
+                            "Values of list column {} of table {}, split at each {}",
+                            src.headers[*i],
+                            src.name,
+                            s.name()
+                        ),
+                    ),
+                    None => (
+                        "many_to_one",
+                        format!("Column {} of table {}", src.headers[*i], src.name),
+                    ),
+                };
+                schema
+                    .relation_types
+                    .push(relation_def(rel, &plan.row_type, ty, card, desc));
             }
         }
         for (i, to, _, rel, card) in &plan.fks {
@@ -1879,6 +2017,14 @@ mod tests {
         ] {
             assert!(!is_self_ref_name(h), "{h}");
         }
+    }
+
+    #[test]
+    fn records_skip_line_breaks_inside_quoted_cells() {
+        let t = "a,\"x\ny\",b\nc,d,e";
+        assert_eq!(record_of(t, 0), Some((0, 2)));
+        assert_eq!(record_of(t, 5), Some((0, 2)));
+        assert_eq!(record_of(t, t.chars().count() - 1), Some((1, 2)));
     }
 
     #[test]

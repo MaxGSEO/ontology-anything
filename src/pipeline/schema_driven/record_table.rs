@@ -32,6 +32,7 @@ use crate::pipeline::grounded_v2::structured::header_match::{
 };
 use crate::pipeline::grounded_v2::structured::{Cell, Table};
 use crate::pipeline::grounded_v3::structured_ext;
+use crate::schema::list_cells::{self, Separator};
 use crate::schema::table_rows::{self, is_total_label, LeftOut, LeftOutRows, RowScan};
 use crate::schema::units;
 use crate::schema::{EntityTypeDef, OntologySchema, SchemaMode};
@@ -226,6 +227,20 @@ fn cell_prov(c: &Cell) -> Provenance {
     p.evidence = Some(c.value.clone());
     p.verified = Some(true);
     p
+}
+
+/// The values of a list cell as cells of their own, each at its place in the text.
+fn piece_cells(chars: &[char], c: &Cell, sep: Separator) -> Vec<Cell> {
+    let (s, e) = (c.char_start.min(chars.len()), c.char_end.min(chars.len()));
+    let raw: String = chars[s..e].iter().collect();
+    list_cells::locate(&c.value, &raw, sep)
+        .into_iter()
+        .map(|(text, a, b)| Cell {
+            value: text.to_string(),
+            char_start: s + a,
+            char_end: s + b,
+        })
+        .collect()
 }
 
 /// Provenance over a row's span: the verbatim row text as evidence.
@@ -477,6 +492,8 @@ impl Builder<'_> {
             .filter(|(c, _)| matches!(c, Col::Prop(_)))
             .filter_map(|(_, u)| u.as_ref().map(|(p, u)| (p.to_string(), u.clone())))
             .collect();
+        let lists = self.list_columns(t, cols, &left_out);
+        let mut list_cells_split = vec![0usize; cols.len()];
         let mut left = LeftOutRows::default();
         for (k, row) in t.rows.iter().enumerate() {
             let cell = |i: usize| row.get(i).and_then(Option::as_ref);
@@ -542,6 +559,27 @@ impl Builder<'_> {
                 let (Col::Entity { ty, rel }, Some(c)) = (col, cell(i)) else {
                     continue;
                 };
+                // A list cell (`Alice Kim; Bob Lee`): one entity and one relation per
+                // value, each cited at that value. A relation that allows one target per
+                // row keeps the first; the schema check holds the others as conflicts.
+                if let Some(sep) = lists[i] {
+                    let pieces = piece_cells(chars, c, sep);
+                    if pieces.len() >= 2 {
+                        list_cells_split[i] += 1;
+                        for p in &pieces {
+                            let other = self.named(ty, p);
+                            if let Some((rel, row_is_source)) = rel {
+                                let (s, d) = if *row_is_source {
+                                    (row_id.clone(), other)
+                                } else {
+                                    (other, row_id.clone())
+                                };
+                                self.relation(rel, s, d, cell_prov(p));
+                            }
+                        }
+                        continue;
+                    }
+                }
                 // Collect wide-row properties owned by this referenced entity column.
                 let mut extra_props: Vec<(&str, &Cell, CellRead)> = Vec::new();
                 let mut ref_context = ContextUnits::new();
@@ -633,6 +671,15 @@ impl Builder<'_> {
                 }
             }
         }
+        for (i, n) in list_cells_split.iter().enumerate().filter(|(_, n)| **n > 0) {
+            debug!(
+                row_type = row_ty,
+                column = %t.headers.get(i).map(String::as_str).unwrap_or(""),
+                separator = lists[i].map_or("", Separator::name),
+                cells = n,
+                "list cells split into one entity per value"
+            );
+        }
         if let Some(w) = left.warning(row_ty) {
             self.out.warnings.push(w);
         }
@@ -644,6 +691,54 @@ impl Builder<'_> {
             columns = ?cols,
             "record table extracted deterministically"
         );
+    }
+
+    /// Per column: the separator its cells write several entities with. A column of
+    /// entities is split when the relation it stands for names a `separator`, or when its
+    /// values prove a list ([`list_cells::column_separator`]); never when other columns
+    /// describe its entity (a wide row describes one entity per cell).
+    fn list_columns(
+        &self,
+        t: &Table,
+        cols: &[Col],
+        left_out: &std::collections::BTreeMap<usize, LeftOut>,
+    ) -> Vec<Option<Separator>> {
+        cols.iter()
+            .enumerate()
+            .map(|(i, col)| {
+                let Col::Entity { rel, .. } = col else {
+                    return None;
+                };
+                let header = t.headers.get(i).map(String::as_str).unwrap_or("");
+                let described = cols
+                    .iter()
+                    .any(|c| matches!(c, Col::EntityProp { owner_col, .. } if *owner_col == i));
+                if described {
+                    debug!(column = %header, "entity column described by other columns; cells not split");
+                    return None;
+                }
+                let declared = rel
+                    .as_ref()
+                    .and_then(|(r, _)| self.idx.relation_type(r))
+                    .and_then(|d| d.separator.as_deref());
+                if let Some(s) = declared {
+                    let sep = Separator::parse(s);
+                    match sep {
+                        Some(sep) => debug!(column = %header, separator = sep.name(), "list separator declared by the schema"),
+                        None => warn!(column = %header, "schema separator not understood; cells not split"),
+                    }
+                    return sep;
+                }
+                let values = t
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(k, _)| !left_out.contains_key(k))
+                    .filter_map(|(_, r)| r.get(i)?.as_ref())
+                    .map(|c| c.value.as_str());
+                list_cells::column_separator(header, values)
+            })
+            .collect()
     }
 
     /// Unpivots `label, period1, period2, ...` into one entity per cell. False when no

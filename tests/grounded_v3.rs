@@ -282,6 +282,7 @@ async fn v3_routes_novel_prose_to_llm_with_anchors_and_supports_all_output_forma
             key_columns: Vec::new(),
             key_name: None,
             label: None,
+            separator: None,
         }],
         constraints: vec![],
     };

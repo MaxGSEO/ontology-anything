@@ -373,6 +373,7 @@ pub(crate) fn relation(
         disjoint_with: Vec::new(),
         key_columns: Vec::new(),
         key_name: None,
+        separator: None,
     }
 }
 

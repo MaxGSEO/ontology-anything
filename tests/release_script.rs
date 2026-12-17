@@ -49,6 +49,8 @@ fn clone(name: &str) -> PathBuf {
         "crates/oa-names/src/lib.rs",
         ".claude-plugin/plugin.json",
         "CHANGELOG.md",
+        "CITATION.cff",
+        "README.md",
     ] {
         std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
         std::fs::copy(root.join(f), dir.join(f)).unwrap();

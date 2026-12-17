@@ -1445,6 +1445,7 @@ pub(crate) fn schema_from_triples(
             disjoint_with: Vec::new(),
             key_columns: Vec::new(),
             key_name: None,
+            separator: None,
         });
     }
     // Two vocabularies can name a class or property alike (`org:Organization` and

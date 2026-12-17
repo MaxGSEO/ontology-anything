@@ -420,6 +420,7 @@ mod tests {
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             }],
             constraints: vec![],
         }
@@ -538,6 +539,7 @@ mod tests {
             key_columns: Vec::new(),
             key_name: None,
             label: None,
+            separator: None,
         });
         let r = apply(
             &mut ir,

@@ -870,6 +870,7 @@ fn read(doc: &Y, custom: bool) -> Result<(OntologySchema, Vec<String>), String> 
             disjoint_with: list_ext(ext, "disjoint_with"),
             key_columns: from_ext(ext, "key_columns").unwrap_or_default(),
             key_name: from_ext(ext, "key_name"),
+            separator: None,
         });
     }
     if custom {

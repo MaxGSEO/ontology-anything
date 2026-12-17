@@ -215,6 +215,7 @@ mod tests {
             key_columns: Vec::new(),
             key_name: None,
             label: None,
+            separator: None,
         }];
         assert_eq!(link_iris(&mut s), 4);
         let iri = |i: usize| s.entity_types[i].iri.clone();

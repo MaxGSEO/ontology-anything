@@ -553,6 +553,7 @@ fn observed_schema(entities: &[Entity], relations: &[Relation]) -> OntologySchem
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             });
         }
     }

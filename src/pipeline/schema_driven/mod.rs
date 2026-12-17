@@ -65,6 +65,7 @@ use crate::preprocess::{MultimodalChunk, PreprocessedInput};
 use crate::provider::{
     CompletionRequest, CompletionResponse, StructuredDecisionQuestion, StructuredDecisionRequest,
 };
+use crate::schema::list_cells;
 use crate::schema::units;
 use crate::schema::{
     ConstraintKind, EntityTypeDef, ExtractionOptions, OntologySchema, PropertyDef, RelationTypeDef,
@@ -1310,6 +1311,10 @@ const NOT_SHORT_FORMS: &[&str] = &[
 /// Agreement", "Marsh" for "Elliot Marsh").
 fn short_forms(name: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // `Alice Kim; Bob Lee` lists two names: neither `Alice` nor `Lee` stands for it.
+    if list_cells::is_list_name(name) {
+        return out;
+    }
     let mut push = |s: &str| {
         let s = s
             .trim()
@@ -2556,11 +2561,18 @@ fn resolve_group(
         names.extend(e.display_name());
         names.extend(e.aliases.iter().cloned());
     }
-    // (type, first or last words of a longer name) -> groups with such a name.
+    // (type, first or last words of a longer name) -> groups with such a name. A name
+    // that lists several (`Alice Kim; Bob Lee`) has no short form: `Bob Lee` is another
+    // entity, never an alias of the list.
     let mut forms: HashMap<(String, String), HashSet<usize>> = HashMap::new();
+    let mut list_names = 0usize;
     for (r, names) in &group_names {
         let ty = &entities[*r].entity_type;
         for l in names {
+            if list_cells::is_list_name(l) {
+                list_names += 1;
+                continue;
+            }
             let t = tokens(l);
             for k in 1..t.len() {
                 for part in [&t[..k], &t[t.len() - k..]] {
@@ -2571,6 +2583,12 @@ fn resolve_group(
                 }
             }
         }
+    }
+    if list_names > 0 {
+        debug!(
+            names = list_names,
+            "names listing several entities kept out of short-form merges"
+        );
     }
     let mut joins: Vec<(usize, usize)> = Vec::new();
     for (r, names) in &group_names {
@@ -3962,6 +3980,7 @@ pub async fn extract(
                 key_columns: Vec::new(),
                 key_name: None,
                 label: None,
+                separator: None,
             });
         }
     }
