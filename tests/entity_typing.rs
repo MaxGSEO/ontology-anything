@@ -377,6 +377,9 @@ async fn typing_cut_off_reply_is_partial() {
         .unwrap();
     assert_eq!(out["meta"]["partial"], true, "{}", out["meta"]);
     let warnings = out["meta"]["warnings"].to_string();
-    assert!(warnings.contains("hit the output token limit"), "{warnings}");
+    assert!(
+        warnings.contains("hit the output token limit"),
+        "{warnings}"
+    );
     assert_eq!(out["meta"]["entity_typing"]["sent"], 6);
 }
