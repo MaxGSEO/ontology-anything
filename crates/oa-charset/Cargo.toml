@@ -1,0 +1,17 @@
+[package]
+name = "oa-charset"
+version = "0.1.0"
+edition = "2021"
+description = "Pick the text encoding of a file: BOM, override, declared charset (content type, HTML meta, XML declaration) or a plausibility score over UTF-16, CJK and Windows code pages"
+license = "Apache-2.0"
+repository = "https://github.com/gogoymh/ontology-anything"
+keywords = ["encoding", "charset", "detection", "cp1251", "gbk"]
+categories = ["encoding", "text-processing"]
+
+[lib]
+name = "oa_charset"
+path = "src/lib.rs"
+
+[dependencies]
+encoding_rs = "0.8"
+tracing = "0.1"

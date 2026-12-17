@@ -202,6 +202,8 @@ impl ExtractionStrategy for ComposableStrategy {
 
         let mut ir = OntologyIR {
             meta: ExtractionMeta {
+                source_encoding: None,
+                source_encoding_method: None,
                 schema_derived_from: None,
                 input_modality: input.modality,
                 schema_mode: options.schema_mode,

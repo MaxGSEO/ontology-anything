@@ -537,6 +537,8 @@ pub fn prebuilt_ir(
     );
     let mut ir = OntologyIR {
         meta: ExtractionMeta {
+            source_encoding: None,
+            source_encoding_method: None,
             schema_derived_from: None,
             source_blake3: Default::default(),
             source_tags: Default::default(),

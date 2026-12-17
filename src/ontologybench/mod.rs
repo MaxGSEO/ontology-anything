@@ -303,7 +303,7 @@ mod tests {
         let (text, enc) =
             lake::decode_lake_text(&encoding_rs::EUC_KR.encode("이름,나이\n홍길동,30\n").0)
                 .unwrap();
-        assert_eq!(enc, Some("euc-kr"));
+        assert_eq!(enc, Some("cp949"));
         assert!(text.contains("홍길동"));
 
         let d = tempfile::tempdir().unwrap();

@@ -504,6 +504,12 @@ pub struct ExtractionOptions {
     /// read from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_root: Option<String>,
+    /// Read every text input with this encoding (a WHATWG label such as `windows-1251`,
+    /// `shift_jis`, `gbk`, or a code page name such as `cp949`), whatever its bytes or
+    /// declarations say. Left out, the encoding is taken from a BOM, a declared charset
+    /// or detection. The result names it in `meta.source_encoding`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
     /// Where the input sits in a vault, as the CLI found it on disk (`--vault-root`,
     /// `AUTO_ONTOLOGY_VAULT`, a folder of notes). Never read from a request.
     #[serde(skip)]
@@ -540,6 +546,7 @@ impl Default for ExtractionOptions {
             no_location: false,
             reject_damaged: false,
             vault_root: None,
+            encoding: None,
             vault: None,
         }
     }
@@ -581,6 +588,16 @@ where
 }
 
 impl ExtractionOptions {
+    /// The encoding `encoding` names; an unknown label is a bad request.
+    pub fn forced_encoding(&self) -> Result<Option<&'static oa_charset::Encoding>> {
+        let Some(l) = self.encoding.as_deref().filter(|l| !l.trim().is_empty()) else {
+            return Ok(None);
+        };
+        oa_charset::label(l)
+            .map(Some)
+            .ok_or_else(|| EngineError::BadRequest(unknown_encoding(l)))
+    }
+
     /// Defaults for an API request: no strategy named, so the engine's default is used.
     pub fn for_request() -> Self {
         Self {
@@ -652,6 +669,7 @@ impl ExtractionOptions {
     }
 
     pub fn validate(&self) -> Result<()> {
+        self.forced_encoding()?;
         if let Some(i) = self
             .known_entities
             .iter()
@@ -679,6 +697,13 @@ impl ExtractionOptions {
         }
         Ok(())
     }
+}
+
+/// The error for an encoding label nobody knows, with labels that work.
+pub fn unknown_encoding(label: &str) -> String {
+    format!(
+        "unknown encoding '{label}': use a WHATWG label or code page name such as windows-1251, koi8-r, shift_jis, euc-jp, gbk, big5, cp949, windows-1250, iso-8859-1 or tis-620"
+    )
 }
 
 /// What a schema file says it was made from: Meta Ontology Lean writes `derived_from`

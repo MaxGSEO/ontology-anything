@@ -511,6 +511,12 @@ impl OntologyEngine {
             model_key.push_str("+vault=");
             model_key.push_str(&v.digest());
         }
+        // Bytes read in another encoding are another input.
+        let forced_encoding = options.forced_encoding()?;
+        if let Some(enc) = forced_encoding {
+            model_key.push_str("+encoding=");
+            model_key.push_str(enc.name());
+        }
         if let Some(create_missing_refs) = options.create_missing_refs {
             model_key.push_str("+create_missing_refs=");
             model_key.push_str(if create_missing_refs { "true" } else { "false" });
@@ -563,6 +569,7 @@ impl OntologyEngine {
         cfg_pre.no_location = options.no_location;
         cfg_pre.reject_damaged = options.reject_damaged;
         cfg_pre.vault = vault;
+        cfg_pre.encoding = forced_encoding;
         let ct_owned = content_type.clone();
         let name_owned = filename.clone();
         let parts = tokio::task::spawn_blocking(move || match data {
@@ -726,6 +733,21 @@ impl OntologyEngine {
         mut stages: Stages,
     ) -> Result<Bytes> {
         let strategy_started = Instant::now();
+        // The encoding the input was read with: the first part read from a non-UTF-8
+        // file names it, and each close call adds its own warning naming the file.
+        let encoding = parts.iter().find_map(|p| p.encoding);
+        let mut encoding_warnings: Vec<String> = Vec::new();
+        for p in &parts {
+            let file = p
+                .file
+                .as_deref()
+                .or_else(|| Some(filename.as_str()).filter(|f| !f.is_empty()));
+            if let Some(w) = p.encoding.and_then(|d| d.warning(file)) {
+                if !encoding_warnings.contains(&w) {
+                    encoding_warnings.push(w);
+                }
+            }
+        }
         let watch = Arc::new(crate::provider::TruncationWatch::new(provider));
         let ctx = PipelineContext {
             provider: watch.clone(),
@@ -752,6 +774,8 @@ impl OntologyEngine {
                     .collect()
             };
         let post = Post {
+            encoding,
+            encoding_warnings: &encoding_warnings,
             verifier: verifier.as_ref(),
             source_text: &source_text,
             source_blake3: &content_hash,
@@ -1328,6 +1352,8 @@ fn table_warning(part: &crate::preprocess::LocatedInput, deterministic: bool) ->
 /// What every result goes through after its strategy: the evidence verifier, layered
 /// verification (`L0`..`L4`), and the source's hash, the same for every strategy and every part.
 struct Post<'a> {
+    encoding: Option<oa_charset::Decision>,
+    encoding_warnings: &'a [String],
     verifier: &'a dyn Verifier,
     source_text: &'a [String],
     source_blake3: &'a str,
@@ -1361,6 +1387,16 @@ impl Post<'_> {
         }
         ir.meta.source_blake3 = Some(self.source_blake3.to_string());
         ir.source.blake3 = Some(self.source_blake3.to_string());
+        if let Some(d) = self.encoding {
+            ir.meta.source_encoding = Some(d.name().to_string());
+            ir.meta.source_encoding_method = Some(d.method.as_str().to_string());
+        }
+        for w in self.encoding_warnings {
+            if !ir.meta.warnings.contains(w) {
+                warn!(warning = %w, "input encoding was a close call");
+                ir.meta.warnings.push(w.clone());
+            }
+        }
         Ok(())
     }
 }

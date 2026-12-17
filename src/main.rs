@@ -201,6 +201,12 @@ struct ExtractArgs {
     /// MIME type, when the file extension is missing or misleading
     #[arg(long)]
     content_type: Option<String>,
+    /// Read text input in this encoding instead of detecting it, e.g. windows-1251,
+    /// koi8-r, shift_jis, euc-jp, gbk, big5, cp949, windows-1250, iso-8859-1, tis-620.
+    /// Without it, a BOM, a declared charset (HTML meta, XML declaration) or detection
+    /// decides, and `meta.source_encoding` says which encoding was used
+    #[arg(long, value_name = "LABEL")]
+    encoding: Option<String>,
     /// Source title (used by auto_ontology_mcp)
     #[arg(long)]
     title: Option<String>,
@@ -649,6 +655,12 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
         current_only: args.current_only,
         no_location: args.no_location,
         reject_damaged: args.reject_damaged,
+        encoding: match args.encoding.as_deref() {
+            Some(l) if ontology_engine::oa_charset::label(l).is_none() => {
+                return Err(ontology_engine::schema::unknown_encoding(l).into());
+            }
+            l => l.map(str::to_string),
+        },
         vault: match (vault_root.as_deref(), note_in_vault) {
             (Some(r), Some(path)) => Some(Arc::new(ontology_engine::config::VaultContext {
                 notes: Some(cli::vault_notes(r)),

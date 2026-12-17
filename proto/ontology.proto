@@ -16,6 +16,9 @@ message ExtractOntologyRequest {
   string filename = 2;
   string content_type = 3;
   string options_json = 4;
+  // Read text input in this encoding (`windows-1251`, `shift_jis`, `cp949`) instead of
+  // detecting it; overrides `encoding` in options_json. Empty: detect.
+  string encoding = 5;
 }
 
 message ExtractOntologyResponse {
@@ -40,6 +43,8 @@ message JobMetadata {
   string filename = 1;
   string content_type = 2;
   string options_json = 3;
+  // As in ExtractOntologyRequest.
+  string encoding = 4;
 }
 
 message JobIdRequest {

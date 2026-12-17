@@ -12,7 +12,7 @@ default-run = "ontology-anything"
 exclude = ["datasets/gold/", "docs/assets/", "target/"]
 
 [workspace]
-members = [".", "crates/oa-convert"]
+members = [".", "crates/oa-convert", "crates/oa-charset"]
 
 # The converter parses large inputs (a 20,000-cue transcript, a 500-page PDF) and every
 # fact id is a BLAKE3 hash; unoptimized, both are 5 to 10x slower in tests and debug
@@ -46,6 +46,8 @@ base64 = "0.22"
 blake3 = "1"
 clap = { version = "4", features = ["derive", "env"] }
 encoding_rs = "0.8"
+# The one text-encoding detector every reader uses (BOM, declared charset, scoring).
+oa-charset = { path = "crates/oa-charset", version = "0.1" }
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 futures = "0.3"

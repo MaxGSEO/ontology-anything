@@ -1519,6 +1519,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oa-charset"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "tracing",
+]
+
+[[package]]
 name = "oa-convert"
 version = "0.1.0"
 dependencies = [
@@ -1527,6 +1535,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "lzma-rs",
+ "oa-charset",
  "pdf-extract",
  "png",
  "quick-xml",
@@ -1571,6 +1580,7 @@ dependencies = [
  "image",
  "libc",
  "lzma-rs",
+ "oa-charset",
  "oa-convert",
  "parquet",
  "png",

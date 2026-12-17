@@ -490,6 +490,15 @@ pub struct ExtractionMeta {
     /// tool, report SHA-256, number of sources). Present only when the schema had it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_derived_from: Option<SchemaLineage>,
+    /// The encoding a non-UTF-8 input was read with, by its WHATWG name
+    /// (`windows-1251`, `Shift_JIS`, `UTF-16LE`). Absent for UTF-8 input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_encoding: Option<String>,
+    /// How `source_encoding` was chosen: `bom`, `declared` (the content type, an HTML
+    /// `<meta>` or an XML declaration), `override` (`--encoding`, `options.encoding`) or
+    /// `detected`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_encoding_method: Option<String>,
 }
 
 /// Why a candidate fact was withheld from the verified output.

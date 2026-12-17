@@ -206,6 +206,10 @@ pub struct PreprocessingConfig {
     /// request, never from a file.
     #[serde(skip)]
     pub vault: Option<std::sync::Arc<VaultContext>>,
+    /// The encoding every text input is read with, whatever its bytes or declarations
+    /// say (`--encoding`, `options.encoding`). Set per request, never from a file.
+    #[serde(skip)]
+    pub encoding: Option<&'static oa_charset::Encoding>,
 }
 
 /// Where a Markdown note sits in an Obsidian vault (or a folder of notes read one by
@@ -249,6 +253,7 @@ impl Default for PreprocessingConfig {
             no_location: false,
             reject_damaged: false,
             vault: None,
+            encoding: None,
         }
     }
 }

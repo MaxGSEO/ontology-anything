@@ -921,6 +921,8 @@ pub fn extract_domain_semantics(domain: DomainKind, input: &str) -> SemanticExtr
 pub fn to_ir(ex: &SemanticExtraction) -> OntologyIR {
     OntologyIR {
         meta: crate::ir::ExtractionMeta {
+            source_encoding: None,
+            source_encoding_method: None,
             schema_derived_from: None,
             input_modality: Modality::Text,
             schema_mode: crate::schema::SchemaMode::Auto,

@@ -10,7 +10,6 @@ use tracing::{info, warn};
 
 use crate::error::{EngineError, Result};
 use crate::pipeline::grounded_v2::structured;
-use crate::preprocess::text::decode_text;
 
 /// Rows profiled per table. Keys and joins are inferred on this prefix; the EOB note says so.
 pub const MAX_ROWS: usize = 200_000;
@@ -161,41 +160,45 @@ pub fn read_file(path: &Path, rel: &str) -> Result<Option<RawTable>> {
 }
 
 /// Decodes a lake file and names the Python codec the scorer must use to read it the same
-/// way (`None` for UTF-8). Mostly-ASCII legacy files are Western exports: Windows-1252 is
-/// tried first for them, since multi-byte CJK codecs also accept a few stray high bytes
-/// (`§`, `‡`) and would turn them into ideographs. Other text follows the engine's
-/// [`decode_text`] order.
+/// way (`None` for UTF-8). The encoding is the engine's own choice ([`oa_charset`]:
+/// BOM, declared charset or the most plausible legacy encoding), so the lake and the
+/// engine never read one file two ways.
 pub fn decode_lake_text(bytes: &[u8]) -> Option<(String, Option<&'static str>)> {
-    if let Some((enc, _)) = encoding_rs::Encoding::for_bom(bytes) {
-        let text = decode_text(bytes, None)?.into_owned();
-        let name = if enc == encoding_rs::UTF_8 {
-            None
-        } else if enc == encoding_rs::UTF_16BE {
-            Some("utf-16-be")
-        } else {
-            Some("utf-16")
-        };
-        return Some((text, name));
+    let d = oa_charset::decode(bytes, None, None)?;
+    let codec = d.decision.map(python_codec);
+    Some((d.text.into_owned(), codec))
+}
+
+/// The Python codec that reads bytes as `d.encoding` did (encoding_rs's EUC-KR is
+/// CP949, its Shift_JIS is CP932, its GBK reads GB18030, its Big5 is Big5-HKSCS).
+fn python_codec(d: oa_charset::Decision) -> &'static str {
+    let bom = d.method == oa_charset::Method::Bom;
+    match d.name() {
+        "UTF-16LE" if bom => "utf-16",
+        "UTF-16LE" => "utf-16-le",
+        "UTF-16BE" => "utf-16-be",
+        "EUC-KR" => "cp949",
+        "Shift_JIS" => "cp932",
+        "GBK" | "gb18030" => "gb18030",
+        "Big5" => "big5hkscs",
+        "EUC-JP" => "euc_jp",
+        "KOI8-R" => "koi8_r",
+        "KOI8-U" => "koi8_u",
+        "windows-874" => "cp874",
+        "windows-1250" => "cp1250",
+        "windows-1251" => "cp1251",
+        "windows-1252" => "cp1252",
+        "windows-1253" => "cp1253",
+        "windows-1254" => "cp1254",
+        "windows-1255" => "cp1255",
+        "windows-1256" => "cp1256",
+        "windows-1257" => "cp1257",
+        "windows-1258" => "cp1258",
+        "ISO-8859-2" => "iso8859_2",
+        "IBM866" => "cp866",
+        "macintosh" => "mac_roman",
+        _ => "utf-8",
     }
-    if let Ok(t) = std::str::from_utf8(bytes) {
-        return Some((t.to_string(), None));
-    }
-    let ascii = bytes.iter().filter(|b| b.is_ascii()).count();
-    let western_first = ascii * 100 >= bytes.len() * 98;
-    let mut order = vec![
-        (encoding_rs::EUC_KR, "euc-kr"),
-        (encoding_rs::SHIFT_JIS, "shift_jis"),
-        (encoding_rs::GBK, "gbk"),
-        (encoding_rs::BIG5, "big5"),
-        (encoding_rs::WINDOWS_1252, "cp1252"),
-    ];
-    if western_first {
-        order.rotate_right(1);
-    }
-    order.into_iter().find_map(|(enc, name)| {
-        enc.decode_without_bom_handling_and_without_replacement(bytes)
-            .map(|t| (t.into_owned(), Some(name)))
-    })
 }
 
 // ---------------------------------------------------------------------------
