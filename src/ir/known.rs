@@ -213,6 +213,7 @@ pub fn apply_known_entities(ir: &mut OntologyIR, known: &[KnownEntity]) -> usize
             Some(&i) => {
                 let t = &mut merged[i];
                 t.provenance.extend(e.provenance);
+                t.typed_by_source |= e.typed_by_source;
                 for a in e.aliases {
                     if !t.aliases.contains(&a) {
                         t.aliases.push(a);

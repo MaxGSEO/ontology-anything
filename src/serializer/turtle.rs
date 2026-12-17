@@ -1305,6 +1305,7 @@ pub(crate) mod tests {
         let mut rejected = prov(4, "not in the source");
         rejected.verified = Some(false);
         let person = |id: &str, name: &str, provenance: Vec<Provenance>| crate::ir::Entity {
+            typed_by_source: false,
             id: id.into(),
             entity_type: "Person".into(),
             properties: [("name".to_string(), json!(name))].into_iter().collect(),

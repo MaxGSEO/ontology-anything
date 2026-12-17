@@ -1512,6 +1512,7 @@ impl GroundedV15Strategy {
                 && decision::is_grounded_name(norm_sents, &span).is_some()
             {
                 ir.entities[idx].entity_type = ty;
+                ir.entities[idx].typed_by_source = false;
                 ir.entities[idx]
                     .properties
                     .insert("name".to_string(), serde_json::Value::String(span));
@@ -1527,6 +1528,7 @@ impl GroundedV15Strategy {
                 && decision::is_grounded_name(norm_sents, &s2).is_some()
             {
                 ir.entities[idx].entity_type = ty1;
+                ir.entities[idx].typed_by_source = false;
                 ir.entities[idx]
                     .properties
                     .insert("name".to_string(), serde_json::Value::String(s1));
@@ -1539,6 +1541,7 @@ impl GroundedV15Strategy {
                 let mut props = BTreeMap::new();
                 props.insert("name".to_string(), serde_json::Value::String(s2));
                 ir.entities.push(crate::ir::Entity {
+                    typed_by_source: false,
                     lineage: Default::default(),
                     status: None,
                     retracted_reason: None,

@@ -773,6 +773,7 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
             aliases.push(n.title.clone());
         }
         entities.push(Entity {
+            typed_by_source: false,
             id,
             entity_type: NOTE_TYPE.into(),
             properties: props,
@@ -953,6 +954,7 @@ fn stub(id: &str, name: &str, path: Option<&str>, from: &str, link: &Link) -> En
         props.insert("path".into(), Value::from(p.to_string()));
     }
     Entity {
+        typed_by_source: false,
         id: id.to_string(),
         entity_type: NOTE_TYPE.into(),
         properties: props,

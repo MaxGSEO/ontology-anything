@@ -81,7 +81,13 @@ async fn chart_facts_join_the_page_text_with_their_place_and_reader() {
         "the chart's three ownership edges: {}",
         doc["relations"]
     );
-    assert!(doc["meta"]["warnings"].is_null(), "{}", doc["meta"]);
+    // The vision model typed the chart's facts: the only warning is MOL-132's.
+    let ws = doc["meta"]["warnings"].as_array().unwrap();
+    assert!(
+        ws.len() == 1 && ws[0].as_str().unwrap().contains("MOL-132"),
+        "{}",
+        doc["meta"]
+    );
 }
 
 #[tokio::test]

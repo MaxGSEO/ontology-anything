@@ -171,7 +171,7 @@ fn a_linkml_relationship_class_is_a_relation_with_roles() {
 #[test]
 fn table_rows_become_nary_facts_in_property_graph_1_4() {
     let g = graph(ROWS, LINKML);
-    assert_eq!(g["meta"]["contract_version"], "1.4");
+    assert_eq!(g["meta"]["contract_version"], "1.5");
     let rel = g["schema"]["relation_types"]
         .as_array()
         .unwrap()

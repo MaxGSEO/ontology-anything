@@ -542,6 +542,7 @@ pub async fn apply(
                 let mut props = std::collections::BTreeMap::new();
                 props.insert("name".to_string(), Value::String(h.name.clone()));
                 ir.entities.push(Entity {
+                    typed_by_source: false,
                     id,
                     entity_type: h.fact_type.clone(),
                     properties: props,
@@ -638,6 +639,7 @@ mod tests {
         let mut props = std::collections::BTreeMap::new();
         props.insert("name".into(), json!(name));
         Entity {
+            typed_by_source: false,
             id: id.into(),
             entity_type: ty.into(),
             properties: props,

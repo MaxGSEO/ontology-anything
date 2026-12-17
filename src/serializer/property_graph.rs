@@ -6,6 +6,7 @@ use tracing::warn;
 
 use super::auto_ontology_mcp::{relation_key_name, store_names, StoreNames};
 use crate::ir::{Entity, ExtractionMeta, HeldFact, OntologyIR, ProposedExtensions, Relation};
+use crate::pipeline::lineage::{TypedBy, TypedByCount, AI_TYPED_WARNING};
 use crate::schema::{EntityTypeDef, OntologySchema, RelationTypeDef, SchemaConstraint, SchemaMode};
 
 /// The format's name, stated in `meta.contract` so a reader (Meta Ontology Lean, a
@@ -33,11 +34,14 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// `not_exported` block of a Meta Ontology Lean export as written, `source_encoding` and
 /// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
 /// counts of an entity-typing run, `same_extent_types` with the entity types whose cases
-/// are the same set, see [`SameExtent`]).
-pub const CONTRACT_VERSION: &str = "1.4";
+/// are the same set, see [`SameExtent`]). 1.5 adds `by` to every entity (Meta Ontology
+/// Lean MOL-132): `ai:<model>` when a model chose its type, `source` when the source's
+/// structure or the user's schema did (see [`TypedBy`]), and `meta.entity_typed_by`
+/// (`{"ai": n, "source": m}`) when a model typed one entity or more.
+pub const CONTRACT_VERSION: &str = "1.5";
 
-/// `meta` with the contract name and version first, and `same_extent_types` last when
-/// the run has such pairs.
+/// `meta` with the contract name and version first, then `same_extent_types` and
+/// `entity_typed_by` when the run has something to say in them.
 #[derive(Serialize)]
 struct Meta<'a> {
     contract: &'static str,
@@ -46,13 +50,26 @@ struct Meta<'a> {
     run: Cow<'a, ExtractionMeta>,
     #[serde(skip_serializing_if = "<[SameExtent]>::is_empty")]
     same_extent_types: Vec<SameExtent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    entity_typed_by: Option<TypedByCount>,
 }
 
-fn meta<'a>(m: &'a ExtractionMeta, same: Vec<SameExtent>) -> Meta<'a> {
-    let run = if same.is_empty() {
+fn meta<'a>(m: &'a ExtractionMeta, same: Vec<SameExtent>, typed: TypedByCount) -> Meta<'a> {
+    let ai_typed = typed.ai > 0;
+    let run = if same.is_empty() && !ai_typed {
         Cow::Borrowed(m)
     } else {
         let mut run = m.clone();
+        if ai_typed {
+            warn!(
+                ai = typed.ai,
+                source = typed.source,
+                "property_graph entity_typed_by: {AI_TYPED_WARNING}"
+            );
+            if !run.warnings.iter().any(|w| w == AI_TYPED_WARNING) {
+                run.warnings.push(AI_TYPED_WARNING.to_string());
+            }
+        }
         for s in &same {
             let w = s.warning();
             warn!(
@@ -72,6 +89,51 @@ fn meta<'a>(m: &'a ExtractionMeta, same: Vec<SameExtent>) -> Meta<'a> {
         contract_version: CONTRACT_VERSION,
         run,
         same_extent_types: same,
+        entity_typed_by: ai_typed.then_some(typed),
+    }
+}
+
+/// One entity as written: its own keys, then `by`.
+#[derive(Serialize)]
+struct EntityOut<'a> {
+    #[serde(flatten)]
+    entity: &'a Entity,
+    by: TypedBy<'a>,
+}
+
+/// The entities with their `by`, and how many a model typed.
+struct EntitiesOut<'a> {
+    entities: &'a [Entity],
+    run: TypedBy<'a>,
+}
+
+impl<'a> EntitiesOut<'a> {
+    fn new(ir: &'a OntologyIR) -> Self {
+        Self {
+            entities: &ir.entities,
+            run: TypedBy::of_meta(&ir.meta),
+        }
+    }
+
+    fn by(&self, e: &'a Entity) -> TypedBy<'a> {
+        TypedBy::of_entity(e, self.run)
+    }
+
+    fn count(&self) -> TypedByCount {
+        let mut n = TypedByCount::default();
+        for e in self.entities {
+            n.add(self.by(e));
+        }
+        n
+    }
+}
+
+impl Serialize for EntitiesOut<'_> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(self.entities.iter().map(|e| EntityOut {
+            entity: e,
+            by: self.by(e),
+        }))
     }
 }
 
@@ -371,10 +433,11 @@ pub fn serialize(ir: &OntologyIR) -> Value {
     let published = publish(ir);
     let ir = published.as_ref();
     let names = store_names(ir);
+    let entities = EntitiesOut::new(ir);
     let mut root = json!({
-        "meta": meta(&ir.meta, same_extent_types(&ir.schema, &ir.entities)),
+        "meta": meta(&ir.meta, same_extent_types(&ir.schema, &ir.entities), entities.count()),
         "schema": schema_out(&ir.schema, &names),
-        "entities": ir.entities,
+        "entities": entities,
         "relations": ir.relations
     });
 
@@ -393,7 +456,7 @@ pub fn serialize(ir: &OntologyIR) -> Value {
 /// Same document as [`serialize`], written field by field from borrowed IR parts.
 #[derive(Serialize)]
 struct Graph<'a> {
-    entities: &'a [Entity],
+    entities: EntitiesOut<'a>,
     #[serde(skip_serializing_if = "<[HeldFact]>::is_empty")]
     held: &'a [HeldFact],
     meta: Meta<'a>,
@@ -409,10 +472,12 @@ pub fn to_vec(ir: &OntologyIR) -> Vec<u8> {
     let show_proposed =
         ir.meta.schema_mode == SchemaMode::Hybrid || !ir.proposed_extensions.is_empty();
     let names = store_names(ir);
+    let entities = EntitiesOut::new(ir);
+    let typed = entities.count();
     let g = Graph {
-        entities: &ir.entities,
+        entities,
         held: &ir.held,
-        meta: meta(&ir.meta, same_extent_types(&ir.schema, &ir.entities)),
+        meta: meta(&ir.meta, same_extent_types(&ir.schema, &ir.entities), typed),
         proposed_extensions: show_proposed.then_some(&ir.proposed_extensions),
         relations: &ir.relations,
         schema: schema_out(&ir.schema, &names),
@@ -470,12 +535,17 @@ pub fn to_vec_consuming_with_lineage(
         (None, Some(stamp)) => Some(stamp.build(prov)),
         _ => None,
     };
-    let est = sampled_len(&ir.entities, |e| match stamped(&e.lineage, &e.provenance) {
-        Some(l) => json_len(&Entity {
-            lineage: Some(Box::new(l)),
-            ..e.clone()
-        }),
-        None => json_len(e),
+    // `,"by":` and its value, about the same for every entity of a run.
+    let by_len = 6 + json_len(&lineage.map_or(TypedBy::of_meta(&ir.meta), |s| s.typed_by()));
+    let est = sampled_len(&ir.entities, |e| {
+        by_len
+            + match stamped(&e.lineage, &e.provenance) {
+                Some(l) => json_len(&Entity {
+                    lineage: Some(Box::new(l)),
+                    ..e.clone()
+                }),
+                None => json_len(e),
+            }
     }) + sampled_len(&ir.relations, |r| {
         match stamped(&r.lineage, &r.provenance) {
             Some(l) => json_len(&Relation {
@@ -540,7 +610,8 @@ impl<'a> Stamper<'a> {
     }
 
     /// Writes `fact`, stamping it when it has no lineage. `lineage_last` is true when
-    /// lineage would be its last key: no `status`, no `retracted_reason`.
+    /// lineage would be its last key: no `status`, no `retracted_reason`. `tail` writes
+    /// keys after the fact's own (an entity's `by`), given the fact as written.
     fn write<T: Serialize, W: std::io::Write + ?Sized>(
         &mut self,
         out: &mut W,
@@ -549,31 +620,57 @@ impl<'a> Stamper<'a> {
         prov: impl Fn(&T) -> &[crate::ir::Provenance],
         set: impl FnOnce(&mut T, crate::ir::FactLineage),
         has_lineage: bool,
+        tail: Option<impl FnOnce(&T, &mut W) -> std::io::Result<()>>,
     ) -> std::io::Result<()> {
-        let Some(stamp) = self.stamp.filter(|_| !has_lineage) else {
-            return serde_json::to_writer(&mut *out, fact).map_err(Into::into);
-        };
-        if !lineage_last {
-            set(fact, stamp.build(prov(fact)));
-            return serde_json::to_writer(&mut *out, fact).map_err(Into::into);
+        let stamp = self.stamp.filter(|_| !has_lineage);
+        let lazy = stamp.is_some() && lineage_last;
+        let mut set = Some(set);
+        if !lazy {
+            if let (Some(stamp), Some(set)) = (stamp, set.take()) {
+                set(fact, stamp.build(prov(fact)));
+            }
+            if tail.is_none() {
+                return serde_json::to_writer(&mut *out, fact).map_err(Into::into);
+            }
         }
+        // The fact without its closing brace, so lineage and `tail` can follow.
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.clear();
         serde_json::to_writer(&mut scratch, fact)?;
-        let res = match (scratch.pop(), self.lineage(prov(fact))) {
-            (Some(b'}'), Some(lineage)) => {
-                out.write_all(&scratch)?;
-                if scratch.len() > 1 {
-                    out.write_all(b",")?;
+        if lazy {
+            let lineage = match scratch.last() {
+                Some(b'}') => self.lineage(prov(fact)),
+                _ => None,
+            };
+            match lineage {
+                Some(lineage) => {
+                    scratch.pop();
+                    out.write_all(&scratch)?;
+                    if scratch.len() > 1 {
+                        out.write_all(b",")?;
+                    }
+                    out.write_all(b"\"lineage\":")?;
+                    out.write_all(lineage)?;
+                    scratch.clear();
+                    scratch.push(b'}');
                 }
-                out.write_all(b"\"lineage\":")?;
-                out.write_all(lineage)?;
+                None => {
+                    if let (Some(stamp), Some(set)) = (stamp, set.take()) {
+                        set(fact, stamp.build(prov(fact)));
+                    }
+                    scratch.clear();
+                    serde_json::to_writer(&mut scratch, fact)?;
+                }
+            }
+        }
+        let res = match tail {
+            Some(tail) if scratch.last() == Some(&b'}') => {
+                scratch.pop();
+                out.write_all(&scratch)?;
+                tail(fact, out)?;
                 out.write_all(b"}")
             }
-            _ => {
-                set(fact, stamp.build(prov(fact)));
-                serde_json::to_writer(&mut *out, fact).map_err(Into::into)
-            }
+            _ => out.write_all(&scratch),
         };
         self.scratch = scratch;
         res
@@ -589,6 +686,10 @@ fn write_stripped<W: std::io::Write + ?Sized>(
     let names = store_names(&ir);
     let same = same_extent_types(&ir.schema, &ir.entities);
     let mut stamper = Stamper::new(lineage);
+    // `by` borrows the model name from the stamp, the fact or the run: nothing per fact.
+    let meta_run = TypedBy::of_meta(&ir.meta);
+    let stamp_run = lineage.map(|s| s.typed_by()).unwrap_or(meta_run);
+    let mut typed = TypedByCount::default();
     out.write_all(b"{\"entities\":[")?;
     for (i, mut e) in std::mem::take(&mut ir.entities).into_iter().enumerate() {
         if i > 0 {
@@ -598,6 +699,7 @@ fn write_stripped<W: std::io::Write + ?Sized>(
         let pending = e.lineage.as_ref().is_some_and(|l| l.is_pending());
         let last = e.status.is_none() && e.retracted_reason.is_none() && !pending;
         let has = e.lineage.is_some() && !pending;
+        let typed = &mut typed;
         stamper.write(
             out,
             &mut e,
@@ -608,6 +710,14 @@ fn write_stripped<W: std::io::Write + ?Sized>(
                 e.lineage = Some(Box::new(l))
             },
             has,
+            Some(|e: &Entity, out: &mut W| {
+                // Left unstamped only when its lineage is appended from the stamp.
+                let stamped = e.lineage.as_deref().is_some_and(|l| !l.is_pending());
+                let by = TypedBy::of_entity(e, if stamped { meta_run } else { stamp_run });
+                typed.add(by);
+                out.write_all(b",\"by\":")?;
+                serde_json::to_writer(&mut *out, &by).map_err(Into::into)
+            }),
         )?;
     }
     out.write_all(b"]")?;
@@ -624,7 +734,7 @@ fn write_stripped<W: std::io::Write + ?Sized>(
     }
 
     out.write_all(b",\"meta\":")?;
-    serde_json::to_writer(&mut *out, &meta(&ir.meta, same))?;
+    serde_json::to_writer(&mut *out, &meta(&ir.meta, same, typed))?;
 
     let show_proposed =
         ir.meta.schema_mode == SchemaMode::Hybrid || !ir.proposed_extensions.is_empty();
@@ -652,6 +762,7 @@ fn write_stripped<W: std::io::Write + ?Sized>(
                 r.lineage = Some(Box::new(l))
             },
             has,
+            None::<fn(&Relation, &mut W) -> std::io::Result<()>>,
         )?;
     }
     out.write_all(b"]")?;
@@ -707,6 +818,65 @@ mod tests {
             ]
         }))
         .unwrap()
+    }
+
+    /// Every writer gives each entity the same `by` and counts them the same way.
+    #[test]
+    fn every_writer_writes_the_same_by() {
+        let mut ir = ir();
+        ir.entities[0].lineage = Some(Box::new(crate::ir::FactLineage {
+            models: vec!["deterministic".into()],
+            accepted_by: "symbolic_parser".into(),
+            ..Default::default()
+        }));
+        let used = || (vec!["model-a".to_string()], false);
+        let stamp = LineageStamp::for_ir(&ir, "abc123", "grounded_v17", used(), false);
+        let bys = |doc: &Value| -> Vec<String> {
+            doc["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["by"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut stamped = ir.clone();
+        lineage::stamp(&mut stamped, "abc123", "grounded_v17", used(), false);
+        let docs = [
+            serialize(&stamped),
+            serde_json::from_slice(&to_vec(&stamped)).unwrap(),
+            serde_json::from_slice(&to_vec_consuming(stamped.clone())).unwrap(),
+            serde_json::from_slice(&to_vec_consuming_with_lineage(ir.clone(), Some(&stamp)))
+                .unwrap(),
+        ];
+        // "e" has its own lineage without models: the run's model names it.
+        let want = [
+            "source",
+            "ai:model-a",
+            "ai:model-a",
+            "ai:model-a",
+            "ai:m",
+            "ai:model-a",
+        ];
+        for doc in &docs {
+            assert_eq!(bys(doc), want, "{doc}");
+            assert_eq!(
+                doc["meta"]["entity_typed_by"],
+                json!({"ai": 5, "source": 1})
+            );
+            let w = doc["meta"]["warnings"].as_array().unwrap();
+            assert_eq!(w.iter().filter(|w| *w == AI_TYPED_WARNING).count(), 1);
+        }
+        // Only `source` entities: no count and no warning.
+        let mut table = ir;
+        table.meta.model_used = "deterministic".into();
+        table.meta.route = Some("deterministic".into());
+        for e in &mut table.entities {
+            e.lineage = None;
+        }
+        let doc = serialize(&table);
+        assert!(bys(&doc).iter().all(|b| b == "source"));
+        assert!(doc["meta"].get("entity_typed_by").is_none());
+        assert!(doc["meta"].get("warnings").is_none());
     }
 
     /// Lineage serialized once per check and appended gives the bytes of a fact stamped

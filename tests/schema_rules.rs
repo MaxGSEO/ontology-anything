@@ -192,7 +192,12 @@ fn rules_the_schema_cannot_read_are_warned_on_stderr_and_in_meta() {
         );
         assert!(stderr.contains(unread), "stderr lacks {unread}: {stderr}");
     }
-    assert_eq!(ws.len(), 4, "{ws:#?}");
+    // Besides the fixture model's MOL-132 line (its entities are `ai:`), only these four.
+    assert_eq!(
+        ws.iter().filter(|w| !w.contains("MOL-132")).count(),
+        4,
+        "{ws:#?}"
+    );
 
     let out = run(OWL_RULES, "hybrid", &[]);
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();

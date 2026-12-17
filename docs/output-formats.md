@@ -6,7 +6,7 @@ One internal `OntologyIR`, seven projections. Pick with `-f` on the CLI or `outp
 
 | Format | Built for | What you get |
 |---|---|---|
-| `property_graph` | Graph APIs, RAG, general use | JSON: `meta` `schema` `entities` `relations` `proposed_extensions`. `meta.contract` and `meta.contract_version` name the shape ([pinned example](../tests/fixtures/property_graph/example.json)). Since 1.1 each `schema.entity_types[]` also has `auto_ontology_mcp: {table, columns}`, the table and column names the same input gets in auto-ontology-mcp. Since 1.2 each `held[]` relation names both ends: `source_name`, `target_name`, `source_type`, `target_type`, and `source_id` / `target_id` when that end is in `entities`. Since 1.3 an entity or relation the source corrected or withdrew has `status` (`superseded` or `retracted`) and, when withdrawn, `retracted_reason`; a current fact has neither. Since 1.4 a relation type with more than two ends lists them in `schema.relation_types[].roles` (`name`, `type`, `required`, `multivalued`, `min`, `max`), and each of its facts names its entities in `relations[].roles`, one id or a list of ids per role, while `source_id` and `target_id` stay the first two roles. A LinkML `represents_relationship` class with three or more `relational_role` slots, or a table row of such a relation, gives these facts; other formats write each one as a node with one relation per role and say so in `meta.warnings` and the loss report |
+| `property_graph` | Graph APIs, RAG, general use | JSON: `meta` `schema` `entities` `relations` `proposed_extensions`. `meta.contract` and `meta.contract_version` name the shape ([pinned example](../tests/fixtures/property_graph/example.json)). Since 1.1 each `schema.entity_types[]` also has `auto_ontology_mcp: {table, columns}`, the table and column names the same input gets in auto-ontology-mcp. Since 1.2 each `held[]` relation names both ends: `source_name`, `target_name`, `source_type`, `target_type`, and `source_id` / `target_id` when that end is in `entities`. Since 1.3 an entity or relation the source corrected or withdrew has `status` (`superseded` or `retracted`) and, when withdrawn, `retracted_reason`; a current fact has neither. Since 1.4 a relation type with more than two ends lists them in `schema.relation_types[].roles` (`name`, `type`, `required`, `multivalued`, `min`, `max`), and each of its facts names its entities in `relations[].roles`, one id or a list of ids per role, while `source_id` and `target_id` stay the first two roles. A LinkML `represents_relationship` class with three or more `relational_role` slots, or a table row of such a relation, gives these facts; other formats write each one as a node with one relation per role and say so in `meta.warnings` and the loss report. Since 1.5 every entity has `by`, who chose its type, in Meta Ontology Lean's actor syntax (MOL-132): `ai:<model>` (the first model of its lineage) when a model did, even when its quote passed the verifier, and `source` when the table, SQL, RDF `rdf:type`, graph label or user schema did. An entity merged from several parts is `source` when one of them was. When a model typed one entity or more, `meta.entity_typed_by` counts both (`{"ai": 3, "source": 0}`) and `meta.warnings` says once that MOL tests a mapping with these cases but never grounds a match on them |
 | `json_ld` | Semantic Web, RDF triple stores (`--base-iri` sets the namespace) | JSON: `@context` `meta` `schema` `@graph` |
 | `turtle` | RDF triple stores, SPARQL endpoints (`--base-iri` sets the namespace) | Turtle text: an `oa:ExtractionRun` node for the run, one subject per entity, current relations as predicates and as `rdf:Statement`s, and superseded or retracted relations as `rdf:Statement`s only, with `oa:factStatus`, because RDF reads a triple asserted on its own as current. Every source location is an `oa:locator` value and every verified quote an `oa:evidence` value, on entities and statements alike |
 | `neo4j_csv` | `neo4j-admin database import full` | `nodes.csv` (`id:ID`, `:LABEL`, typed properties) and `relationships.csv` (`:START_ID`, `:END_ID`, `:TYPE`), each ending in `locators` and `evidences` columns (JSON lists of every source location and quote), plus `meta.json` with the run's meta and `schema.ogs.json`, the schema as a [Neo4j Ontology Graph Specification](https://neo4j.com/docs/ontology-graph-spec/) 3.0.0 model: labels with their parents as implied labels, relationship types with their properties, property types, keys, `must_exist`, `unique`, `pattern`, `one_of` and the relationship counts of a cardinality. What Neo4j has no field for (relation inheritance, `disjoint_with`, `same_as`, units, the other rules) goes under `extensions.custom.ontology_anything`, so `--schema` reads the file back as the same schema. `schema my.linkml.yaml --ogs` writes the same model from any schema, without data. `schema my.ttl --ogs --warnings lost.md` also writes, as ohi.dev does, every rule Neo4j has no field for under "Not imported into Neo4j OGS", one line per kind with each item named, so `meta-ontology conversion` finds a warning for every lost rule. With `-o DIR` the CLI writes the files and logs the import command. |
@@ -72,7 +72,7 @@ took ownership of the end-to-end multimodal pipeline powered by OpenRouter.
 {
   "meta": {
     "contract": "ontology-anything-property-graph",
-    "contract_version": "1.4",
+    "contract_version": "1.5",
     "input_modality": "text",
     "schema_mode": "hybrid",
     "extraction_strategy": "grounded_v17",
@@ -81,7 +81,9 @@ took ownership of the end-to-end multimodal pipeline powered by OpenRouter.
     "model_used": "google/gemini-2.5-flash-lite",
     "elapsed_ms": 380,
     "ai_calls": 1,
-    "route": "small"
+    "route": "small",
+    "warnings": ["entities typed by a model carry by: ai:<model>: Meta Ontology Lean (MOL-132) uses them as cases but never as the ground of a match; one human decision in decisions/ settles the mapping"],
+    "entity_typed_by": { "ai": 3, "source": 0 }
   },
   "schema": {
     "entity_types": [
@@ -98,7 +100,8 @@ took ownership of the end-to-end multimodal pipeline powered by OpenRouter.
       "properties": { "name": "Alex Chen", "role": "CTO" },
       "provenance": [
         { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
+      ],
+      "by": "ai:google/gemini-2.5-flash-lite"
     },
     {
       "id": "ent_2",
@@ -106,7 +109,8 @@ took ownership of the end-to-end multimodal pipeline powered by OpenRouter.
       "properties": { "name": "Ontology Engine", "language": "Rust", "status": "active" },
       "provenance": [
         { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
+      ],
+      "by": "ai:google/gemini-2.5-flash-lite"
     },
     {
       "id": "ent_3",
@@ -114,7 +118,8 @@ took ownership of the end-to-end multimodal pipeline powered by OpenRouter.
       "properties": { "name": "Core Platform Team", "kind": "engineering" },
       "provenance": [
         { "modality": "text", "chunk_id": 0, "char_start": 0, "char_end": 165 }
-      ]
+      ],
+      "by": "ai:google/gemini-2.5-flash-lite"
     }
   ],
   "relations": [

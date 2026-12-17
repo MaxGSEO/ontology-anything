@@ -1,6 +1,7 @@
 {
   "entities": [
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_1",
       "lineage": {
@@ -27,6 +28,7 @@
       "type": "Employee"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_2",
       "lineage": {
@@ -53,6 +55,7 @@
       "type": "Product"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_3",
       "lineage": {
@@ -78,6 +81,7 @@
       "type": "Team"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_4",
       "lineage": {
@@ -104,6 +108,7 @@
       "type": "Employee"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_5",
       "lineage": {
@@ -130,6 +135,7 @@
       "type": "Product"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_6",
       "lineage": {
@@ -156,6 +162,7 @@
       "type": "Employee"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_7",
       "lineage": {
@@ -182,6 +189,7 @@
       "type": "Product"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_8",
       "lineage": {
@@ -207,6 +215,7 @@
       "type": "Team"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_9",
       "lineage": {
@@ -233,6 +242,7 @@
       "type": "Employee"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_10",
       "lineage": {
@@ -259,6 +269,7 @@
       "type": "Product"
     },
     {
+      "by": "source",
       "confidence": 1.0,
       "id": "ent_11",
       "lineage": {
@@ -288,7 +299,7 @@
     "ai_calls": 0,
     "cache_hit": false,
     "contract": "ontology-anything-property-graph",
-    "contract_version": "1.4",
+    "contract_version": "1.5",
     "cost_usd": 0.0,
     "elapsed_ms": 0,
     "extraction_strategy": "grounded_v17",

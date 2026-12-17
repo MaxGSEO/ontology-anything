@@ -315,6 +315,7 @@ mod tests {
             map.insert((*k).to_string(), json!(v));
         }
         Entity {
+            typed_by_source: false,
             id: id.to_string(),
             entity_type: ty.to_string(),
             properties: map,

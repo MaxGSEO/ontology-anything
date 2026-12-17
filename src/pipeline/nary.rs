@@ -489,6 +489,7 @@ fn read_table(
                             .insert((role.role_type.clone(), key(v)), id.clone());
                         let part = sub_cell(c.expect("a value comes from a cell"), v);
                         made.push(Entity {
+                            typed_by_source: true,
                             id: id.clone(),
                             entity_type: role.role_type.clone(),
                             properties: BTreeMap::from([("name".to_string(), Value::from(v))]),

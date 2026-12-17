@@ -658,6 +658,7 @@ fn build(
         by_key.insert(key, entities.len());
         file_ids.push(n.id.clone());
         entities.push(Entity {
+            typed_by_source: false,
             id,
             entity_type: ty,
             properties: props,
@@ -694,6 +695,7 @@ fn build(
                     by_key.insert(key.clone(), entities.len());
                     file_ids.push(id);
                     entities.push(Entity {
+                        typed_by_source: false,
                         id: eid,
                         entity_type: "Node".to_string(),
                         properties,

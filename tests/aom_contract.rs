@@ -1118,6 +1118,7 @@ relation_types:
         schema,
         entities: vec![
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1129,6 +1130,7 @@ relation_types:
                 confidence: Some(1.0),
             },
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1340,6 +1342,7 @@ constraints:
         },
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1507,6 +1510,7 @@ fn temporal_metadata_normalizes_valid_formats_on_records_and_relations() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1553,6 +1557,7 @@ fn temporal_metadata_normalizes_valid_formats_on_records_and_relations() {
                 json!("2024-03-05T14:30:00Z"),
             ),
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1639,6 +1644,7 @@ fn temporal_metadata_omits_invalid_values_preserves_raw_and_warns() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1681,6 +1687,7 @@ fn temporal_metadata_omits_invalid_values_preserves_raw_and_warns() {
             make_person("p3", "BadEmpty", json!(""), json!("not-a-date")),
             make_person("p4", "BadCal", json!("2024-02-30"), json!(2020.5)),
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -1905,6 +1912,7 @@ fn temporal_metadata_normalizes_fullwidth_digits_on_records_and_relations() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1956,6 +1964,7 @@ fn temporal_metadata_normalizes_fullwidth_digits_on_records_and_relations() {
                 json!("２０２４-０２-３０"),
             ),
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -2099,6 +2108,7 @@ fn trilogy_audit_rules_pattern() {
     let ir = OntologyIR {
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2260,6 +2270,7 @@ fn empty_passages_and_blank_source_preserve_trilogy_parse_payload_invariants() {
         schema: temporal_test_schema(),
         entities: vec![
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -2271,6 +2282,7 @@ fn empty_passages_and_blank_source_preserve_trilogy_parse_payload_invariants() {
                 confidence: Some(1.0),
             },
             Entity {
+                typed_by_source: false,
                 lineage: None,
                 status: None,
                 retracted_reason: None,
@@ -2401,6 +2413,7 @@ fn rust_unicode_pattern_constraints_serialize_and_roundtrip() {
         meta: temporal_test_meta(),
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2637,6 +2650,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
         meta: temporal_test_meta(),
         schema,
         entities: vec![Entity {
+            typed_by_source: false,
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2925,6 +2939,7 @@ fn empty_passages_source_fallback_uri_only_and_concept_bodies_pass_contract() {
     let mut ent_props = BTreeMap::new();
     ent_props.insert("name".into(), json!("Acme Corp"));
     let entity = Entity {
+        typed_by_source: false,
         id: "org_acme".into(),
         entity_type: "Organization".into(),
         properties: ent_props,
@@ -3062,6 +3077,7 @@ fn on_conflict_policies_and_create_missing_refs_pass_aom_schemas() {
         // A superseded version of Alice first, as a source states it.
         entities: vec![
             Entity {
+                typed_by_source: false,
                 id: "p_alice_old".into(),
                 entity_type: "Person".into(),
                 properties: ent_props.clone(),
@@ -3073,6 +3089,7 @@ fn on_conflict_policies_and_create_missing_refs_pass_aom_schemas() {
                 retracted_reason: None,
             },
             Entity {
+                typed_by_source: false,
                 id: "p_alice".into(),
                 entity_type: "Person".into(),
                 properties: ent_props,

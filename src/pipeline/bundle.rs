@@ -259,6 +259,7 @@ pub fn reconcile_bundle(files: &[BundleFile]) -> BundleReconciliation {
             }
             // Synthesize a temporary Entity view of `existing` for comparison.
             let ex_view = Entity {
+                typed_by_source: false,
                 id: existing.id.clone(),
                 entity_type: existing.entity_type.clone(),
                 properties: existing.properties.clone(),

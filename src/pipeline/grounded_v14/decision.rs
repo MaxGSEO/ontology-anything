@@ -491,6 +491,7 @@ pub fn is_grounded_name(norm_sents: &[Vec<char>], name: &str) -> Option<usize> {
         serde_json::Value::String(name.to_string()),
     );
     let probe = Entity {
+        typed_by_source: false,
         lineage: Default::default(),
         status: None,
         retracted_reason: None,
@@ -555,6 +556,7 @@ fn is_nested_in_existing(
         serde_json::Value::String(cand_name.to_string()),
     );
     let probe = Entity {
+        typed_by_source: false,
         lineage: Default::default(),
         status: None,
         retracted_reason: None,
@@ -643,6 +645,7 @@ pub fn apply_entity_decisions(
                 let p_old = probs.get(&e.entity_type).copied().unwrap_or(0.0);
                 if p_new >= thresholds.entity_retype_min_prob && p_old <= 0.15 {
                     e.entity_type = choice.to_string();
+                    e.typed_by_source = false;
                     report.retyped_entities += 1;
                 }
             }
@@ -726,6 +729,7 @@ pub fn apply_entity_decisions(
         next_ent_num += 1;
         let quote = raw_sents.get(sidx).cloned();
         ir.entities.push(Entity {
+            typed_by_source: false,
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

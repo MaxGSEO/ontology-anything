@@ -105,7 +105,7 @@ fn the_example_states_its_contract() {
     assert_eq!(ex["meta"]["contract"], CONTRACT);
     assert_eq!(ex["meta"]["contract_version"], CONTRACT_VERSION);
     assert_eq!(CONTRACT, "ontology-anything-property-graph");
-    assert_eq!(CONTRACT_VERSION, "1.4");
+    assert_eq!(CONTRACT_VERSION, "1.5");
     for key in ["meta", "schema", "entities", "relations"] {
         assert!(ex.get(key).is_some(), "example has no {key}");
     }
@@ -488,6 +488,11 @@ fn different_from_contract_copy_matches_meta_ontology_lean() {
         doc["meta"]["cache_hit"] = Value::from(false);
         doc["meta"]["contract_version"] = Value::from(CONTRACT_VERSION);
     }
+    // 1.5 adds `by` to each entity; the table typed both, so it says `source`.
+    for e in out["entities"].as_array_mut().unwrap() {
+        let by = e.as_object_mut().unwrap().remove("by");
+        assert_eq!(by, Some(Value::from("source")), "{e}");
+    }
     assert_eq!(
         out, pinned,
         "property_graph output drifted from Meta Ontology Lean's different_from contract copy"
@@ -643,7 +648,18 @@ fn current_only_leaves_out_corrected_edges_and_retracted_entities() {
             (s("b02"), s("carl"), None),
         ]
     );
-    assert!(all["meta"]["warnings"].is_null(), "{}", all["meta"]);
+    // The fixture plugin stands for a model, so its entities are `ai:` and the run says
+    // so once (MOL-132); no other warning without the flag.
+    let ai_warning = all["meta"]["warnings"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(ai_warning.contains("MOL-132"), "{}", all["meta"]);
+    assert_eq!(all["meta"]["warnings"], serde_json::json!([ai_warning]));
+    assert_eq!(
+        all["meta"]["entity_typed_by"],
+        serde_json::json!({"ai": 5, "source": 0})
+    );
 
     // Only what holds now: one customer for A-17, no B-02.
     assert_eq!(ids(&cur, "entities"), ["a17", "ann", "ben", "carl"]);
@@ -667,21 +683,21 @@ fn current_only_leaves_out_corrected_edges_and_retracted_entities() {
     assert_eq!(
         cur["meta"]["warnings"],
         serde_json::json!([
-            "current_only: left out 1 superseded or retracted entity, 1 superseded or retracted relation and 1 relation with an end left out"
+            "current_only: left out 1 superseded or retracted entity, 1 superseded or retracted relation and 1 relation with an end left out",
+            ai_warning
         ])
     );
     assert_eq!(cur["meta"]["contract_version"], CONTRACT_VERSION);
     let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
     assert_eq!(keys(&cur), keys(&all));
-    // `meta.warnings` is the run's existing list (empty, so unwritten, by default).
+    // `meta.warnings` is the run's existing list, which the line joins.
     let added: Vec<String> = shape_of(&cur)
         .difference(&shape_of(&all))
         .cloned()
         .collect();
-    assert_eq!(
-        added,
-        ["/meta/warnings/[]: string", "/meta/warnings: array"],
-        "--current-only added a key path"
+    assert!(
+        added.is_empty(),
+        "--current-only added a key path: {added:?}"
     );
 }
 
@@ -1115,7 +1131,7 @@ fn mol_kernel_budget_bounds_match_kernel_ok() {
 /// Meta Ontology Lean's `not_exported` block (MOL-121) reaches `meta.schema_not_exported`
 /// as written, so MOL's `roundtrip` and auto-ontology-mcp see every stated loss. Like
 /// `schema_derived_from`, the key appears only when the schema had the block, and the
-/// contract version stays 1.4 either way.
+/// contract version stays 1.5 either way.
 #[test]
 fn schema_not_exported_reaches_meta_only_when_the_schema_has_it() {
     let fixture = "tests/fixtures/meta_ontology/not_exported/concepts.json";
@@ -1124,7 +1140,7 @@ fn schema_not_exported_reaches_meta_only_when_the_schema_has_it() {
             .unwrap(),
     )
     .unwrap();
-    assert_eq!(CONTRACT_VERSION, "1.4");
+    assert_eq!(CONTRACT_VERSION, "1.5");
 
     let out = extract(&[
         "examples/team.csv",
@@ -1135,7 +1151,7 @@ fn schema_not_exported_reaches_meta_only_when_the_schema_has_it() {
     ]);
     let meta = &out["meta"];
     assert_eq!(meta["contract"], CONTRACT);
-    assert_eq!(meta["contract_version"], "1.4");
+    assert_eq!(meta["contract_version"], "1.5");
     assert_eq!(
         meta["schema_not_exported"], concepts["not_exported"],
         "{meta}"
@@ -1163,6 +1179,6 @@ fn schema_not_exported_reaches_meta_only_when_the_schema_has_it() {
         "{}",
         out["meta"]
     );
-    assert_eq!(out["meta"]["contract_version"], "1.4");
+    assert_eq!(out["meta"]["contract_version"], "1.5");
     assert!(!out["meta"]["warnings"].to_string().contains("not exported"));
 }

@@ -331,6 +331,13 @@ pub struct Entity {
     /// Why the source withdrew the fact, quoted from it (only with `status: retracted`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retracted_reason: Option<String>,
+    /// A table, SQL, RDF, a graph label or the schema gave `entity_type`, not a model.
+    /// Read by [`crate::pipeline::lineage::TypedBy`] for `property_graph`'s `by`; never
+    /// read from input, so no reply or plugin can claim it. Kept apart from `lineage`
+    /// because a verifier rewrites `accepted_by`, and a table's rows in a document a model
+    /// also read share that run's models. It sits in the struct's padding.
+    #[serde(skip)]
+    pub typed_by_source: bool,
 }
 
 /// The audit trail of one fact: the source file, the algorithm and models that produced
@@ -1103,6 +1110,7 @@ impl Merged {
             }
         }
         t.provenance.extend(e.provenance);
+        t.typed_by_source |= e.typed_by_source;
         t.confidence = match (t.confidence, e.confidence) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
