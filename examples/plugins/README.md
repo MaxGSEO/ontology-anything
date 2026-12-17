@@ -1,8 +1,8 @@
 # Bring your own algorithm
 
 Any program can be an extraction strategy. The engine still does everything around it:
-file detection and preprocessing, caching, evidence checks, schema validation, and the
-`property_graph`, `json_ld` and `auto_ontology_mcp` outputs.
+file detection and preprocessing, caching, evidence checks, schema validation, and all
+seven output formats (`-f`).
 
 ```bash
 ontology-anything extract notes.txt --strategy examples/plugins/cooccurrence.py

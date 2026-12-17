@@ -4,7 +4,7 @@
 
 ## Swap Anything
 
-The algorithm, the evidence check and the output format are three separate dials. Everything between them stays put: file detection, preprocessing, the result cache, schema validation and `held` facts. Trying a new extraction idea, a looser or stricter check, or a new store is one flag, not a migration.
+The input, the algorithm and the output format change one at a time, and so does the evidence check between them. Everything else stays put: file detection, preprocessing, the result cache, schema validation and `held` facts. Trying a new extraction idea, a looser or stricter check, or a new store is one flag, not a migration.
 
 ```text
  any input                       any algorithm                                    any output
@@ -16,6 +16,9 @@ The algorithm, the evidence check and the output format are three separate dials
 ```
 
 ```bash
+# Same command, another input: a file, a folder, a URL or `-` for stdin
+ontology-anything extract report.pdf
+
 # Same file, another algorithm
 ontology-anything extract notes.txt --strategy grounded_v16
 ontology-anything extract notes.txt --strategy ./my_algo.py
