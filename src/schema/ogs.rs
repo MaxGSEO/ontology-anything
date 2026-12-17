@@ -434,6 +434,10 @@ pub fn to_ogs(schema: &OntologySchema, id: &str, name: Option<&str>) -> Y {
             ext.json("key_columns", &r.key_columns);
         }
         ext.opt("key_name", r.key_name.as_deref());
+        // OGS relationships have two ends: an n-ary relation's roles stay here.
+        if r.is_nary() {
+            ext.json("roles", &r.roles);
+        }
         ext.into_extension(&mut o);
         rels.put(&unique_id(kebab(&r.name), &mut taken), o.done());
     }
@@ -458,6 +462,406 @@ pub fn to_ogs(schema: &OntologySchema, id: &str, name: Option<&str>) -> Y {
         "ogs model written"
     );
     m.done()
+}
+
+/// One line of the "Not imported" list: rules of one kind the OGS model keeps only under
+/// `extensions.custom.ontology_anything`, which Neo4j and other OGS readers (Meta
+/// Ontology Lean's among them) skip. Each item is `<subject>: <detail>`, its subject the
+/// name of the node label, relationship type or property the rule is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NotImported {
+    pub title: String,
+    pub items: Vec<String>,
+}
+
+/// Titles in list order. Each holds the words Meta Ontology Lean's `warningKinds`
+/// (MetaOntology/Engine/Conversion.lean, MOL-120) reads a rule kind from; a kind with no
+/// word there (symmetric, transitive, a unit) says `axiom`, which covers any kind.
+const TITLES: &[&str] = &[
+    "Subproperty",
+    "Inverse relationship types",
+    "Property chain",
+    "Disjoint node labels",
+    "Disjoint relationship types",
+    "Equivalent class",
+    "Equivalent property",
+    "Relationship cardinality",
+    "Relationship count cardinality",
+    "Required property cardinality",
+    "Property domain",
+    "Property value type range",
+    "Allowed values",
+    "Different individuals",
+    "Symmetric property axiom",
+    "Asymmetric property axiom",
+    "Transitive property axiom",
+    "Irreflexive property axiom",
+    "Unique key axiom",
+    "Numeric bounds axiom",
+    "Pattern axiom",
+    "Less-than axiom",
+    "Unit of measure axiom",
+    "N-ary relationship roles axiom",
+    "Other rule axiom",
+    "Annotation and storage hint",
+];
+
+/// A value as list text: `a, b` for a list, the scalar's text, else its JSON.
+fn y_text(v: &Y) -> String {
+    match v {
+        Y::Sequence(s) => s.iter().map(y_text).collect::<Vec<_>>().join(", "),
+        other => super::linkml::text(other).unwrap_or_else(|| {
+            serde_json::to_string(other)
+                .unwrap_or_default()
+                .replace("; ", ", ")
+        }),
+    }
+}
+
+/// What `model` (an OGS model [`to_ogs`] wrote) holds only in its own extension, by kind,
+/// every item named: nothing is cut short, so a reader that matches items to rules
+/// (`meta-ontology conversion --warnings`) finds every rule the conversion lost. This
+/// engine's own bookkeeping there (`iri_source`, `implied_name`) states nothing about the
+/// ontology and is not listed.
+pub fn not_imported(model: &Y) -> Vec<NotImported> {
+    let mut by: Vec<(&'static str, Vec<String>)> =
+        TITLES.iter().map(|t| (*t, Vec::new())).collect();
+    let mut add = |title: &'static str, item: String| {
+        if let Some((_, items)) = by.iter_mut().find(|(t, _)| *t == title) {
+            let item = item.replace("; ", ", ").replace('\n', " ");
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
+    };
+    let ext_of = |m: &Mapping| own_ext(m).cloned().unwrap_or_default();
+    let props = |owner: &str, m: &Mapping, add: &mut dyn FnMut(&'static str, String)| {
+        for (pname, pm) in entries(m.get("properties")) {
+            let ext = ext_of(&pm);
+            if let Some(t) = str_at(&ext, "type") {
+                let native = str_at(&pm, "type").unwrap_or_default();
+                add(
+                    "Property value type range",
+                    format!("{pname}: {owner}.{pname} is {t}, written as {native}"),
+                );
+            }
+            if let Some(u) = ext.get("unit") {
+                add(
+                    "Unit of measure axiom",
+                    format!("{pname}: {owner}.{pname} in {}", y_text(u)),
+                );
+            }
+            if let Some(e) = ext.get("enum_values") {
+                add(
+                    "Allowed values",
+                    format!("{pname}: {owner}.{pname} is one of {}", y_text(e)),
+                );
+            }
+        }
+    };
+    let annotations =
+        |subject: &str, ext: &Mapping, keys: &[&str], add: &mut dyn FnMut(&'static str, String)| {
+            let found: Vec<String> = keys
+                .iter()
+                .filter(|k| ext.contains_key(**k))
+                .map(|k| k.to_string())
+                .collect();
+            if !found.is_empty() {
+                add(
+                    "Annotation and storage hint",
+                    format!("{subject}: {}", found.join(", ")),
+                );
+            }
+        };
+    let Y::Mapping(top) = model else {
+        return Vec::new();
+    };
+    // Neo4j states a node's properties, not that a property belongs to its node only:
+    // a reader that reads rules from OGS (Meta Ontology Lean) finds no domain there. Each
+    // property is named once, on the highest node that has it, and not the `name` this
+    // engine adds to a class that declares none.
+    let node_label = |n: &Mapping| {
+        str_at(n, "label")
+            .or_else(|| {
+                n.get("labels")
+                    .and_then(Y::as_mapping)
+                    .and_then(|l| str_at(l, "identifier"))
+            })
+            .unwrap_or_default()
+    };
+    let nodes = entries(top.get("nodes"));
+    let props_by_label: HashMap<String, Vec<String>> = nodes
+        .iter()
+        .map(|(_, n)| {
+            let implied = bool_at(&ext_of(n), "implied_name");
+            let ps = entries(n.get("properties"))
+                .into_iter()
+                .map(|(p, _)| p)
+                .filter(|p| !(implied && p == "name"))
+                .collect();
+            (node_label(n), ps)
+        })
+        .collect();
+    for (_, n) in &nodes {
+        let name = node_label(n);
+        let ancestors = n
+            .get("labels")
+            .and_then(Y::as_mapping)
+            .map(|l| names_at(l, "implied"))
+            .unwrap_or_default();
+        for p in props_by_label.get(&name).into_iter().flatten() {
+            let inherited = ancestors
+                .iter()
+                .any(|a| props_by_label.get(a).is_some_and(|ps| ps.contains(p)));
+            if !inherited {
+                add("Property domain", format!("{p}: on {name}"));
+            }
+        }
+    }
+    for (_, n) in nodes {
+        let name = str_at(&n, "label")
+            .or_else(|| {
+                n.get("labels")
+                    .and_then(Y::as_mapping)
+                    .and_then(|l| str_at(l, "identifier"))
+            })
+            .unwrap_or_default();
+        let ext = ext_of(&n);
+        if let Some(d) = ext.get("disjoint_with") {
+            add(
+                "Disjoint node labels",
+                format!("{name}: disjoint with {}", y_text(d)),
+            );
+        }
+        if let Some(d) = ext.get("same_as") {
+            add("Equivalent class", format!("{name}: same as {}", y_text(d)));
+        }
+        annotations(
+            &name,
+            &ext,
+            &[
+                "related_synonyms",
+                "broad_synonyms",
+                "narrow_synonyms",
+                "label",
+                "partition_key",
+            ],
+            &mut add,
+        );
+        props(&name, &n, &mut add);
+    }
+    for (_, r) in entries(top.get("relationships")) {
+        let name = str_at(&r, "type").unwrap_or_default();
+        let ext = ext_of(&r);
+        if let Some(p) = str_at(&ext, "subclass_of") {
+            add("Subproperty", format!("{name}: subproperty of {p}"));
+        }
+        if let Some(d) = ext.get("disjoint_with") {
+            add(
+                "Disjoint relationship types",
+                format!("{name}: disjoint with {}", y_text(d)),
+            );
+        }
+        if let Some(d) = ext.get("same_as") {
+            add(
+                "Equivalent property",
+                format!("{name}: same as {}", y_text(d)),
+            );
+        }
+        if let Some(c) = str_at(&ext, "cardinality") {
+            add("Relationship cardinality", format!("{name}: {c}"));
+        }
+        if let Some(Y::Sequence(roles)) = ext.get("roles") {
+            let mut listed = Vec::new();
+            for role in roles.iter().filter_map(Y::as_mapping) {
+                let (rn, rt) = (
+                    str_at(role, "name").unwrap_or_default(),
+                    str_at(role, "type").unwrap_or_default(),
+                );
+                listed.push(format!("{rn} ({rt})"));
+                add(
+                    "N-ary relationship roles axiom",
+                    format!("{rn}: role of {name} with type {rt}"),
+                );
+            }
+            add(
+                "N-ary relationship roles axiom",
+                format!("{name}: roles {}", listed.join(", ")),
+            );
+        }
+        annotations(&name, &ext, &["label", "key_columns", "key_name"], &mut add);
+        props(&name, &r, &mut add);
+    }
+    let constraints: Vec<SchemaConstraint> = own_ext(top)
+        .and_then(|e| e.get("constraints"))
+        .and_then(|v| serde_yaml::from_value(v.clone()).ok())
+        .unwrap_or_default();
+    for c in &constraints {
+        let (owner, prop) = c.split_target();
+        let rel = c.params.get("relation").and_then(Value::as_str);
+        let detail = |what: &str| -> String {
+            let p = if c.params.is_null() {
+                String::new()
+            } else {
+                format!(" {}", c.params)
+            };
+            format!("{what}{p}")
+        };
+        let (title, subject, text): (&'static str, &str, String) =
+            match super::ConstraintKind::parse(&c.kind) {
+                Some(super::ConstraintKind::InverseOf) => (
+                    "Inverse relationship types",
+                    owner,
+                    format!("inverse of {}", rel.unwrap_or("?")),
+                ),
+                Some(super::ConstraintKind::PropertyChain) => {
+                    let chain: Vec<String> = c
+                        .params
+                        .get("chain")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect();
+                    (
+                        "Property chain",
+                        owner,
+                        format!("{} implies it", chain.join(" o ")),
+                    )
+                }
+                Some(super::ConstraintKind::Symmetric) => {
+                    ("Symmetric property axiom", owner, "symmetric".into())
+                }
+                Some(super::ConstraintKind::Asymmetric) => {
+                    ("Asymmetric property axiom", owner, "asymmetric".into())
+                }
+                Some(super::ConstraintKind::Transitive) => {
+                    ("Transitive property axiom", owner, "transitive".into())
+                }
+                Some(super::ConstraintKind::Irreflexive) => {
+                    ("Irreflexive property axiom", owner, "irreflexive".into())
+                }
+                Some(super::ConstraintKind::RelationCount) => (
+                    "Relationship count cardinality",
+                    rel.unwrap_or(owner),
+                    detail(&format!("on {owner}")),
+                ),
+                Some(super::ConstraintKind::Cardinality) => {
+                    ("Relationship cardinality", owner, detail("cardinality"))
+                }
+                Some(super::ConstraintKind::Required) => (
+                    "Required property cardinality",
+                    owner,
+                    format!("{} is required", c.target),
+                ),
+                Some(super::ConstraintKind::Enum) => {
+                    ("Allowed values", prop.unwrap_or(owner), detail(&c.target))
+                }
+                Some(super::ConstraintKind::DifferentFrom) => {
+                    ("Different individuals", owner, detail("all different"))
+                }
+                Some(super::ConstraintKind::Unique) => (
+                    "Unique key axiom",
+                    owner,
+                    detail(&format!("{} unique", c.target)),
+                ),
+                Some(super::ConstraintKind::Range) => (
+                    "Numeric bounds axiom",
+                    prop.unwrap_or(owner),
+                    detail(&c.target),
+                ),
+                Some(super::ConstraintKind::Pattern) => {
+                    ("Pattern axiom", prop.unwrap_or(owner), detail(&c.target))
+                }
+                Some(super::ConstraintKind::LessThan) => {
+                    ("Less-than axiom", prop.unwrap_or(owner), detail(&c.target))
+                }
+                None => ("Other rule axiom", owner, detail(&c.kind)),
+            };
+        add(title, format!("{subject}: {text}"));
+    }
+    let out: Vec<NotImported> = by
+        .into_iter()
+        .filter(|(_, items)| !items.is_empty())
+        .map(|(title, items)| NotImported {
+            title: title.to_string(),
+            items,
+        })
+        .collect();
+    tracing::info!(
+        kinds = out.len(),
+        items = out.iter().map(|n| n.items.len()).sum::<usize>(),
+        "ogs conversion: rules kept only in the extension listed"
+    );
+    out
+}
+
+/// Rules of the source file the schema could not hold at all, from the reader's warnings
+/// (`OWL schema: owl:unionOf not read (8): atLocation domain unionOf ( ... ); ...`), as
+/// list lines titled `Source axiom not read: <kind>`. Each item starts with the term it is
+/// about (`atLocation: domain unionOf ( ... )`) so a reader can match it to the rule; a
+/// warning in another shape is left out.
+pub fn source_not_read(warnings: &[String]) -> Vec<NotImported> {
+    let mut out = Vec::new();
+    for w in warnings {
+        let Some((head, items)) = w.split_once("): ") else {
+            continue;
+        };
+        let Some((kind, _count)) = head.rsplit_once(" not read (") else {
+            continue;
+        };
+        let kind = kind.split_once(": ").map_or(kind, |(_, k)| k);
+        let items: Vec<String> = items
+            .split("; ")
+            .filter(|i| !i.is_empty() && *i != "...")
+            .map(|i| {
+                if i.contains(": ") || i.starts_with("an anonymous class") {
+                    return i.to_string();
+                }
+                match i.split_once(' ') {
+                    Some((subject, rest)) => format!("{subject}: {rest}"),
+                    None => i.to_string(),
+                }
+            })
+            .collect();
+        if !items.is_empty() {
+            out.push(NotImported {
+                title: format!("Source axiom not read: {kind}"),
+                items,
+            });
+        }
+    }
+    tracing::info!(
+        kinds = out.len(),
+        items = out.iter().map(|n| n.items.len()).sum::<usize>(),
+        "ogs conversion: source rules not read listed"
+    );
+    out
+}
+
+/// The heading of the list, as ohi.dev titles its own.
+pub const NOT_IMPORTED_HEADING: &str = "## Not imported into Neo4j OGS";
+
+/// `list` as an ohi.dev "Not imported" Markdown page: the heading, one sentence, and one
+/// `- Title (N items): subject: detail; ...` line per kind (none when nothing is lost).
+pub fn not_imported_markdown(list: &[NotImported]) -> String {
+    let mut out = format!(
+        "{NOT_IMPORTED_HEADING}\n\nWhat the conversion into Neo4j OGS could not express. Neo4j has no field for these rules, so they are kept only under `extensions.custom.{EXT}`, which OGS readers skip. A node property is no domain in OGS, and a `Source axiom not read` line names a rule of the source file that the schema could not hold.\n"
+    );
+    if !list.is_empty() {
+        out.push('\n');
+    }
+    for n in list {
+        let unit = if n.items.len() == 1 { "item" } else { "items" };
+        out.push_str(&format!(
+            "- {} ({} {unit}): {}\n",
+            n.title,
+            n.items.len(),
+            n.items.join("; ")
+        ));
+    }
+    out
 }
 
 /// [`to_ogs`] as pretty JSON text.
@@ -855,6 +1259,7 @@ fn read(doc: &Y, custom: bool) -> Result<(OntologySchema, Vec<String>), String> 
         }
         let iri = str_at(&r, "reference");
         relation_types.push(RelationTypeDef {
+            roles: from_ext(ext, "roles").unwrap_or_default(),
             name: name.clone(),
             description: str_at(&r, "description"),
             source,

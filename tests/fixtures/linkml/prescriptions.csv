@@ -1,0 +1,4 @@
+prescriber,patient,drug,dose,date
+Dr. Ana Ruiz,Ben Okafor,Amoxicillin,500 mg,2026-03-02
+Dr. Ana Ruiz,Chloe Lin,Ibuprofen; Omeprazole,200 mg,2026-03-04
+Dr. Sam Patel,Ben Okafor,Metformin,850 mg,2026-03-05

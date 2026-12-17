@@ -426,6 +426,7 @@ pub fn offline_facts(
                         None => {
                             rel_at.insert(id.clone(), relations.len());
                             relations.push(Relation {
+                                roles: Default::default(),
                                 id,
                                 relation_type: rname.clone(),
                                 source_id: sid,

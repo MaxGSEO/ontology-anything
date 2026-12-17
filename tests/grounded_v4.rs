@@ -129,6 +129,7 @@ fn open_schema() -> OntologySchema {
         ],
         relation_types: vec![
             RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),
@@ -146,6 +147,7 @@ fn open_schema() -> OntologySchema {
                 separator: None,
             },
             RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),
@@ -163,6 +165,7 @@ fn open_schema() -> OntologySchema {
                 separator: None,
             },
             RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),
@@ -180,6 +183,7 @@ fn open_schema() -> OntologySchema {
                 separator: None,
             },
             RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),
@@ -197,6 +201,7 @@ fn open_schema() -> OntologySchema {
                 separator: None,
             },
             RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),

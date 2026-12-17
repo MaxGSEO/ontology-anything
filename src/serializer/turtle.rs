@@ -1301,6 +1301,7 @@ pub(crate) mod tests {
             person("b", "Bo", vec![prov(3, "Bo")]),
         ];
         ir.relations = vec![crate::ir::Relation {
+            roles: Default::default(),
             id: "r".into(),
             relation_type: "HAS_PARENT".into(),
             source_id: "b".into(),

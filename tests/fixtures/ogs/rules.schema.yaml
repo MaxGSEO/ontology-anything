@@ -1,0 +1,29 @@
+# One rule of each kind Neo4j OGS has no field for. `schema --ogs --warnings` lists them
+# under "Not imported into Neo4j OGS" (tests/ogs_conversion_warnings.rs).
+entity_types:
+  - name: Agent
+    properties:
+      name: { type: string, required: true }
+    keys: [name]
+  - name: Person
+    subclass_of: Agent
+    disjoint_with: [Organization]
+  - name: Organization
+    subclass_of: Agent
+  - name: Place
+    properties:
+      name: { type: string, required: true }
+    keys: [name]
+    disjoint_with: [Agent]
+relation_types:
+  - { name: KNOWS, source: Person, target: Person }
+  - { name: KNOWS_WELL, source: Person, target: Person, subclass_of: KNOWS, disjoint_with: [DISLIKES] }
+  - { name: DISLIKES, source: Person, target: Person }
+  - { name: PARENT_OF, source: Person, target: Person }
+  - { name: CHILD_OF, source: Person, target: Person }
+  - { name: GRANDPARENT_OF, source: Person, target: Person }
+  - { name: MEMBER_OF, source: Person, target: Organization, cardinality: many_to_one }
+constraints:
+  - { kind: inverse_of, target: CHILD_OF, params: { relation: PARENT_OF } }
+  - { kind: property_chain, target: GRANDPARENT_OF, params: { chain: [PARENT_OF, PARENT_OF] } }
+  - { kind: symmetric, target: KNOWS }

@@ -923,6 +923,7 @@ pub fn build_fused_relations(
         prov.chunk_id = Some(0);
         prov.evidence = raw_sents.get(sidx).cloned();
         out.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

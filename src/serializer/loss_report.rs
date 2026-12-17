@@ -912,6 +912,20 @@ fn count_facts<'a>(
 /// (a format's JSON, a text format's envelope, or the bare text of a text format).
 pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value) -> LossReport {
     let fmt = format.as_str();
+    // Outputs other than property_graph hold n-ary facts as reified nodes: the facts are
+    // compared with the IR they were written from.
+    let reified;
+    let mut nary_facts = 0;
+    let ir = if format != OutputFormat::PropertyGraph
+        && ir.schema.relation_types.iter().any(|r| r.is_nary())
+    {
+        let mut copy = ir.clone();
+        nary_facts = super::nary::reify(&mut copy, format);
+        reified = copy;
+        &reified
+    } else {
+        ir
+    };
     let facts = read_output(ir, format, output);
     let norm: fn(&str) -> String = if format == OutputFormat::Mermaid {
         super::mermaid::comment
@@ -1024,6 +1038,16 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
 
     let mut preserved = Vec::new();
     let mut losses = Vec::new();
+    if nary_facts > 0 {
+        losses.push(LossItem {
+            feature: "n_ary_relations".into(),
+            count: nary_facts,
+            severity: "info".into(),
+            reason: format!(
+                "{fmt} has no relation with more than two ends: n-ary facts written as nodes with one relation per role (property_graph keeps `roles`)"
+            ),
+        });
+    }
 
     // `auto_ontology_mcp` keeps one `_locator` and one `_evidence` per record by contract:
     // what it cannot carry is a warning of the contract, not a serializer bug.

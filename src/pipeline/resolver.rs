@@ -442,6 +442,7 @@ pub fn resolve_entities_and_relations(
             let new_idx = canonical_relations.len();
             rel_index.insert(key, new_idx);
             canonical_relations.push(Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,

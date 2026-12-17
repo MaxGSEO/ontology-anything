@@ -93,6 +93,7 @@ fn merged_ir() -> OntologyIR {
             ent("e2", "Company", "Acme", vec![at_page(3, P3)]),
         ],
         relations: vec![Relation {
+            roles: Default::default(),
             id: "r1".into(),
             relation_type: "WORKS_AT".into(),
             source_id: "e1".into(),

@@ -359,6 +359,7 @@ pub(crate) fn relation(
     description: &str,
 ) -> RelationTypeDef {
     RelationTypeDef {
+        roles: Default::default(),
         name: name.to_string(),
         description: Some(description.to_string()),
         source: source.to_string(),

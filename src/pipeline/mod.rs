@@ -24,6 +24,7 @@ pub mod grounded_v8;
 pub mod grounded_v9;
 pub mod lineage;
 pub mod map_reduce_v1;
+pub mod nary;
 pub mod plugin;
 pub mod resolver;
 pub mod routing;

@@ -836,6 +836,7 @@ impl OntologyEngine {
                 &mut ir,
             )
             .await?;
+            crate::pipeline::nary::apply(&part.input, &mut ir);
             ir.meta.warnings.extend(repairs);
             drop(part);
             let stamp = if lazy_lineage {
@@ -964,6 +965,7 @@ impl OntologyEngine {
                     Err(e) => return Err(e),
                 },
             };
+            crate::pipeline::nary::apply(&part.input, &mut ir);
             if lazy_lineage {
                 lazy_stamp = Some(crate::pipeline::lineage::LineageStamp::for_ir(
                     &ir,
@@ -1892,6 +1894,7 @@ fn link_attachments(ir: &mut crate::ir::OntologyIR, docs: &[(String, String)]) {
             continue;
         }
         links.push(crate::ir::Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

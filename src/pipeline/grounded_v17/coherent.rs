@@ -352,6 +352,7 @@ pub fn split_country_demonym_aliases(
                     p.chunk_id = Some(0);
                     p.evidence = raw_sents.get(ev_sent).cloned();
                     cloned_rels.push(Relation {
+                        roles: Default::default(),
                         lineage: Default::default(),
                         status: None,
                         retracted_reason: None,
@@ -624,6 +625,7 @@ pub fn build_coherent_relations(
         prov.chunk_id = Some(0);
         prov.evidence = raw_sents.get(sidx).cloned();
         out.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

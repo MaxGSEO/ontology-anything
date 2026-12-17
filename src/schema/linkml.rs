@@ -10,6 +10,15 @@
 //! range its `enum_values`, `pattern` and `minimum_value` / `maximum_value` its `pattern`
 //! and `range` rules. `slot_usage` and `attributes` refine a class's own slots.
 //!
+//! A class with `represents_relationship: true` is a relation type, not an entity type
+//! (MOL-120): its slots with a `relational_role` are the relation's roles (`SUBJECT`
+//! first, `OBJECT` second, the others in slot order), each role's `range` its entity
+//! type, and `required`, `multivalued`, `minimum_cardinality`, `maximum_cardinality` and
+//! `exact_cardinality` (also from `slot_usage`) the role's counts; its other slots are
+//! the relation's properties. Two roles make a binary relation with `properties`, three
+//! or more an n-ary one with `roles`. The relation keeps the class's name, as Meta
+//! Ontology Lean names the reified relation it reads from the same file.
+//!
 //! Whatever has no place in the schema is never dropped silently: it comes back as one
 //! warning per kind (`LinkML schema: abstract not read (1): Party`).
 
@@ -20,7 +29,8 @@ use serde_yaml::{Mapping, Value as Y};
 
 use super::turtle::upper_snake;
 use super::{
-    EntityTypeDef, IriSource, OntologySchema, PropertyDef, RelationTypeDef, SchemaConstraint,
+    EntityTypeDef, IriSource, OntologySchema, PropertyDef, RelationTypeDef, RoleDef,
+    SchemaConstraint,
 };
 
 const SOURCE: &str = "LinkML schema";
@@ -187,6 +197,7 @@ const CLASS_KEYS: &[&str] = &[
     "exact_mappings",
     "disjoint_with",
     "unique_keys",
+    "represents_relationship",
 ];
 /// Slot keys read on every slot; the relation-only ones are told apart where used.
 const SLOT_KEYS: &[&str] = &[
@@ -248,9 +259,15 @@ impl Reader {
         self.class(name).is_some_and(|m| bool_at(m, "mixin"))
     }
 
+    /// A class that becomes a relation type (`represents_relationship: true`).
+    fn is_relationship(&self, name: &str) -> bool {
+        self.class(name)
+            .is_some_and(|m| bool_at(m, "represents_relationship"))
+    }
+
     /// A class that becomes an entity type.
     fn is_entity(&self, name: &str) -> bool {
-        self.class(name).is_some() && !self.is_mixin(name)
+        self.class(name).is_some() && !self.is_mixin(name) && !self.is_relationship(name)
     }
 
     /// `schema:Person` -> `http://schema.org/Person` when the prefix is declared.
@@ -390,8 +407,12 @@ impl Reader {
             return Range::Enum(r);
         }
         if self.class(&r).is_some() {
-            self.unread
-                .add("range on a mixin class", format!("{at}: {r}"));
+            let what = if self.is_relationship(&r) {
+                "range on a relationship class"
+            } else {
+                "range on a mixin class"
+            };
+            self.unread.add(what, format!("{at}: {r}"));
             return Range::Value("string");
         }
         Range::Value(self.value_type(&r, at, &mut Vec::new()))
@@ -586,6 +607,12 @@ pub fn schema_from_linkml(doc: &Y) -> Result<(OntologySchema, Vec<String>), Stri
             }
             continue;
         }
+        if bool_at(&c, "represents_relationship") {
+            if let Some(rel) = relationship(&mut r, cname, &c, &mut used_slots) {
+                raw_relations.push(rel);
+                continue;
+            }
+        }
         if bool_at(&c, "abstract") {
             r.unread.add("abstract", cname.clone());
         }
@@ -740,6 +767,7 @@ pub fn schema_from_linkml(doc: &Y) -> Result<(OntologySchema, Vec<String>), Stri
                         matches!(r.range_of(&pd, &p), Range::Class(_)).then(|| upper_snake(&p))
                     });
                     raw_relations.push(RelationTypeDef {
+                        roles: Default::default(),
                         name: rel,
                         description: str_at(&def, "description"),
                         source: cname.clone(),
@@ -906,6 +934,188 @@ pub fn schema_from_linkml(doc: &Y) -> Result<(OntologySchema, Vec<String>), Stri
         },
         out,
     ))
+}
+
+/// Slot keys a role slot of a relationship class has a place for.
+const ROLE_SLOT_KEYS: &[&str] = &[
+    "name",
+    "range",
+    "required",
+    "multivalued",
+    "relational_role",
+    "minimum_cardinality",
+    "maximum_cardinality",
+    "exact_cardinality",
+    "domain",
+    "is_a",
+    "mixins",
+];
+/// Slot keys a value slot of a relationship class (a relation property) has a place for.
+const RELATION_PROPERTY_KEYS: &[&str] = &[
+    "name",
+    "range",
+    "required",
+    "description",
+    "unit",
+    "aliases",
+    "domain",
+    "is_a",
+    "mixins",
+];
+
+/// A `represents_relationship` class as a relation type: role slots are roles, value
+/// slots properties. `None` (and a warning) when it has fewer than two role slots: the
+/// class is then read as an entity type.
+fn relationship(
+    r: &mut Reader,
+    cname: &str,
+    c: &Mapping,
+    used_slots: &mut HashSet<String>,
+) -> Option<RelationTypeDef> {
+    let slots = r.class_slots(cname, &mut Vec::new());
+    let role_slots = slots
+        .iter()
+        .filter(|(_, d)| d.contains_key("relational_role"))
+        .count();
+    if role_slots < 2 {
+        r.unread.add(
+            "relationship class with fewer than two `relational_role` slots (read as a class)",
+            cname,
+        );
+        return None;
+    }
+    let mut roles: Vec<(u8, RoleDef)> = Vec::new();
+    let mut properties = std::collections::BTreeMap::new();
+    for (sname, def) in slots {
+        used_slots.insert(sname.clone());
+        let at = format!("{cname}.{sname}");
+        let role_kind = str_at(&def, "relational_role");
+        match (r.range_of(&def, &at), role_kind) {
+            (Range::Class(ty), Some(kind)) => {
+                for k in keys_of(&def) {
+                    if !ROLE_SLOT_KEYS.contains(&k.as_str()) {
+                        r.unread.add(format!("role slot `{k}`"), at.clone());
+                    }
+                }
+                let exact = def.get("exact_cardinality").and_then(Y::as_u64);
+                let min = def.get("minimum_cardinality").and_then(Y::as_u64).or(exact);
+                let max = def.get("maximum_cardinality").and_then(Y::as_u64).or(exact);
+                let order = match kind.to_ascii_uppercase().as_str() {
+                    "SUBJECT" => 0,
+                    "OBJECT" => 1,
+                    _ => 2,
+                };
+                roles.push((
+                    order,
+                    RoleDef {
+                        name: sname,
+                        role_type: ty,
+                        required: bool_at(&def, "required") || min.is_some_and(|m| m > 0),
+                        multivalued: bool_at(&def, "multivalued"),
+                        min,
+                        max,
+                    },
+                ));
+            }
+            (_, Some(_)) => r
+                .unread
+                .add("`relational_role` on a slot whose range is no class", at),
+            (Range::Class(ty), None) => r.unread.add(
+                "slot of a relationship class with a class range and no `relational_role`",
+                format!("{at}: {ty}"),
+            ),
+            (range, None) => {
+                for k in keys_of(&def) {
+                    if !RELATION_PROPERTY_KEYS.contains(&k.as_str()) {
+                        r.unread
+                            .add(format!("`{k}` on a relationship property"), at.clone());
+                    }
+                }
+                let (prop_type, enum_values) = match range {
+                    Range::Enum(e) => ("string".to_string(), Some(r.enum_values(&e))),
+                    Range::Value(t) => (t.to_string(), None),
+                    Range::Class(_) => unreachable!(),
+                };
+                let unit = match def.get("unit") {
+                    Some(Y::Mapping(u)) => ["ucum_code", "symbol", "iri", "descriptive_name"]
+                        .iter()
+                        .find_map(|k| str_at(u, k)),
+                    Some(v) => text(v),
+                    None => None,
+                };
+                properties.insert(
+                    sname,
+                    PropertyDef {
+                        prop_type,
+                        required: bool_at(&def, "required"),
+                        description: str_at(&def, "description"),
+                        enum_values,
+                        unit,
+                        aliases: names_at(&def, "aliases"),
+                    },
+                );
+            }
+        }
+    }
+    // Stable: SUBJECT, OBJECT, then the other roles in slot order.
+    roles.sort_by_key(|(o, _)| *o);
+    let roles: Vec<RoleDef> = roles.into_iter().map(|(_, role)| role).collect();
+    for k in ["abstract", "unique_keys", "disjoint_with", "mixins"] {
+        if c.contains_key(k) {
+            r.unread
+                .add(format!("`{k}` on a relationship class"), cname);
+        }
+    }
+    let subclass_of = str_at(c, "is_a").filter(|p| {
+        let ok = r.is_relationship(p);
+        if !ok {
+            r.unread.add(
+                "`is_a` of a relationship class on a class that is no relationship",
+                format!("{cname}: {p}"),
+            );
+        }
+        ok
+    });
+    let binary = roles.len() == 2;
+    if binary {
+        // Each fact of a binary relation has one entity at each end: more is not held.
+        for role in roles.iter().filter(|r| {
+            r.multivalued || r.min.is_some_and(|m| m > 1) || r.max.is_some_and(|m| m > 1)
+        }) {
+            r.unread.add(
+                "several entities in one role of a binary relationship (read as one)",
+                format!("{cname}.{}", role.name),
+            );
+        }
+    }
+    tracing::info!(
+        class = cname,
+        roles = roles.len(),
+        properties = properties.len(),
+        binary,
+        "linkml relationship class read as a relation type"
+    );
+    Some(RelationTypeDef {
+        name: cname.to_string(),
+        description: str_at(c, "description"),
+        source: roles[0].role_type.clone(),
+        target: roles[1].role_type.clone(),
+        roles: if binary { Vec::new() } else { roles },
+        properties,
+        cardinality: None,
+        label: None,
+        iri: str_at(c, "class_uri").map(|u| r.expand(&u)),
+        iri_source: c.contains_key("class_uri").then_some(IriSource::User),
+        same_as: names_at(c, "exact_mappings")
+            .iter()
+            .map(|m| r.expand(m))
+            .collect(),
+        subclass_of,
+        disjoint_with: Vec::new(),
+        key_columns: Vec::new(),
+        key_name: None,
+        separator: None,
+    })
 }
 
 /// `prefixes`: `{p: iri}` or `{p: {prefix_prefix, prefix_reference}}`.
