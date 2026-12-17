@@ -255,6 +255,12 @@ async fn test_multimodal_four_types_e2e() {
                 "missing provenance on entity in {filename}"
             );
             assert_eq!(provs[0]["modality"], expected_modality);
+            // A fact read from the container's metadata (the encoder tag ffmpeg writes
+            // into the MP4) is located by its box path, not by a frame or a time.
+            if provs[0]["pointer"].is_string() {
+                assert_eq!(provs[0]["file"], filename);
+                continue;
+            }
             match expected_modality {
                 "text" => {
                     assert!(provs[0]["char_start"].is_u64());

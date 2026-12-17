@@ -1457,7 +1457,7 @@ impl OutputSink {
         }))
     }
 
-    /// A sink for `neo4j_csv`, whose three files go into `dir` (created when missing).
+    /// A sink for `neo4j_csv`, whose four files go into `dir` (created when missing).
     pub fn shared_dir(dir: std::path::PathBuf) -> SharedSink {
         Arc::new(std::sync::Mutex::new(Self {
             writer: Box::new(std::io::sink()),
