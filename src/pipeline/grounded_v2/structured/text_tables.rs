@@ -39,7 +39,7 @@ pub enum TextTableKind {
 }
 
 impl TextTableKind {
-    /// Every shape, in the order the README's "Text tables" row names them.
+    /// Every shape, in the order the "Text tables" row of `docs/inputs.md` names them.
     pub const ALL: [TextTableKind; 8] = [
         Self::Grid,
         Self::Psql,
@@ -51,7 +51,7 @@ impl TextTableKind {
         Self::Markdown,
     ];
 
-    /// The name the result's warnings and the README use.
+    /// The name the result's warnings and `docs/inputs.md` use.
     pub fn label(self) -> &'static str {
         match self {
             Self::Markdown => "Markdown pipe",

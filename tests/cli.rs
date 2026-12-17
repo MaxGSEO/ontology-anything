@@ -1262,19 +1262,25 @@ fn skill_help_lists_agents_in_priority_order() {
 #[test]
 fn readme_lists_agents_in_priority_order() {
     let readme = std::fs::read_to_string("README.md").unwrap();
-    let rows: Vec<String> = readme
+    // The per-agent table sits in docs/agents.md; the README keeps the install example.
+    let agents = std::fs::read_to_string("docs/agents.md").unwrap();
+    assert!(
+        readme.contains("(docs/agents.md)"),
+        "README does not link docs/agents.md"
+    );
+    let rows: Vec<String> = agents
         .lines()
         .filter(|l| l.starts_with("| ") && l.contains("| `--agent "))
         .filter_map(|l| l.split("`--agent ").nth(1))
         .map(|s| s.split('`').next().unwrap().to_string())
         .collect();
-    priority_prefix_holds(&rows, "README agent table");
+    priority_prefix_holds(&rows, "docs/agents.md agent table");
     for name in ["Google Antigravity", "xAI Grok", "Meta Muse"] {
         assert!(
-            readme
+            agents
                 .lines()
                 .any(|l| l.starts_with(&format!("| {name} |"))),
-            "README table misses {name}"
+            "docs/agents.md table misses {name}"
         );
     }
     let example = readme

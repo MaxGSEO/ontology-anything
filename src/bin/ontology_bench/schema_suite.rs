@@ -554,7 +554,7 @@ pub async fn run(raw: &[String]) {
     let mut failures: Vec<String> = Vec::new();
 
     // Reference: the benchmark-tuned regime on its own schema, replayed from the public
-    // benchmark's cassettes (the same run the README's public table reports).
+    // benchmark's cassettes (the same run the public table of docs/benchmarks.md reports).
     let reference = {
         let opts = ExtractionOptions {
             source_tags: Default::default(),
