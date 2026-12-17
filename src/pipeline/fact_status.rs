@@ -415,24 +415,6 @@ pub fn supersede_ended_versions(entities: &mut [Entity], key: impl Fn(&Entity) -
     ended.len()
 }
 
-fn same_value(a: &Value, b: &Value) -> bool {
-    match (a.as_f64(), b.as_f64()) {
-        (Some(x), Some(y)) => (x - y).abs() < 1e-9,
-        _ => {
-            let t = |v: &Value| {
-                v.as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| v.to_string())
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .to_lowercase()
-            };
-            t(a) == t(b)
-        }
-    }
-}
-
 /// A mention with no status that repeats a superseded or retracted version (same `key`,
 /// and every value both state agrees) is that version: it takes its status. A mention
 /// that only names a retracted fact (no values) takes it too when no other mention of
@@ -458,7 +440,7 @@ pub fn adopt_retired_duplicates(entities: &mut [Entity], key: impl Fn(&Entity) -
             let agrees = !shared.is_empty()
                 && shared
                     .iter()
-                    .all(|k| same_value(&e.properties[*k], &r.properties[*k]));
+                    .all(|k| crate::ir::same_value(&e.properties[*k], &r.properties[*k]));
             let names_retracted = st == FactStatus::Retracted
                 && !valued(e)
                 && !entities

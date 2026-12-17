@@ -44,8 +44,8 @@ use tracing::{debug, info, warn};
 use crate::bench::prices::PriceTable;
 use crate::error::{EngineError, Result};
 use crate::ir::identity::{normalize as norm_text, Groups};
-use crate::ir::nfc_value;
 use crate::ir::temporal::{self, DayMonthOrder, Rejection};
+use crate::ir::{conflict_hold, nfc_value, same_value};
 use crate::ir::{
     Entity, ExtractionMeta, FactStatus, GlossaryItem, HeldEnds, HeldFact, HeldReason, Modality,
     OntologyIR, Passage, ProposedEntityType, ProposedExtensions, ProposedRelationType, Provenance,
@@ -2045,23 +2045,14 @@ impl<'a> Run<'a> {
     /// Property values the source states twice with different values.
     fn hold_conflicts(&mut self, conflicts: Vec<PropConflict>, ctx: &PipelineContext) {
         for c in conflicts {
-            let quote = |p: &Option<Provenance>| p.as_ref().and_then(|p| p.evidence.clone());
-            let detail = json!({
-                "property": c.property,
-                "kept": c.kept.0,
-                "kept_evidence": quote(&c.kept.1),
-                "dropped": c.dropped.0,
-                "dropped_evidence": quote(&c.dropped.1),
-            });
-            self.hold_with(
-                "property",
-                &format!("{}.{}", c.entity_type, c.property),
+            ctx.metrics.record_held(HeldReason::Conflict);
+            self.held.push(conflict_hold(
+                format!("{}.{}", c.entity_type, c.property),
                 c.entity,
-                HeldReason::Conflict,
-                c.dropped.1.clone(),
-                Some(detail),
-                ctx,
-            );
+                &c.property,
+                c.kept,
+                c.dropped,
+            ));
         }
     }
 
@@ -2470,22 +2461,6 @@ struct PropConflict {
     property: String,
     kept: (Value, Option<Provenance>),
     dropped: (Value, Option<Provenance>),
-}
-
-fn same_value(a: &Value, b: &Value) -> bool {
-    match (a.as_f64(), b.as_f64()) {
-        (Some(x), Some(y)) => (x - y).abs() < 1e-9,
-        _ => {
-            let t = |v: &Value| {
-                norm_text(
-                    &v.as_str()
-                        .map(str::to_string)
-                        .unwrap_or_else(|| v.to_string()),
-                )
-            };
-            t(a) == t(b)
-        }
-    }
 }
 
 fn first_pos(e: &Entity) -> usize {
