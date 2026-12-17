@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Check the README: short, core usage first, every link resolves, and nothing lost to docs/.
+"""Check the README: trilogy first, then what sells the project, within a line budget, every link resolving.
 
-Usage: check_readme_order.py {order|hero|first_screen|short|nav|nav_width|nav_unbroken|anchors|links|content}
+Usage: check_readme_order.py {order|hero|trilogy|first_screen|appeal|numbers|short|nav|nav_width|nav_unbroken|anchors|links}
 Exits 0 only when the named checks hold (all of them when none is named).
 """
 import re
-import subprocess
 import sys
 from pathlib import Path
 
@@ -15,22 +14,26 @@ text = README.read_text(encoding="utf-8")
 lines = text.splitlines()
 
 ORDER = [
+    "The Ontology Trilogy",
+    "Highlights",
     "Install",
     "Quick start",
+    "Use it from your agent",
     "Inputs",
     "Schemas",
     "Outputs",
-    "How it works",
-    "Use it from your agent",
+    "How It Works",
+    "Swap anything",
+    "Works with the trilogy",
     "Benchmarks",
     "Documentation",
-    "The Ontology Trilogy",
     "Citation",
     "License",
 ]
 
-# The README may not grow back past this many lines; it was 1,200 before OA-252.
-MAX_LINES = 300
+# The README may not grow back past this many lines: 1,200 (before OA-252) was too long to read
+# and 263 left out what sells the project (OA-265). `appeal` guards the other end.
+MAX_LINES = 480
 
 # The guides the README links to; each of them is checked for broken links too.
 GUIDES = [
@@ -86,11 +89,8 @@ def section(title: str) -> str:
 
 
 def check_first_screen() -> bool:
-    """What it is, install, quick start and the input and output formats come first."""
+    """Install, quick start and the schema and output formats show how to use it."""
     ok = True
-    if h2()[:5] != ORDER[:5]:
-        print(f"[readme-order] the first sections must be {ORDER[:5]}, got {h2()[:5]}")
-        ok = False
     for title, must in [
         ("Install", ["cargo install"]),
         ("Quick start", ["ontology-anything extract"]),
@@ -174,60 +174,61 @@ def check_links() -> bool:
     return not bad
 
 
-# The README before OA-252 moved its details into docs/. Every line of it must still be in the
-# README or a page under docs/, except the ones below, each with the reason it went.
-BASE = "2d96c96a"
-REMOVED = {
-    "|   |   |": "header of the Highlights table, which repeated the sections below it",
-    "| **One endpoint for documents and media** |": "repeats the input table (docs/inputs.md); its magic-byte sentence opens docs/inputs.md",
-    "| **Schema-first** |": "moved as the 'Schema modes' paragraph of docs/schemas.md",
-    "| **Grounded provenance** |": "repeats the provenance paragraph of docs/inputs.md",
-    "| **Proof before output** |": "repeats docs/inputs.md and docs/how-it-works.md",
-    "| **Accurate on public data, cold** |": "repeats docs/benchmarks.md; the README Benchmarks section sums it up",
-    "| **Built for bursts** |": "moved as the 'Built for bursts' section of docs/api.md",
-    "| **Swap the algorithm** |": "repeats 'Swap Anything' in docs/extending.md",
-    "| **Swap the evidence check** |": "repeats 'Swap Anything' in docs/extending.md",
-    "| **Swap the output format** |": "repeats 'Swap Anything' in docs/extending.md and the README Outputs table",
-    "| **No model lock-in** |": "moved as the 'Models' section of docs/api.md",
-    "<sub>If this saves you a pipeline, a star helps others find it.</sub>": "promotional",
-    "## Highlights": "heading of the removed Highlights table",
-    "## Supported inputs": "renamed: README 'Inputs', docs/inputs.md",
-    "## API": "renamed: docs/api.md 'Server, API and configuration'",
-    "## Extend It": "renamed: docs/extending.md 'Swap and extend'",
-    "The tuned regimes below were calibrated": "reworded in docs/schemas.md: the regimes are now on docs/how-it-works.md, not below",
-    "Calls go to the model you ask for": "reworded in docs/schemas.md: the fixed backbone is now on docs/how-it-works.md, not below",
+def check_trilogy() -> bool:
+    """The Ontology Trilogy opens the page on purpose: figure and all three projects, before any other section."""
+    ok = True
+    if h2()[:1] != ["The Ontology Trilogy"] or nav_items()[:1] != ["Trilogy"]:
+        print("[readme-order] The Ontology Trilogy must be the first section and the first link of the nav")
+        ok = False
+    body = section("The Ontology Trilogy")
+    for m in ["trilogy-dark.svg", "trilogy-light.svg", "| I | **Ontology Anything**", "| II | [Meta Ontology Lean]", "| III | [Auto Ontology MCP]"]:
+        if m not in body:
+            print(f"[readme-order] the trilogy section does not show {m!r}")
+            ok = False
+    return ok
+
+
+# What each section must still show, so a later trim cannot empty the page again (OA-265).
+APPEAL = {
+    "Highlights": ["Zero model calls", "Proof before output", "Grounded provenance", "Runs on your machine"],
+    "Quick start": ["```mermaid", "--offline", "--base-url", "### Run it as a service"],
+    "Use it from your agent": ["Claude Code", "Codex", "Antigravity", "Grok", "Muse"],
+    "Inputs": ["Merged cells", "legacy encodings", "Files cut short"],
+    "Schemas": ["An Order is placed by one Customer.", "schema_violation"],
+    "Outputs": ["--loss-report", "lineage"],
+    "How It Works": ["how-dark.svg", "zero model calls", "Evidence check"],
+    "Swap anything": ["--strategy", "--verifier", "--model", "-f turtle"],
+    "Works with the trilogy": ["trilogy ingest", "--known-entities", "property_graph"],
+    "Benchmarks": ["Contracts", "rows/s", "Known limits", "held-out"],
 }
+MIN_HIGHLIGHTS = 8
 
 
-def norm(line: str) -> str:
-    """A line as read: no link targets, HTML tags, heading marks, bold or extra spaces."""
-    s = re.sub(r"\]\([^)]*\)", "]", line)
-    s = re.sub(r"</?code>", "`", s)
-    s = re.sub(r"<a [^>]*>([^<]*)</a>", r"[\1]", s)
-    s = re.sub(r"<[^>]+>", "", s)
-    s = re.sub(r"^#+ ", "", s.strip())
-    s = s.replace("**", "")
-    return " ".join(s.split()).casefold()
+def check_appeal() -> bool:
+    ok = True
+    for title, must in APPEAL.items():
+        body = section(title)
+        for m in must:
+            if m not in body:
+                print(f"[readme-order] section {title!r} no longer shows {m!r}")
+                ok = False
+    rows = [l for l in section("Highlights").splitlines() if l.startswith("| **")]
+    if len(rows) < MIN_HIGHLIGHTS:
+        print(f"[readme-order] Highlights has {len(rows)} rows, fewer than {MIN_HIGHLIGHTS}")
+        ok = False
+    return ok
 
 
-def check_content() -> bool:
-    old = subprocess.run(
-        ["git", "show", f"{BASE}:README.md"], capture_output=True, text=True, cwd=ROOT, check=True
-    ).stdout.splitlines()
-    start = next(i for i, l in enumerate(old) if l.startswith("## "))
-    have = {norm(l) for l in lines}
-    for page in sorted((ROOT / "docs").rglob("*.md")):
-        have |= {norm(l) for l in page.read_text(encoding="utf-8").splitlines()}
-    missing = [
-        l
-        for l in old[start:]
-        if norm(l) and norm(l) not in have and not any(l.startswith(k) for k in REMOVED)
-    ]
-    if missing:
-        for l in missing[:20]:
-            print(f"[readme-order] lost in the move: {l[:120]}")
-        return False
-    return True
+def check_numbers() -> bool:
+    """Every score, price and speed in Highlights and Benchmarks is one docs/benchmarks.md reports."""
+    source = (ROOT / "docs" / "benchmarks.md").read_text(encoding="utf-8")
+    number = r"(?<![\d.,])\d[\d,]*\.?\d*"
+    known = set(re.findall(number, source))
+    used = re.findall(number, section("Highlights") + section("Benchmarks"))
+    bad = sorted({n for n in used if ("." in n.rstrip(".") or "," in n.rstrip(",")) and n.rstrip(".,") not in {k.rstrip(".,") for k in known}})
+    if bad:
+        print(f"[readme-order] numbers docs/benchmarks.md does not report: {bad}")
+    return not bad
 
 
 NAV_BUDGET_PX = 720  # 16px Arial; GitHub's README column wraps near 830px
@@ -266,14 +267,16 @@ def check_nav_unbroken() -> bool:
 CHECKS = {
     "order": check_order,
     "hero": check_hero,
+    "trilogy": check_trilogy,
     "first_screen": check_first_screen,
+    "appeal": check_appeal,
+    "numbers": check_numbers,
     "short": check_short,
     "nav": check_nav,
     "nav_width": check_nav_width,
     "nav_unbroken": check_nav_unbroken,
     "anchors": check_anchors,
     "links": check_links,
-    "content": check_content,
 }
 
 if __name__ == "__main__":
