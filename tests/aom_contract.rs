@@ -730,6 +730,50 @@ fn a_schema_exported_from_auto_ontology_mcp_is_a_schema() {
         .any(|r| r["type"] == "LEADS"));
 }
 
+/// A partitioned table's key (auto-ontology-mcp AOM-243) travels as a `partition_key` rule
+/// in `define_entity.ontology.constraints`, from a dump's rows and from its DDL as
+/// `--schema`, and every object still passes the real tool schemas.
+#[test]
+fn partition_keys_pass_the_tool_schemas() {
+    const DUMP: &str = "tests/fixtures/sql/partitioned_dump.sql";
+    let dir = tempfile::tempdir().unwrap();
+    let csv = dir.path().join("events.csv");
+    std::fs::write(&csv, "id,created_at,kind\n10,2024-03-01,signup\n").unwrap();
+    for (ctx, args, ty) in [
+        ("dump rows", vec![DUMP], "Event"),
+        (
+            "DDL schema",
+            vec![csv.to_str().unwrap(), "--schema", DUMP],
+            "Events",
+        ),
+    ] {
+        let mut args = args;
+        args.extend(["--offline", "-f", "auto_ontology_mcp"]);
+        let out = json_of(&args);
+        check_contract(&out, ctx);
+        let def = out["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == ty)
+            .unwrap_or_else(|| panic!("{ctx}: no {ty}"));
+        assert!(
+            def["ontology"]["constraints"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"kind": "partition_key", "target": ty, "params": {"properties": ["created_at"]}})),
+            "{ctx}: {def}"
+        );
+        // Read back: Event, Session and Order all have `HAS_CUSTOMER`, which once gave
+        // "duplicate relation type: 'HAS_CUSTOMER_CUSTOMER'".
+        let p = dir.path().join("entities.json");
+        std::fs::write(&p, out["entities"].to_string()).unwrap();
+        let back = ontology_engine::cli::load_schema(&p).unwrap_or_else(|e| panic!("{ctx}: {e}"));
+        let et = back.entity_types.iter().find(|e| e.name == ty).unwrap();
+        assert_eq!(et.partition_key, ["created_at"], "{ctx}");
+    }
+}
+
 #[test]
 fn define_entity_arguments_round_trip_as_a_schema() {
     let out = json_of(&[
@@ -2022,6 +2066,7 @@ fn trilogy_audit_rules_pattern() {
             same_as: vec![],
             subclass_of: None,
             disjoint_with: vec![],
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),
@@ -2322,6 +2367,7 @@ fn rust_unicode_pattern_constraints_serialize_and_roundtrip() {
             same_as: vec![],
             subclass_of: None,
             disjoint_with: vec![],
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),
@@ -2545,6 +2591,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
             same_as: vec![],
             subclass_of: Some("   ".to_string()),
             disjoint_with: vec!["".to_string(), "  ".to_string()],
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),
@@ -2701,6 +2748,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
                 same_as: vec![],
                 subclass_of: None,
                 disjoint_with: vec![],
+                partition_key: Vec::new(),
                 implied_name: false,
                 related_synonyms: Vec::new(),
                 broad_synonyms: Vec::new(),
@@ -2718,6 +2766,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
                 same_as: vec![],
                 subclass_of: None,
                 disjoint_with: vec![],
+                partition_key: Vec::new(),
                 implied_name: false,
                 related_synonyms: Vec::new(),
                 broad_synonyms: Vec::new(),
@@ -2841,6 +2890,7 @@ fn empty_passages_source_fallback_uri_only_and_concept_bodies_pass_contract() {
             same_as: vec![],
             subclass_of: None,
             disjoint_with: vec![],
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),
@@ -2972,6 +3022,7 @@ fn on_conflict_policies_and_create_missing_refs_pass_aom_schemas() {
             same_as: vec![],
             subclass_of: None,
             disjoint_with: vec![],
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),

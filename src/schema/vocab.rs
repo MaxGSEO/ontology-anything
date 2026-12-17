@@ -181,6 +181,7 @@ mod tests {
             same_as: vec![],
             subclass_of: None,
             disjoint_with: Vec::new(),
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),

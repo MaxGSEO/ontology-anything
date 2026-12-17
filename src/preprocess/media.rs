@@ -347,6 +347,7 @@ pub(crate) fn entity(
         same_as: Vec::new(),
         subclass_of: None,
         disjoint_with: Vec::new(),
+        partition_key: Vec::new(),
         implied_name: false,
     }
 }

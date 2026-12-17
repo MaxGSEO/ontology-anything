@@ -1261,6 +1261,7 @@ pub(crate) fn schema_from_triples(
                 same_as: Vec::new(),
                 subclass_of: parent.map(|p| class_name(&p)),
                 disjoint_with: Vec::new(),
+                partition_key: Vec::new(),
                 implied_name: true,
             }
         })

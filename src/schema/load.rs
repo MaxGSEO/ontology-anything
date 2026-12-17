@@ -708,6 +708,7 @@ fn meta_ontology_schema_from_value(v: &Value) -> Result<(OntologySchema, Vec<Str
             same_as,
             subclass_of,
             disjoint_with,
+            partition_key: Vec::new(),
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),

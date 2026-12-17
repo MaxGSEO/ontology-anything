@@ -338,9 +338,13 @@ impl Reader {
                 };
                 self.list(items)
             }
-            Value::Object(m) if m.contains_key("@set") => {
-                self.object(&m["@set"], ctx, iri_valued, default_dt, &format!("{ptr}/@set"))
-            }
+            Value::Object(m) if m.contains_key("@set") => self.object(
+                &m["@set"],
+                ctx,
+                iri_valued,
+                default_dt,
+                &format!("{ptr}/@set"),
+            ),
             Value::Object(m) => self.node(m, ctx, ptr),
             Value::Null => Term::plain_literal(String::new()),
             Value::Bool(b) => Term::literal(b.to_string(), Some(format!("{XSD}boolean")), None),

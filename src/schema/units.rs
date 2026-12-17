@@ -416,7 +416,7 @@ pub static UNITS: &[Unit] = &[
     u(
         "ac",
         Area,
-        4046.856_422_4,
+        4_046.856_422_4,
         "[acr_us]",
         "AC",
         &["acre", "acres", "에이커", "ACR"],

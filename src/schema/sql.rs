@@ -19,6 +19,12 @@
 //!   `CREATE TYPE t AS ENUM (...)` -> `enum_values`.
 //! - `COMMENT ON TABLE / COLUMN` -> descriptions; `ALTER TABLE ... ADD [CONSTRAINT]` with the
 //!   keys above is read like the inline form.
+//! - `PARTITION BY [LINEAR] RANGE|LIST|HASH|KEY [COLUMNS] (...)` (PostgreSQL, MySQL, also
+//!   inside mysqldump's `/*!50100 ... */`) -> the type's `partition_key`: a plain column by
+//!   name, anything else (`YEAR(created)`) as its SQL text, as auto-ontology-mcp AOM-243
+//!   writes `key_parts`. A partition (`CREATE TABLE c PARTITION OF p ...`, `ALTER TABLE p
+//!   ATTACH PARTITION c`, nested ones resolved to the top table) is no type of its own: its
+//!   rows are rows of `p`, so it is folded into `p` with whatever was declared on it.
 //!
 //! Everything else that states a rule (other `CHECK`s, triggers, views, functions,
 //! `ON DELETE` actions...) is counted by kind and returned as warnings.
@@ -56,6 +62,7 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
     let c: Vec<char> = src.chars().collect();
     let mut i = 0;
     let mut out = Vec::new();
+    let mut open_partition_comment = false;
     while i < c.len() {
         let ch = c[i];
         if ch.is_whitespace() {
@@ -64,6 +71,16 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             while i < c.len() && c[i] != '\n' {
                 i += 1;
             }
+        } else if ch == '/' && c.get(i + 1) == Some(&'*') && versioned_partition(&c[i..]) {
+            // mysqldump's `/*!50100 PARTITION BY ... */`: read the clause, drop the marks.
+            i += 3;
+            while c.get(i).is_some_and(char::is_ascii_digit) {
+                i += 1;
+            }
+            open_partition_comment = true;
+        } else if open_partition_comment && ch == '*' && c.get(i + 1) == Some(&'/') {
+            open_partition_comment = false;
+            i += 2;
         } else if ch == '/' && c.get(i + 1) == Some(&'*') {
             i += 2;
             while i + 1 < c.len() && !(c[i] == '*' && c[i + 1] == '/') {
@@ -112,6 +129,48 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
         }
     }
     Ok(out)
+}
+
+/// `text` without the rows of pg_dump's `COPY ... FROM stdin;` blocks (up to the `\.`
+/// line): tab-separated data, not SQL, whose quotes would not lex.
+fn without_copy_data(text: &str) -> std::borrow::Cow<'_, str> {
+    let is_copy = |l: &str| {
+        let t = l.trim();
+        t.get(..5).is_some_and(|w| w.eq_ignore_ascii_case("COPY "))
+            && t.to_ascii_lowercase()
+                .trim_end_matches(';')
+                .trim_end()
+                .ends_with("stdin")
+    };
+    if !text.lines().any(is_copy) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut in_data = false;
+    for line in text.split_inclusive('\n') {
+        if in_data {
+            in_data = line.trim_end() != "\\.";
+            out.push('\n');
+            continue;
+        }
+        in_data = is_copy(line);
+        out.push_str(line);
+    }
+    out.into()
+}
+
+/// `/*!NNNNN PARTITION ...`: a versioned comment that holds a partition clause.
+fn versioned_partition(c: &[char]) -> bool {
+    if c.get(2) != Some(&'!') {
+        return false;
+    }
+    let rest: String = c[3..]
+        .iter()
+        .skip_while(|x| x.is_ascii_digit())
+        .skip_while(|x| x.is_whitespace())
+        .take(9)
+        .collect();
+    rest.eq_ignore_ascii_case("PARTITION")
 }
 
 /// True when `text` reads as SQL DDL: its first statement starts with `CREATE`,
@@ -186,6 +245,11 @@ struct Table {
     /// Foreign keys over more than one column.
     composite_fks: Vec<CompositeFk>,
     description: Option<String>,
+    /// The table this one is a partition of, as `PARTITION OF` or `ATTACH PARTITION`
+    /// names it.
+    partition_of: Option<String>,
+    /// `PARTITION BY ... (key parts)`; `Some([])` for MySQL `KEY ()`, the primary key.
+    partition_key: Option<Vec<String>>,
 }
 
 /// `[CONSTRAINT name] FOREIGN KEY (cols) REFERENCES target [(target_cols)]` with two or
@@ -206,6 +270,8 @@ struct Reader {
     unread: Vec<(String, Vec<String>)>,
     /// `CHECK (col IN ...)` read before its column: (table, column, values).
     pending_enums: Vec<(usize, String, Vec<String>)>,
+    /// `ALTER TABLE p ATTACH PARTITION c`: (c, p).
+    attached: Vec<(String, String)>,
 }
 
 impl Reader {
@@ -220,6 +286,75 @@ impl Reader {
         self.tables
             .iter()
             .position(|t| t.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Drops every partition, with the rules declared on it alone: its rows are rows of
+    /// the partitioned table at the top of its chain, which states the columns and keys.
+    fn fold_partitions(&mut self) {
+        for (child, parent) in std::mem::take(&mut self.attached) {
+            match self.table_at(&child) {
+                Some(c) => self.tables[c].partition_of = Some(parent),
+                None => self.tables.push(Table {
+                    name: child,
+                    partition_of: Some(parent),
+                    ..Table::default()
+                }),
+            }
+        }
+        let n = self.tables.len();
+        let top = |t: usize| {
+            let mut cur = t;
+            for _ in 0..n {
+                match self.tables[cur]
+                    .partition_of
+                    .as_deref()
+                    .and_then(|p| self.table_at(p))
+                {
+                    Some(p) if p != t => cur = p,
+                    _ => break,
+                }
+            }
+            cur
+        };
+        let tops: Vec<usize> = (0..n).map(top).collect();
+        let mut folded = Vec::new();
+        let mut parents: BTreeSet<usize> = BTreeSet::new();
+        for (t, &p) in tops.iter().enumerate() {
+            if self.tables[t].partition_of.is_none() {
+                continue;
+            }
+            if p == t {
+                // Its table is not in the file: nothing to take the columns from.
+                let name = self.tables[t].name.clone();
+                self.not_read("PARTITION OF a table the file does not create", name);
+            } else {
+                parents.insert(p);
+            }
+            folded.push(t);
+        }
+        if folded.is_empty() {
+            return;
+        }
+        let gone: HashSet<String> = folded
+            .iter()
+            .map(|&t| entity_name(&self.tables[t].name))
+            .collect();
+        self.constraints.retain(|c| {
+            let ent = c.target.split('.').next().unwrap_or(&c.target);
+            !gone.contains(ent)
+        });
+        let mut i = 0;
+        self.tables.retain(|_| {
+            i += 1;
+            !folded.contains(&(i - 1))
+        });
+        tracing::info!(
+            partitions = folded.len(),
+            tables = parents.len(),
+            "folded {} partition(s) into {} partitioned table(s)",
+            folded.len(),
+            parents.len()
+        );
     }
 }
 
@@ -377,6 +512,19 @@ impl Reader {
             let Some((table, after)) = qualified(st, at) else {
                 return;
             };
+            // pg_dump: `ALTER TABLE ONLY p ATTACH PARTITION c FOR VALUES ...`.
+            if st
+                .get(after)
+                .is_some_and(|t| t.is_kw("ATTACH") || t.is_kw("DETACH"))
+                && st.get(after + 1).is_some_and(|t| t.is_kw("PARTITION"))
+            {
+                if st[after].is_kw("ATTACH") {
+                    if let Some((child, _)) = qualified(st, after + 2) {
+                        self.attached.push((child, table));
+                    }
+                }
+                return;
+            }
             let Some(t) = self.table_at(&table) else {
                 self.not_read("ALTER TABLE on an unknown table", table);
                 return;
@@ -428,7 +576,8 @@ impl Reader {
                 }
             }
         } else if [
-            "INSERT", "SET", "BEGIN", "COMMIT", "DROP", "PRAGMA", "USE", "START", "GRANT", "REVOKE",
+            "INSERT", "COPY", "SET", "BEGIN", "COMMIT", "DROP", "PRAGMA", "USE", "START", "GRANT",
+            "REVOKE",
         ]
         .iter()
         .any(|k| first.is_kw(k))
@@ -464,6 +613,19 @@ impl Reader {
         let Some((name, after)) = qualified(st, name_at) else {
             return;
         };
+        // `CREATE TABLE c PARTITION OF p [(...)] FOR VALUES ... | DEFAULT [PARTITION BY ...]`
+        if st.get(after).is_some_and(|t| t.is_kw("PARTITION"))
+            && st.get(after + 1).is_some_and(|t| t.is_kw("OF"))
+        {
+            if let Some((parent, _)) = qualified(st, after + 2) {
+                self.tables.push(Table {
+                    name,
+                    partition_of: Some(parent),
+                    ..Table::default()
+                });
+            }
+            return;
+        }
         let Some((body, end)) = group(st, after) else {
             // CREATE TABLE x AS SELECT ...
             self.not_read("CREATE TABLE AS", name);
@@ -471,6 +633,7 @@ impl Reader {
         };
         let mut t = Table {
             name: name.clone(),
+            partition_key: partition_by(&st[end..]),
             ..Table::default()
         };
         if let Some(i) = st[end..].iter().position(|x| x.is_kw("INHERITS")) {
@@ -721,6 +884,39 @@ impl Reader {
     }
 }
 
+/// The key parts of `PARTITION BY [LINEAR] RANGE|LIST|HASH|KEY [COLUMNS] (...)` in the
+/// tokens after a table body: a plain column by name, anything else as its SQL text.
+fn partition_by(toks: &[Tok]) -> Option<Vec<String>> {
+    let at = toks
+        .windows(2)
+        .position(|w| w[0].is_kw("PARTITION") && w[1].is_kw("BY"))?;
+    let mut i = at + 2;
+    if toks.get(i).is_some_and(|t| t.is_kw("LINEAR")) {
+        i += 1;
+    }
+    if !["RANGE", "LIST", "HASH", "KEY"]
+        .iter()
+        .any(|k| toks.get(i).is_some_and(|t| t.is_kw(k)))
+    {
+        return None;
+    }
+    i += 1;
+    if toks.get(i).is_some_and(|t| t.is_kw("COLUMNS")) {
+        i += 1;
+    }
+    let (g, _) = group(toks, i)?;
+    Some(
+        split_commas(g)
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .map(|p| match p {
+                [one] => one.ident().unwrap_or_else(|| render(p)),
+                _ => render(p),
+            })
+            .collect(),
+    )
+}
+
 /// SQL tokens as text: words spaced, operators such as `>=` kept together.
 fn render(g: &[Tok]) -> String {
     let mut out = String::new();
@@ -769,13 +965,14 @@ fn range_check(g: &[Tok]) -> Option<(String, Option<f64>, Option<f64>)> {
 
 /// Reads SQL DDL into a schema plus one warning per kind of DDL it could not turn into schema.
 pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<String>), String> {
-    let toks = lex(text)?;
+    let toks = lex(&without_copy_data(text))?;
     let mut r = Reader {
         tables: Vec::new(),
         enum_types: BTreeMap::new(),
         constraints: Vec::new(),
         unread: Vec::new(),
         pending_enums: Vec::new(),
+        attached: Vec::new(),
     };
     // Statements end at `;` outside parentheses; a trigger or function body between
     // `BEGIN ... END` or `$$ ... $$` stays in one statement.
@@ -813,6 +1010,7 @@ pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<
             p.enum_values = Some(vals);
         }
     }
+    r.fold_partitions();
     if r.tables.is_empty() {
         return Err("the SQL file has no CREATE TABLE".into());
     }
@@ -888,6 +1086,12 @@ pub fn schema_from_sql_with_warnings(text: &str) -> Result<(OntologySchema, Vec<
             same_as: Vec::new(),
             subclass_of: parent,
             disjoint_with,
+            partition_key: match &t.partition_key {
+                // MySQL `PARTITION BY KEY ()` partitions by the primary key.
+                Some(k) if k.is_empty() => t.keys.clone(),
+                Some(k) => k.clone(),
+                None => Vec::new(),
+            },
             implied_name: false,
             related_synonyms: Vec::new(),
             broad_synonyms: Vec::new(),

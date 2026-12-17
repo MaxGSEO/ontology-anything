@@ -486,7 +486,11 @@ fn readme_and_prd_state_the_deterministic_first_positioning() {
     let line = "Reads what it can with zero model calls, sends the rest to an LLM, \
                 and keeps only the facts it finds in the source.";
     assert!(header.contains(line), "README header misses: {line}");
-    for fact in ["provenance for every fact", "stateless Rust microservice", "video"] {
+    for fact in [
+        "provenance for every fact",
+        "stateless Rust microservice",
+        "video",
+    ] {
         assert!(header.contains(fact), "README header lost: {fact}");
     }
 
