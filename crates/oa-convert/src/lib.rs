@@ -47,6 +47,7 @@ mod pdf_vertical;
 mod pim;
 mod ppt;
 mod rtf;
+mod sql_dump;
 pub mod sqlite;
 pub mod structured;
 pub mod subtitle;

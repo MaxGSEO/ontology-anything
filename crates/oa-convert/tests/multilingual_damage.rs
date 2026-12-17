@@ -651,6 +651,51 @@ fn every_structured_kind_survives_multilingual_damage() {
 }
 
 #[test]
+fn sql_sample_rows_become_entities_with_their_multilingual_names() {
+    let g = structured::extract(SQL, Kind::Sql, Some("sample.sql"))
+        .expect("SQL sample reads")
+        .graph;
+    let rows = |kind: &str| {
+        let mut v: Vec<(String, u32)> = g
+            .nodes
+            .iter()
+            .filter(|n| n.kind == kind)
+            .map(|n| (n.name.clone(), n.cites[0].at.line.unwrap()))
+            .collect();
+        v.sort();
+        v
+    };
+    // `이름` names a row like `name` does; the orders have no name column.
+    assert_eq!(
+        rows("사용자"),
+        [
+            ("Jürgen Müller".to_string(), 12),
+            ("田中太郎".to_string(), 12),
+            ("김민수".to_string(), 12)
+        ]
+    );
+    assert_eq!(
+        rows("Order"),
+        [("Order 10".to_string(), 13), ("Order 11".to_string(), 13)]
+    );
+    let name = |k: &str| g.nodes.iter().find(|n| n.key == k).unwrap().name.as_str();
+    let mut has_user: Vec<(&str, &str)> = g
+        .edges
+        .iter()
+        .filter(|e| e.kind == "HAS_USER")
+        .map(|e| (name(&e.from), name(&e.to)))
+        .collect();
+    has_user.sort();
+    assert_eq!(
+        has_user,
+        [("Order 10", "김민수"), ("Order 11", "Jürgen Müller")]
+    );
+    let coffee = g.nodes.iter().find(|n| n.name == "Order 10").unwrap();
+    assert_eq!(coffee.props["item"], "커피 ☕");
+    assert!(g.warnings.is_empty(), "{:?}", g.warnings);
+}
+
+#[test]
 fn sqlite_survives_truncation_and_byte_damage() {
     let db = sqlite_db();
     let g = sqlite::extract(&db, Some("people.sqlite")).expect("built database reads");

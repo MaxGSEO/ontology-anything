@@ -355,7 +355,7 @@ pub fn extract(text: &str, kind: Kind, file: Option<&str>) -> crate::Result<Extr
                 ..Extracted::default()
             }
         }
-        Kind::Sql => crate::sqlite::extract_sql_script(text, file)?,
+        Kind::Sql => crate::sql_dump::extract(text, file)?,
         Kind::Ipynb => crate::notebook::convert(text, file)?,
         Kind::Ics => crate::pim::ics(text)?,
         Kind::Vcard => crate::pim::vcard(text)?,
