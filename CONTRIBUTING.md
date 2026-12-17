@@ -32,8 +32,8 @@ git config core.hooksPath .githooks
 ```
 
 The benchmark replays real model answers, so it costs nothing. If your change moves a
-score, say by how much in the pull request and update the tables in `README.md` and
-`docs/benchmark-results.md`.
+score, say by how much in the pull request and update the tables in `docs/benchmarks.md`,
+`docs/benchmark-results.md` and, for the default strategy, the summary in `README.md`.
 
 ## Where things go
 

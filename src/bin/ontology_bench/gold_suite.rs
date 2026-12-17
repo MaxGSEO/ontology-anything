@@ -2061,7 +2061,7 @@ fn compare(a: &Args) {
             Some(stored) if stored.dataset_name != report.dataset_name => {
                 failures.push(format!("{COMPARE_PATH} holds {} results, not {}", stored.dataset_name, report.dataset_name))
             }
-            Some(stored) if stored != report => failures.push(format!("replay differs from {COMPARE_PATH}: re-run --compare --write and update the README")),
+            Some(stored) if stored != report => failures.push(format!("replay differs from {COMPARE_PATH}: re-run --compare --write and update docs/benchmarks.md")),
             Some(_) => {}
         }
     }

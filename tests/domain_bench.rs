@@ -3,7 +3,7 @@
 //!
 //! The current code must beat the frozen baseline (the schema-driven path before it was
 //! tuned) on mean relation F1 without a higher unsupported-fact rate, and must reproduce
-//! the numbers published in `docs/domain-bench.json` (the README quotes them).
+//! the numbers published in `docs/domain-bench.json` (docs/benchmarks.md quotes them).
 
 use std::path::Path;
 

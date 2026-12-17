@@ -1,0 +1,79 @@
+# Schemas
+
+[← README](../README.md)
+
+## Schema modes
+
+Types, descriptions, typed properties, enums, cardinality and constraints all come from your schema. `strict` enforces it, `hybrid` adds model-suggested extensions on the side, `auto` induces one for you, and `open` extracts as if there were no schema, so you can set its facts beside a `strict` run and catch a rule that bent them.
+
+## Your schema, your model
+
+The tuned regimes of the default strategy ([How It Works](how-it-works.md)) were calibrated on one benchmark schema (`Person`, `Organization`, `Location` and nine relations), so they only run when your schema is exactly that, or when a run pins them. Every other schema (products, orders, contracts, clinical events, anything) takes the **schema-driven path**:
+
+- The prompt is built from your schema alone: types and their descriptions and synonyms, every property with its type, `required` flag and `enum_values`, relation endpoints, cardinality and constraints.
+- Values are coerced to the declared type (`"$1,299"` → `1299.0`, `"1,5"` → `1.5`, `"1.200,50"` → `1200.5`, `"yes"` → `true`, `"March 3, 2024"` → `2024-03-03`). A column that contains a decimal comma reads `1.200` as 1200 and `1,200` as 1.2. Enums snap to your spelling (`"In Stock"` → `in_stock`).
+- Every fact needs its quote in the source, and a relation's quote (or its sentence) must name both ends. Reversed edges are flipped, one repair call fills missing required properties, and anything that still breaks the schema goes to `held` as `schema_violation`.
+- A value that does not fit its property (wrong type, enum, range or pattern) is held, not dropped: `kind: property`, `schema_violation`, with `detail: {property, value, expected, rule}` and the row or quote it came from. `N/A`, `-`, `없음` and blank cells mean no value. Keys written in NFD (macOS) and NFC are one entity.
+- Two current values for a one-to-one or many-to-one slot, or two values for one property, are not settled by a guess: both go to `held` as `conflict` with their quotes (for a property, the later value is kept and the other is shown). `valid_from` / `valid_until` keep past relations beside current ones.
+- Relation rules hold too. An `asymmetric` relation stated both ways, or two `disjoint_with` relations on the same pair, go to `held` as `conflict` when their times overlap. A `property_chain` (`HAS_PARENT ∘ HAS_BROTHER ⊑ HAS_UNCLE`) is checked against the target's own rules but never writes an edge the source did not state, and neither do `symmetric`, `transitive` or `inverse_of` relations: the reverse, chained and inverse edges are left to downstream reasoners.
+- Chunks and document parts merge on your `keys` and `unique` properties, so the same order or SKU is one node. Later chunks are told the names found so far, a surname alone merges into the one full name it belongs to, an entity named only by a pronoun is held as `unresolved_reference`, and ids are hashes of type and key, the same in every document.
+- Give employees `keys: [employee_id]` and two people named Alex Kim keep separate departments, even across CSV files. Composite keys such as `[name, office]` match only when every field matches. A name or alias can fill a gap when there’s one match. If two records disagree on a key or a `unique` property, the engine keeps them separate.
+- A property's `unit` converts what the source writes: `3 lb`, `1.5 t`, a `Weight (g)` header or a `(단위: g)` title converts to the declared `kg` (symbols, names, UCUM codes and QUDT IRIs all count), while `2 m` or `$5` for a `KRW` property goes to `held` with rule `unit` instead of being stored as if it were in the declared unit.
+- A table whose headers are one type's properties is read with zero model calls: units in headers (`Price (USD)`), totals rows skipped, other-type columns become entities and relations, and pivot tables are unpivoted. Headers don't have to be spelled like the schema: `Full Name`, `Employee Name` and `이름` match `name`, `Job Title` matches `title`, `E-mail` matches `email`, `Start Date` matches `started`, and `Employer` finds `Company` through `EMPLOYED_BY`. A `Date` column with two date properties to choose from stays unmatched rather than guessed. Write the spellings your files use as `aliases: [Gehalt, 연봉]` on the property (Turtle reads and writes them as `skos:altLabel`). Strict mode names each column it leaves out in `meta.warnings` (`column "Salary" matches nothing in the schema`), never its cells. A reply cut off at the output limit splits its chunk in half and retries; a part that still fails is held as `chunk_failed` with its character range, and the CLI exits with status `3`.
+- Rules can sit next to the property they govern, the way JSON Schema and Pydantic users write them. `enum`, `pattern`, `minimum` / `maximum` (or `min` / `max` and the exclusive bounds), `min_length` / `max_length`, `unique`, `less_than`, `format`, and a type's `key`, `required` or `unique` list compile into the same `constraints`, so validation, `held`, SHACL and every output format see one rule, and the cache key does not depend on which way you wrote it. `price: number` is a property too ([full example](../examples/inventory.schema.yaml)):
+
+  ```yaml
+  entity_types:
+    - name: Product
+      key: [sku]
+      properties:
+        sku: {type: string, required: true, pattern: "^[A-Z]-\\d+$", unique: true}
+        price: {type: number, minimum: 0}
+        category: {type: string, enum: [tools, toys]}
+        name: string
+  ```
+- Schemas come as YAML or JSON, or straight from the ontology or database you already have: Turtle, N-Triples, RDF/XML (`pizza.owl`, `wine.rdf`), JSON-LD, OWL/XML, OWL 2 Functional Syntax, Manchester OWL Syntax, SQL DDL, JSON Schema, GraphQL SDL (`.graphql`, `.gql`), LinkML, a Neo4j OGS model and [plain English sentences](#describe-the-schema-in-plain-english). The format is read from the content, not the extension, and every one lands in the same schema: in SQL DDL a table is an entity type, a column a property, `PRIMARY KEY` the key, `FOREIGN KEY ... REFERENCES` a many-to-one relation named after the column (a key over several columns is one relation that keeps every column pair in `key_columns` and auto-ontology-mcp's name for it in `key_name`, such as `lines(a, b) → pairs(x, y)`; `UNIQUE (a, b)` is one `unique` rule), `CHECK (col IN (...))` an enum, PostgreSQL `INHERITS` a subtype, `PARTITION BY RANGE|LIST|HASH|KEY (...)` (PostgreSQL and MySQL, inline partition lists and mysqldump's `/*!50100 ... */` included) the type's `partition_key` (a column by name, an expression such as `YEAR(created)` as its SQL text) and a partition no type of its own (lookup tables that share only generic columns such as `id`, `code` and `name` are not reported as parallel copies); in JSON Schema each `$defs` object is an entity type, a `$ref` a relation (one-to-many inside an array), `allOf` with a `$ref` the parent, `enum` an enum and `x-key` the key; in GraphQL SDL `type` and `interface` become entity types, `implements` and `union` set `subclass_of`, `enum` sets `enum_values`, `ID!` / `@key` / `@unique` set `keys`, and object-typed fields become relations (`many_to_one` or `many_to_many` for lists). A misspelled key fails with the closest known one (`unknown key 'cardinalty' (did you mean 'cardinality'?)`), `subclass_of` passes properties and relation ends down to subtypes, and `iri` / `same_as` tie a type to a public vocabulary. An OBO Foundry ontology (BFO, RO, CL-base) reads in seconds: a class or relation with a numbered IRI (OBO `CL_0000084`, or a local id such as NCI `C12401`) goes by its `rdfs:label`, else its `skos:prefLabel`, else its first exact synonym (`CL_0000084` is `TCell`, `BFO_0000050` is `PART_OF`), keeps the IRI in `iri` and the label text as written in `label`, its `IAO:0000115` definition is the description, oboInOwl exact synonyms are its `synonyms`, and related, broad and narrow synonyms its `related_synonyms`. Turtle and JSON-LD output write them back as `skos:prefLabel`, `oboInOwl:hasExactSynonym` and `oboInOwl:hasRelatedSynonym`, so `--schema` reads the same names from the output. OWL rules are kept: `owl:disjointWith` and `owl:AllDisjointClasses` become `disjoint_with`, `owl:equivalentClass` / `owl:sameAs` / `owl:equivalentProperty` to a named term become `same_as`, `owl:hasKey` sets `keys`, `owl:oneOf` on a datatype range sets `enum_values`, a QUDT or schema.org unit sets `unit`, `owl:InverseFunctionalProperty` sets cardinality, `owl:IrreflexiveProperty` and cardinality restrictions become `constraints`, `owl:AsymmetricProperty` becomes an `asymmetric` constraint, `owl:propertyChainAxiom` (`ObjectPropertyChain`, Manchester `SubPropertyChain: p o q`) becomes a `property_chain` constraint, `owl:propertyDisjointWith` and `owl:AllDisjointProperties` (`DisjointObjectProperties`, Manchester `DisjointWith:` and `DisjointProperties:`) set `disjoint_with` on relation types, and `owl:differentFrom` / `owl:AllDifferent` become a `different_from` constraint when the individuals share a class (Turtle and JSON-LD write that constraint back as `owl:AllDifferent` with `owl:distinctMembers`, and the property rules back as `owl:propertyDisjointWith`, `owl:propertyChainAxiom` and `owl:AsymmetricProperty` on the run's own vocabulary). SHACL shapes are read the same way: a `sh:NodeShape` with `sh:targetClass` (or a class that is its own shape) gives its type typed properties from `sh:datatype`, relations from `sh:class` and `sh:node`, `required` from `sh:minCount 1`, a `many_to_one` cardinality from `sh:maxCount 1` on a relation, a `relation_count` constraint from other counts (`sh:inversePath` counts incoming edges) and, with a `class`, from `sh:qualifiedValueShape [ sh:class C ]` and `sh:qualifiedMinCount` / `sh:qualifiedMaxCount`, `enum_values` from `sh:in`, a `pattern` constraint from `sh:pattern` and `sh:flags`, and a `range` constraint from `sh:minInclusive`, `sh:maxInclusive`, `sh:minExclusive`, `sh:maxExclusive`, `sh:minLength` and `sh:maxLength`, and a `less_than` constraint from `sh:lessThan` and `sh:lessThanOrEquals` (numbers and ISO dates compare as values, other values as text, and values that cannot be compared break it). OWL classes and shapes in one file merge into one schema; where a shape gives a different type, the OWL definition stays and the clash is a warning. Turtle and JSON-LD output write the run's `required`, `enum`, `range`, `pattern`, `less_than`, `relation_count` (class-qualified ones too) and cardinality rules back as `sh:NodeShape`s on the run's own vocabulary, so pySHACL or TopBraid can check the output, and `--schema` reads the same rules from it. In strict `property_graph` output, a `name` copied from a key is left out when the type and its parents do not declare `name`. A meta-ontology `key_attributes` list is the key when `keys` is empty. In LinkML a class is an entity type (`is_a` its parent; `mixins` fold into the classes that use them, as ohi's Neo4j generator does), a slot whose range is a class is a relation named after the slot in UPPER_SNAKE (`many_to_one`, or `many_to_many` when `multivalued`; `required` and `minimum_cardinality` / `maximum_cardinality` a `relation_count` rule; `inverse`, `symmetric`, `transitive`, `asymmetric` and `irreflexive` the matching rules), and any other slot is a property (`identifier` or `key` the key, an enum range its `enum_values`, `pattern` and `minimum_value` / `maximum_value` its rules), after `slot_usage` and `attributes` are applied. A Neo4j OGS model reads back as the schema it was written from. What the schema still cannot hold (`owl:inverseOf`, a class defined by an `owl:Restriction`, SHACL `sh:or`, `sh:xone`, `sh:and`, `sh:not`, `sh:sparql`, `sh:closed`, `sh:qualifiedValueShapesDisjoint` and complex paths, SQL triggers, JSON Schema `oneOf`, GraphQL `input`/`scalar`/`directive`, LinkML `abstract`, `any_of` ranges and `multivalued` value slots) is printed on stderr and listed in `meta.warnings` by kind, count and target.
+
+```yaml
+entity_types:
+  - name: Product
+    properties:
+      sku: { type: string }
+      price: { type: number }
+      stock_status: { type: string, enum_values: [in_stock, back_order] }
+relation_types:
+  - name: PLACED_BY
+    source: Order
+    target: Customer
+    cardinality: many_to_one        # one_to_one | one_to_many | many_to_one | many_to_many
+    properties:
+      placed_on: { type: date }
+constraints:                        # unique | required | enum | range | pattern | less_than | cardinality | irreflexive | asymmetric | symmetric | transitive | inverse_of | property_chain | relation_count | different_from
+  - { kind: unique, target: Product.sku }
+  - { kind: range, target: Product.price, params: { min: 0 } }
+  - { kind: less_than, target: Order.placed_on, params: { other: shipped_on } }   # or_equals: true allows the same value
+  - { kind: relation_count, target: Order, params: { relation: CONTAINS, min: 1 } }
+```
+
+### Describe the schema in plain English
+
+No YAML needed. Write the schema as sentences in a `.txt` file and pass it to `--schema` (or as the `ontology_schema` string over HTTP and gRPC). Rust reads it with zero model calls:
+
+```text
+A Customer has a name, an email (key) and a tier (one of gold, silver or bronze).
+An Order has an order id (key), a total (number, in USD) and a placed date.
+An Order is placed by one Customer.
+An Order contains many Products.
+A Wholesale Customer is a kind of Customer.
+```
+
+Capitalized words are types (`Wholesale Customer` → `WholesaleCustomer`) and lowercase words are properties (`order id` → `order_id`). A `(…)` note sets the type, `key`, `required`, `unique`, a unit (`in kg`) or an enum (`one of …`); with no note, the type comes from the name (`placed date` is a date, `stock count` an integer). The verb names the relation (`is placed by` → `PLACED_BY`), `one` makes it many-to-one and `many` many-to-many. `A Product's status is one of …`, `A Shipment is identified by its tracking number` and `A Customer is a person who buys from us` (the description) read too.
+
+There is no preview step for a person to fix. Every sentence has to read, so the reader itself does the checking: an unreadable sentence, a note it does not know, two lines that disagree (`total` is a number on line 2 and a date on line 5), a verb reused for another pair of types, a subtype cycle, or a type named once and one letter off a declared one (`Custmer`) stops the run before extraction, and every problem is listed with its line. A type without a key is a warning. Check a schema on its own with:
+
+```bash
+ontology-anything schema shop.txt          # prints the schema it read as JSON (--yaml for YAML); exit 1 lists every problem
+ontology-anything extract orders.csv --schema shop.txt --offline
+```
+
+Calls go to the model you ask for (`--model`, or `"provider": {"model": ...}` in HTTP and gRPC options), else to `text_model` / `vision_model` / `audio_model` from your config. The Decisions API is optional: set `decision_model` (default `typesafe/jev-1.14`) to get a calibrated relation check, or `decisions_enabled = false` (env `OPENROUTER_DECISION_MODEL=off`). When the gateway has no Decisions API, the first 404 turns it off for the process and extraction continues LLM-only. Benchmark runs pass `pin_models` (`--pin-models` on the CLI, set by `ontology_bench`) to keep the fixed backbone that [How It Works](how-it-works.md) names.

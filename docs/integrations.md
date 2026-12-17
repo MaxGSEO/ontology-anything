@@ -1,0 +1,97 @@
+# Integrations
+
+[← README](../README.md)
+
+## Works with auto-ontology-mcp
+
+[**auto-ontology-mcp**](https://github.com/gogoymh/auto-ontology-mcp) gives Claude, ChatGPT, Codex, and any MCP client a knowledge store they can count, search, and cite with SQL. Ontology Anything fills it. Ask for `"output_format": "auto_ontology_mcp"` and every key in the response is already the argument of an auto-ontology-mcp tool: no glue code, no prompt to rewrite it.
+
+```text
+meeting.txt · diagram.png · standup.wav · demo.mp4
+        │
+        ▼  Ontology Anything  ──"output_format": "auto_ontology_mcp"──▶  auto-ontology-mcp
+                                                                    └─ SQL · full-text search · Obsidian vault
+```
+
+| Response key | auto-ontology-mcp tool | What lands in the store |
+|---|---|---|
+| `entities` | `define_entity` | Typed tables with natural keys |
+| `records` | `add_records` | Rows that upsert by key, each with `_locator` and `_evidence` |
+| `concepts` | `save_concept` | Linked concepts with typed relations, and on each entity Term its relation types, `is_a` for `subclass_of` and the IRIs you declared |
+| `passages` | `save_passages` | Full-text indexed excerpts |
+| `glossary` | `save_glossary` | Abbreviations and jargon |
+| `source` | `source` of `add_records`, `save_concept`, `save_passages` | Where every fact came from |
+
+**A versioned contract.** Every `auto_ontology_mcp` response carries `meta.contract: "auto-ontology-mcp"` and `meta.contract_version: "1.6"` (1.1 adds lineage notes and `source.tags`; 1.2 adds the schema on the entity Terms and lists in `meta.warnings` what the store cannot keep; 1.3 adds `define_entity.ontology` for type-level rules, column `key` and `constraints`, `source.authority` when `source.tags` contains `authority`, `source.uri` from `--source-uri` / `options.source_uri` / URL inputs / `source.tags.uri`, record `_valid_from` / `_valid_until` metadata, and narrows `meta.warnings` to rules the store still drops such as non-ref relation cardinality and relation-level constraints; 1.4 adds fact status, synced with auto-ontology-mcp `3db7a228`: a record the source corrected carries `_status: "superseded"`, one it withdrew `_status: "retracted"` and `_retracted_reason`, and a `save_concept` relation carries `status`, `retracted_reason`, `valid_from` and `valid_until`; 1.5, synced with auto-ontology-mcp `a6b38a2` (AOM-231), sends each superseded or retracted version as its own row with `_superseded_by`; 1.6, synced with auto-ontology-mcp `6fe8bc3` (AOM-239), gives an Obsidian note `source.kind: "note"`, `source.original` set to its path in your vault, and passages and `links_to` relations shaped like those `index_vault` writes; every older field is unchanged). A status comes from the document, never from the model alone: the model is asked for it only when the document has correction or withdrawal words (`corrected`, `amendment`, `withdrawn`, `정정`, `취소`, `철회`), and a mark stays only when its quote or sentence says so; a relation or record version whose `valid_until` ends where another of its key starts is marked `superseded` without a model. Each `add_records` batch sends the current records first, then every superseded or retracted version as a row of its own with its `_status`, `_retracted_reason`, `_valid_from` / `_valid_until` and `_superseded_by: {"keys": {"name": "Rent"}}`, naming the current record of its key. The store matches keys to the current row only, so an old value never overwrites it: `trilogy ingest` lists it in `stale_facts`. A retired row lands only on a retired row with the same values, so every `--on-conflict` mode sends it. In the store the old rent is a `superseded` row that points at the current one, the withdrawn fare a `retracted` row, and `WHERE _status NOT IN ('superseded','retracted')` (or `run_sql(current=true)`) sums only the current facts. [`tests/trilogy_fact_status.rs`](../tests/trilogy_fact_status.rs) checks this on a month of expenses: rent corrected from 1,000 to 1,200 and a 50 taxi fare withdrawn add up to 1,500, not 2,550. A table's partition key, synced with auto-ontology-mcp `b4600930` (AOM-243), travels the same way as `{"kind": "partition_key", "params": {"properties": ["created_at"]}}`; it is a storage hint, not a rule, so `property_graph` writes it as `partition_key` on `schema.entity_types[]` (omitted when empty, never in `schema.constraints[]`), both shapes read back through `--schema`, and neither contract version changes, since only a schema that states it gets the key. A foreign key over several columns travels in the source type's `define_entity.ontology.constraints` as `{"kind": "foreign_key", "params": {"relation", "references", "constraints": ["lines(a, b) → pairs(x, y)"], "key_columns"}}`, which the store keeps as given and `--schema` reads back onto the relation; an `export_ontology` whose `relationships` name their keys under `constraints` gives one relation type per key. [`tests/aom_contract.rs`](../tests/aom_contract.rs) checks each emitted object against the real argument schemas of `define_entity`, `add_records`, `save_concept`, `save_passages`, `save_glossary`, `ingest_ontology_anything` and `export_ontology`, copied from the auto-ontology-mcp repository into `tests/fixtures/aom/`, verifies the `trilogy.parse_payload` ingestion invariants, and checks that the same company named in two different documents gets the same key and the same id.
+
+**Your Obsidian vault, read once.** A note with frontmatter or `[[wikilinks]]` is read with zero model calls: `[[links]]` become `links_to`, heading sections become passages that line up with the store's `[[Note#Heading]]` links. Point `--vault-root` at your vault (HTTP/gRPC: `options.vault_root`, with the note named by its vault path; the CLI also uses `AUTO_ONTOLOGY_VAULT` when that folder holds the input). The note then carries its vault path as `source.original`, and `index_vault` lists it under `already_modeled` instead of adding it a second time. A note outside the vault gets no `original`.
+
+```bash
+ontology-anything extract ~/vault/Projects/Alpha.md --offline -f auto_ontology_mcp --vault-root ~/vault -o alpha.json
+auto-ontology-mcp trilogy ingest alpha.json
+auto-ontology-mcp index-vault   # Projects/Alpha.md: already_modeled, not indexed twice
+```
+
+**Keys it already knows.** Pass the entities your store already holds and the same thing comes back under the same name and key, whatever the document called it:
+
+```bash
+ontology-anything extract minutes.pdf --known-entities known.yaml -f auto_ontology_mcp
+```
+
+```yaml
+# known.yaml
+- type: Organization
+  name: Acme Corporation
+  aliases: [Acme, ACME Corp]
+  keys: { ticker: ACME }
+```
+
+Over HTTP and gRPC the same list goes in `"known_entities"` of the options. Both `--known-entities` and API `"known_entities"` also unwrap `export_ontology(known_entities=true)` tool replies (`{"format": "json"|"yaml", "document": "..."}`). The export's `retired_entities` (superseded or retracted rows) never become current known entities: an old name that differs from its successor's becomes an alias of the successor, the rest are only counted, and `meta.warnings` gives both counts. `--schema` also takes a schema exported from auto-ontology-mcp (`export_ontology`, a list of `define_entity` objects, or a whole `auto_ontology_mcp` response): columns become properties, `keys` stay keys, `enum_values` stay enum values, and each `ref:<Entity>` column becomes a relation. Links between entity Terms come back too: `is_a` as `subclass_of`, `same_as` as `same_as` (the mappings Meta Ontology Lean writes), and any other verb as a relation type. So a store that took this tool's output gives back the same relation types, and extracting again yields the same relations. Rules come along too: a Term, its `spec`, or its `ontology` block may write `subclass_of`, `disjoint_with`, `same_as`, `iri`, `key`, `enum`, `unit`, `cardinality` and `constraints`, a column `key`, `enum`, `unit`, `unique`, `pattern`, `min`, `max`, `constraints`, `iri`, `same_as`, `subclass_of` and, on a ref column, `cardinality` (string or `{min, max}`), and a join between two entity tables gives its ref column's cardinality. Whatever the export holds that the reader skips, such as an unknown rule key, a free-text constraint the schema cannot check or links between concepts, is printed on stderr and listed in `meta.warnings` by kind and count.
+
+**Single-call ingestion, revision tracking and conflict policy.** Pass `--source-uri` (or `"source_uri"` in HTTP/gRPC options; URL inputs set it automatically) so `auto-ontology-mcp` deduplicates sources by `source.uri` first and tracks document revisions when a file is re-extracted. Control batch ingestion behavior with `--on-conflict <update|skip|error|flag>` (use `flag` to preserve cross-source conflicts and mark rows disputed; default `update`) and `--create-missing-refs <true|false>` (or `--no-create-missing-refs`; default `true`), or pass `"on_conflict"` and `"create_missing_refs"` in HTTP/gRPC options. Load the entire `auto_ontology_mcp` JSON in one step with the `ingest_ontology_anything` MCP tool or the CLI:
+
+```bash
+ontology-anything extract datasets/sample/files/architecture_meeting.txt \
+  -f auto_ontology_mcp \
+  --title "Architecture Review" \
+  --source-uri https://docs.example.com/architecture-review \
+  --on-conflict flag \
+  --create-missing-refs false \
+  -o review.json
+
+auto-ontology-mcp trilogy ingest review.json
+```
+
+Or over HTTP:
+
+```bash
+curl -X POST localhost:8080/v1/ontology/extract \
+  -F "file=@datasets/sample/files/architecture_meeting.txt;type=text/plain" \
+  -F 'options={"output_format":"auto_ontology_mcp","source_title":"Architecture Review","source_uri":"https://docs.example.com/architecture-review","on_conflict":"flag","create_missing_refs":false}' > review.json
+```
+
+Once ingested, `auto-ontology-mcp` can run `audit_rules` against column constraints (including Rust Unicode category patterns), trace downstream changes with `analyze_impact`, and selectively refresh affected records with `revalidate_impacted`. Every row keeps the locator and quote it came from, so later answers cite the original. [Full example](output-formats.md)
+
+## Meta Ontology Lean
+
+[**Meta Ontology Lean**](https://github.com/gogoymh/meta-ontology-lean) reads the `property_graph` output of several groups and checks the mappings that connect their ontologies with Lean. It keeps [`tests/fixtures/property_graph/example.json`](../tests/fixtures/property_graph/example.json) as its copy of the contract, and [`tests/property_graph_contract.rs`](../tests/property_graph_contract.rs) fails here before the shape can drift from it. It reads each `different_from` constraint in `schema.constraints` as one `diffInd` rule per pair of members, and `meta-ontology export --to ontology-anything` writes `different_from`, `unique` and `irreflexive` constraints back, which `--schema` loads without warnings ([`different_from.json`](../tests/fixtures/property_graph/different_from.json) is the pinned copy). `ontology-anything` also reads `meta-ontology concepts` outputs directly: pass the exported shared schema (`schema.json` or `concepts.json`, including `relation_types`) to `--schema` or `ontology_schema`, and pass the canonical entity list (`known_entities.json` or `concepts.json`, including `member_types`) to `--known-entities` or `known_entities`. Since MOL-100 (`2e759b67`) Meta Ontology Lean's judge and KB search infer over symmetric, transitive and inverse properties, and the Turtle and JSON-LD outputs now declare them (`owl:SymmetricProperty`, `owl:TransitiveProperty`, `owl:inverseOf` from the `symmetric`, `transitive` and `inverse_of` constraints), so those rules reach MOL's reasoner. Since MOL-116 (`d78686c6`) MOL's `property_graph` reader also reads the `symmetric`, `transitive`, `inverse_of`, `asymmetric` and `property_chain` constraints and relation `disjoint_with` as rules, and gives a `one_to_one` or `one_to_many` relation an inverse with at most one value per target. `meta-ontology export --to ontology-anything` writes them all back, and `--schema` loads that export without a warning ([`relation_characteristics/`](../tests/fixtures/meta_ontology/relation_characteristics/) is the pinned export).
+
+Since MOL-96 (`918be7a`) Meta Ontology Lean reads the SHACL shapes the Turtle output writes (`sh:minCount`, `sh:maxCount`, `sh:class`, `sh:datatype`, `sh:in`) and checks `property_graph` `required` properties, relation `cardinality` and `relation_count` constraints in closed world. The Lean kernel proves each output's whole break list as a theorem, with no break missing and none extra. Every item of `constraint_violations` carries a `level` (`kernel proof` or `execution check`) and a `witness` whose `fact` is the position of the breaking fact in the graph; the same input writes `entities` and `relations` in the same order on every run, so that position does not move. An output with more than 300 facts, more than 2,500 for facts × (shapes + 1), or more than 100 breaks stays at `execution check`. MOL's shapes read back through `--schema` with no warning ([`closed_world/`](../tests/fixtures/property_graph/closed_world/)). Since MOL-95 (`f97976a`) MOL also checks the `sh:pattern` / `sh:flags`, date and string bounds, `sh:qualifiedValueShape` and `sh:lessThan` rules in those shapes, and the Turtle output now writes them: a class-qualified `relation_count` as `sh:qualifiedValueShape`, `less_than` as `sh:lessThan` or `sh:lessThanOrEquals`, and a pattern's leading `(?i)` as `sh:flags`. A pattern with syntax MOL's XPath regex does not read (`\p{..}`, `\b`, backreferences, lazy quantifiers, lookaround, named groups) gets a `warn` log line and a `#` comment above its shape. Since MOL-116 (`d78686c6`) MOL leaves `superseded` and `retracted` facts, and the relations that end at them, out of every check and counts them in `retired_facts` of its `report.json`; this engine's validator leaves them out of cardinality, disjoint relation, asymmetric, irreflexive, `property_chain`, `relation_count` and `different_from` checks the same way. `--current-only` (`"current_only": true` over HTTP and gRPC) is only needed for consumers that ignore `status`: it drops those facts from `property_graph`, and one `meta.warnings` line counts what was left out.
+
+Since MOL-118 (`c0fdada9`) Meta Ontology Lean also checks real data, 540 ESWC 2023 things its `bench/realdata` typed into each OAEI Conference ontology with a one-off script; `extract entities.json --type-entities --schema conference.owl` makes those cases here, one `property_graph` entity per key and class, keyed by `key`. Answers that name an unknown class or two disjoint classes go back to the model once and are dropped if still wrong, with the counts in `meta.entity_typing` (HTTP and gRPC: `"entity_typing": {"batch_size": 45}`).
+
+## Scope
+
+Ontology Anything is stateless: one input goes in, and verified facts with provenance come out. It owns three things: how many kinds of input it reads, how accurate the facts are, and how many formats it writes. It keeps nothing between requests, so the same input under the same options always gives the same facts.
+
+It is built to pair with [auto-ontology-mcp](https://github.com/gogoymh/auto-ontology-mcp), which is the stateful side. The line between them:
+
+| | Ontology Anything | auto-ontology-mcp |
+|---|---|---|
+| State | None. One request, one input, one result | A store that grows with every document |
+| Same entity across documents | Gives it the same key and id every time; takes `--known-entities` to reuse your names | Upserts by that key, so the rows merge |
+| Schema | Takes yours, or one exported from auto-ontology-mcp, per request | Keeps it, and lets it grow as documents arrive |
+| Databases and SQL | None | Database connections, Terms, joins, `validate_sql` |
+| Search and export | None | Full-text search, Obsidian vault export, lint |
+
+So merging graphs across documents, incremental updates, schemas that grow with the corpus, a SQLite file or SQL dump used as a store (reading one is just another input), live database connections, and graph storage or querying (Cypher, SPARQL) all live in auto-ontology-mcp or your own store, not here. The server takes direct uploads, the CLI can also fetch a URL, and live streams are out of scope. It ships as a CLI and an API with health probes and Prometheus metrics, not a dashboard.

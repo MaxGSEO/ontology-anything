@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fails when the README open-benchmark table drifts from docs/open-benchmark.json
-or violates SOTA-only bold formatting.
+"""Fails when the open-benchmark table of docs/benchmarks.md (the page the README links for
+its benchmarks) drifts from docs/open-benchmark.json or violates SOTA-only bold formatting.
 
 Checks:
-1. Each strategy row in `### Public Benchmarks` shows, in order, the seven 3-decimal
+1. Each strategy row in `## Public Benchmarks` shows, in order, the seven 3-decimal
    F1 scores recorded in `docs/open-benchmark.json`: Re-DocRED entity F1, Re-DocRED
    relation F1, KLUE-NER entity F1, CrossRE entity F1, CrossRE relation F1, RED-FM
    entity F1, and RED-FM relation F1.
@@ -31,6 +31,7 @@ F1_COLUMNS = [
     "RED-FM Rel F1",
 ]
 RELAXED_SUBCOLUMNS = ["Re-DocRED", "KLUE", "CrossRE", "RED-FM"]
+PAGE = "docs/benchmarks.md"
 
 
 def split_row(line: str) -> list[str]:
@@ -114,10 +115,10 @@ def check_sota_bold(
 
 
 def validate(readme: str, report: dict) -> list[str]:
-    section = readme.split("### Public Benchmarks", 1)
+    section = readme.split("\n## Public Benchmarks", 1)
     if len(section) < 2:
-        return ["README has no '### Public Benchmarks' section"]
-    section = section[1].split("\n### ", 1)[0]
+        return [f"{PAGE} has no '## Public Benchmarks' section"]
+    section = section[1].split("\n## ", 1)[0]
 
     problems: list[str] = []
 
@@ -129,7 +130,7 @@ def validate(readme: str, report: dict) -> list[str]:
             None,
         )
         if line is None:
-            problems.append(f"no README row for {s}")
+            problems.append(f"no {PAGE} row for {s}")
             continue
         doc = row["by_category"]["redocred"]
         ko = row["by_category"]["klue_ner"]
@@ -147,7 +148,7 @@ def validate(readme: str, report: dict) -> list[str]:
         got = [float(x) for x in re.findall(r"\b[01]\.\d{3}\b", line)][:7]
         want = [float(f"{w:.3f}") for w in want]
         if got != want:
-            problems.append(f"{s}: README shows {got}, docs/open-benchmark.json has {want}")
+            problems.append(f"{s}: {PAGE} shows {got}, docs/open-benchmark.json has {want}")
 
     # 2. Parse all strategy rows from the Public Benchmarks markdown table and verify SOTA bold.
     table_lines = [l for l in section.splitlines() if l.lstrip().startswith("|")]
@@ -166,7 +167,7 @@ def validate(readme: str, report: dict) -> list[str]:
         data_rows.append((strategy, cells))
 
     if not data_rows:
-        problems.append("no strategy rows found in README '### Public Benchmarks' table")
+        problems.append(f"no strategy rows found in {PAGE} '## Public Benchmarks' table")
         return problems
 
     # 2a. Seven F1 columns (higher is better).
@@ -243,11 +244,11 @@ def validate(readme: str, report: dict) -> list[str]:
 
 def main() -> None:
     report = json.load(open("docs/open-benchmark.json", encoding="utf-8"))
-    readme = open("README.md", encoding="utf-8").read()
+    readme = open(PAGE, encoding="utf-8").read()
     problems = validate(readme, report)
     if problems:
         sys.exit("\n".join(problems))
-    print("README public benchmark table matches docs/open-benchmark.json and SOTA bold rules")
+    print(f"{PAGE} public benchmark table matches docs/open-benchmark.json and SOTA bold rules")
 
 
 if __name__ == "__main__":
