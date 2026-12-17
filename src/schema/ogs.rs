@@ -994,6 +994,13 @@ pub fn schema_from_ogs_text(raw: &str) -> Result<(OntologySchema, Vec<String>), 
     read(&doc, true)
 }
 
+/// The schema Neo4j itself reads from an OGS model: its own fields only, without this
+/// engine's `extensions.custom.ontology_anything` (the loss report counts only these).
+pub fn native_schema_from_ogs_text(raw: &str) -> Result<OntologySchema, String> {
+    let doc: Y = serde_yaml::from_str(raw).map_err(|e| e.to_string())?;
+    read(&doc, false).map(|r| r.0)
+}
+
 /// [`schema_from_ogs_text`] on a parsed model.
 pub fn schema_from_ogs(doc: &Y) -> Result<(OntologySchema, Vec<String>), String> {
     read(doc, true)

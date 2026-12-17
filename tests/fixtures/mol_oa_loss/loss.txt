@@ -1,0 +1,3 @@
+Ada is a child of Ben. Ben is an ancestor of Ada. Ben has a brother, Dan. Ada knows Cleo.
+Ada has worked for Acme since 2020-01-01. Cleo worked for Acme, but that was corrected: Cleo works for Initech.
+Eve was listed by mistake. Acme knows Ada.
