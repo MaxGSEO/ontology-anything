@@ -288,7 +288,7 @@
     "ai_calls": 0,
     "cache_hit": false,
     "contract": "ontology-anything-property-graph",
-    "contract_version": "1.3",
+    "contract_version": "1.4",
     "cost_usd": 0.0,
     "elapsed_ms": 0,
     "extraction_strategy": "grounded_v17",

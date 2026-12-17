@@ -1,0 +1,483 @@
+{
+  "entities": [
+    {
+      "id": "ent_1",
+      "type": "Patient",
+      "properties": {
+        "name": "Ben Okafor"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 47,
+          "char_end": 57,
+          "evidence": "Ben Okafor",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_2",
+      "type": "Drug",
+      "properties": {
+        "name": "Amoxicillin"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 58,
+          "char_end": 69,
+          "evidence": "Amoxicillin",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_3",
+      "type": "Patient",
+      "properties": {
+        "name": "Chloe Lin"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 101,
+          "char_end": 110,
+          "evidence": "Chloe Lin",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_5",
+      "type": "Drug",
+      "properties": {
+        "name": "Metformin"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 176,
+          "char_end": 185,
+          "evidence": "Metformin",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_6",
+      "type": "Doctor",
+      "properties": {
+        "name": "Dr. Ana Ruiz"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 34,
+          "char_end": 46,
+          "evidence": "Dr. Ana Ruiz",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_7",
+      "type": "Drug",
+      "properties": {
+        "name": "Ibuprofen"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 111,
+          "char_end": 120,
+          "evidence": "Ibuprofen",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_8",
+      "type": "Drug",
+      "properties": {
+        "name": "Omeprazole"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 122,
+          "char_end": 132,
+          "evidence": "Omeprazole",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "ent_9",
+      "type": "Doctor",
+      "properties": {
+        "name": "Dr. Sam Patel"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 151,
+          "char_end": 164,
+          "evidence": "Dr. Sam Patel",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    }
+  ],
+  "meta": {
+    "contract": "ontology-anything-property-graph",
+    "contract_version": "1.4",
+    "input_modality": "text",
+    "schema_mode": "strict",
+    "extraction_strategy": "grounded_v17",
+    "cache_hit": false,
+    "provider": "offline",
+    "model_used": "deterministic",
+    "elapsed_ms": 23,
+    "cost_usd": 0.0,
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "ai_calls": 0,
+    "route": "deterministic",
+    "warnings": [
+      "LinkML schema: role slot `description` not read (1): Prescription.prescriber"
+    ],
+    "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+    "verifier": "exact"
+  },
+  "relations": [
+    {
+      "id": "rel_1",
+      "type": "Prescription",
+      "source_id": "ent_6",
+      "target_id": "ent_1",
+      "roles": {
+        "drug": "ent_2",
+        "patient": "ent_1",
+        "prescriber": "ent_6"
+      },
+      "properties": {
+        "date": "2026-03-02",
+        "dose": "500 mg"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 34,
+          "char_end": 87,
+          "evidence": "Dr. Ana Ruiz | Ben Okafor | Amoxicillin | 500 mg | 2026-03-02",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "rel_2",
+      "type": "Prescription",
+      "source_id": "ent_6",
+      "target_id": "ent_3",
+      "roles": {
+        "drug": [
+          "ent_7",
+          "ent_8"
+        ],
+        "patient": "ent_3",
+        "prescriber": "ent_6"
+      },
+      "properties": {
+        "date": "2026-03-04",
+        "dose": "200 mg"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 88,
+          "char_end": 150,
+          "evidence": "Dr. Ana Ruiz | Chloe Lin | Ibuprofen; Omeprazole | 200 mg | 2026-03-04",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    },
+    {
+      "id": "rel_3",
+      "type": "Prescription",
+      "source_id": "ent_9",
+      "target_id": "ent_1",
+      "roles": {
+        "drug": "ent_5",
+        "patient": "ent_1",
+        "prescriber": "ent_9"
+      },
+      "properties": {
+        "date": "2026-03-05",
+        "dose": "850 mg"
+      },
+      "provenance": [
+        {
+          "modality": "text",
+          "char_start": 151,
+          "char_end": 203,
+          "evidence": "Dr. Sam Patel | Ben Okafor | Metformin | 850 mg | 2026-03-05",
+          "verified": true
+        }
+      ],
+      "confidence": 1.0,
+      "lineage": {
+        "source_blake3": "94b25c1a752918a53444a0611d44caf78efcc86793c4d3658cda8387729fa912",
+        "strategy": "grounded_v17",
+        "models": [
+          "deterministic"
+        ],
+        "accepted_by": "symbolic_parser"
+      }
+    }
+  ],
+  "schema": {
+    "entity_types": [
+      {
+        "name": "Doctor",
+        "description": null,
+        "properties": {
+          "name": {
+            "type": "string",
+            "required": true,
+            "description": null,
+            "enum_values": null
+          }
+        },
+        "keys": [
+          "name"
+        ],
+        "synonyms": [],
+        "auto_ontology_mcp": {
+          "table": "doctors",
+          "columns": {
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "Patient",
+        "description": null,
+        "properties": {
+          "name": {
+            "type": "string",
+            "required": true,
+            "description": null,
+            "enum_values": null
+          }
+        },
+        "keys": [
+          "name"
+        ],
+        "synonyms": [],
+        "auto_ontology_mcp": {
+          "table": "patients",
+          "columns": {
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "Drug",
+        "description": null,
+        "properties": {
+          "name": {
+            "type": "string",
+            "required": true,
+            "description": null,
+            "enum_values": null
+          }
+        },
+        "keys": [
+          "name"
+        ],
+        "synonyms": [],
+        "iri": "https://schema.org/Drug",
+        "iri_source": "builtin",
+        "auto_ontology_mcp": {
+          "table": "drugs",
+          "columns": {
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "Hospital",
+        "description": null,
+        "properties": {
+          "name": {
+            "type": "string",
+            "required": true,
+            "description": null,
+            "enum_values": null
+          }
+        },
+        "keys": [
+          "name"
+        ],
+        "synonyms": [],
+        "auto_ontology_mcp": {
+          "table": "hospitals",
+          "columns": {
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "relation_types": [
+      {
+        "name": "Prescription",
+        "description": "A doctor prescribes a drug to a patient.",
+        "source": "Doctor",
+        "target": "Patient",
+        "roles": [
+          {
+            "name": "prescriber",
+            "type": "Doctor",
+            "required": true,
+            "multivalued": false
+          },
+          {
+            "name": "patient",
+            "type": "Patient",
+            "required": true,
+            "multivalued": false
+          },
+          {
+            "name": "drug",
+            "type": "Drug",
+            "required": true,
+            "multivalued": true,
+            "max": 3
+          }
+        ],
+        "properties": {
+          "date": {
+            "type": "date",
+            "required": false,
+            "description": null,
+            "enum_values": null
+          },
+          "dose": {
+            "type": "string",
+            "required": true,
+            "description": null,
+            "enum_values": null
+          }
+        },
+        "cardinality": null
+      },
+      {
+        "name": "Employment",
+        "description": null,
+        "source": "Hospital",
+        "target": "Doctor",
+        "properties": {
+          "since": {
+            "type": "date",
+            "required": false,
+            "description": null,
+            "enum_values": null
+          }
+        },
+        "cardinality": null
+      }
+    ],
+    "constraints": []
+  }
+}

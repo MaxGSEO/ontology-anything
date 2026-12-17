@@ -131,6 +131,7 @@ fn mk_rel(id: &str, ty: &str, src: &str, dst: &str, ev: &str) -> Relation {
     p2.evidence = Some(ev.into());
     p2.verified = Some(true);
     Relation {
+        roles: Default::default(),
         id: id.into(),
         relation_type: ty.into(),
         source_id: src.into(),

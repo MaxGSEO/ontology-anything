@@ -885,6 +885,7 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
                     }
                     by_pair.insert((from.clone(), target_id.clone()), relations.len());
                     relations.push(Relation {
+                        roles: Default::default(),
                         id: stable_relation_id(LINKS_TO, &from, &target_id),
                         relation_type: LINKS_TO.into(),
                         source_id: from.clone(),

@@ -921,6 +921,7 @@ pub fn apply_relation_decisions(
         next_rel_num += 1;
         let quote = raw_sents.get(*sidx).cloned();
         ir.relations.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

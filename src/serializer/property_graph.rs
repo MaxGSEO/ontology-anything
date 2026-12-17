@@ -18,14 +18,20 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// `source_type`, `target_type`, `source_name` and `target_name` to each `held[]` relation
 /// (ids only for ends that are in `entities`). 1.3 adds `status` (`superseded` or
 /// `retracted`) and `retracted_reason` to an entity or relation the source corrected or
-/// withdrew; a current fact has neither. Keys under `schema` follow the schema
+/// withdrew; a current fact has neither. 1.4 adds `schema.relation_types[].roles` and
+/// `relations[].roles` (Meta Ontology Lean MOL-120): an n-ary relation type lists its
+/// roles as `{name, type, required, multivalued, min, max}`, and each of its facts maps
+/// a role to an entity id, or to a list of ids for a role with several entities
+/// (`{"prescriber": "ent_1", "drug": ["ent_3", "ent_4"]}`). `source` / `target` and
+/// `source_id` / `target_id` stay, naming the first two roles. A binary relation with
+/// properties keeps the 1.3 shape: no `roles`. Keys under `schema` follow the schema
 /// file: an optional rule key (`disjoint_with`, a property's `unit`, `same_as`...) is
 /// written only when the input schema states it, so it does not change the version.
 /// The same holds for `meta` keys that describe the run and appear only when they have
 /// something to say (`schema_derived_from`, `source_encoding` and
 /// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
 /// counts of an entity-typing run).
-pub const CONTRACT_VERSION: &str = "1.3";
+pub const CONTRACT_VERSION: &str = "1.4";
 
 /// `meta` with the contract name and version first.
 #[derive(Serialize)]

@@ -624,6 +624,7 @@ fn read_block(
                 (ty_name.clone(), far_name)
             };
             rts.push(RelationTypeDef {
+                roles: Default::default(),
                 name: upper_snake(&local),
                 description: None,
                 source,

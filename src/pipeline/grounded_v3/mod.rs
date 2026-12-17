@@ -3278,6 +3278,7 @@ fn resolve_arena(
             prov.push(r.prov.into_prov());
             prov.extend(r.more_prov.into_iter().map(FastProv::into_prov));
             relations.push(Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,
@@ -3425,6 +3426,7 @@ fn resolve_arena(
                         }
                     }
                     relations.push(Relation {
+                        roles: Default::default(),
                         lineage: Default::default(),
                         status: None,
                         retracted_reason: None,

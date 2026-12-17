@@ -4,6 +4,7 @@ pub mod json_bytes;
 pub mod json_ld;
 pub mod loss_report;
 pub mod mermaid;
+pub mod nary;
 pub mod neo4j_csv;
 pub mod property_graph;
 mod stream;
@@ -138,6 +139,10 @@ fn write_body(
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
     let base = base_iri.unwrap_or(json_ld::DEFAULT_BASE_IRI);
+    let mut ir = ir;
+    if format != OutputFormat::PropertyGraph {
+        nary::reify(&mut ir, format);
+    }
     match format {
         OutputFormat::PropertyGraph => {
             property_graph::write_consuming_with_lineage(ir, lineage, out)
@@ -186,7 +191,8 @@ fn write_body(
 /// Writes `neo4j_csv`'s `nodes.csv`, `relationships.csv`, `meta.json` and
 /// `schema.ogs.json` into `dir`
 /// (created when missing) while consuming `ir`.
-pub fn write_neo4j_files(ir: OntologyIR, dir: &std::path::Path) -> std::io::Result<()> {
+pub fn write_neo4j_files(mut ir: OntologyIR, dir: &std::path::Path) -> std::io::Result<()> {
+    nary::reify(&mut ir, OutputFormat::Neo4jCsv);
     let log = Logged::start(OutputFormat::Neo4jCsv, &ir);
     neo4j_csv::write(ir, &mut neo4j_csv::DirFiles { dir })?;
     let bytes = [

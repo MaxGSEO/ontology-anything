@@ -1140,6 +1140,7 @@ relation_types:
             },
         ],
         relations: vec![Relation {
+            roles: Default::default(),
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1519,6 +1520,7 @@ fn temporal_metadata_normalizes_valid_formats_on_records_and_relations() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Relation {
+            roles: Default::default(),
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1650,6 +1652,7 @@ fn temporal_metadata_omits_invalid_values_preserves_raw_and_warns() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Relation {
+            roles: Default::default(),
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -1915,6 +1918,7 @@ fn temporal_metadata_normalizes_fullwidth_digits_on_records_and_relations() {
         props.insert("valid_from".into(), vf);
         props.insert("valid_until".into(), vu);
         Relation {
+            roles: Default::default(),
             lineage: None,
             status: None,
             retracted_reason: None,
@@ -2602,6 +2606,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
             label: None,
         }],
         relation_types: vec![RelationTypeDef {
+            roles: Default::default(),
             name: "EMPTY_TARGET".to_string(),
             description: None,
             source: "Person".to_string(),
@@ -2640,6 +2645,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
         }],
         relations: vec![
             Relation {
+                roles: Default::default(),
                 id: "r1".into(),
                 relation_type: "KNOWS".into(),
                 source_id: "p1".into(),
@@ -2652,6 +2658,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
                 retracted_reason: None,
             },
             Relation {
+                roles: Default::default(),
                 id: "r2".into(),
                 relation_type: "   ".into(),
                 source_id: "p1".into(),
@@ -2780,6 +2787,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
         ],
         relation_types: vec![
             RelationTypeDef {
+                roles: Default::default(),
                 name: "MENTIONS".into(),
                 description: None,
                 source: "Person".into(),
@@ -2797,6 +2805,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
                 separator: None,
             },
             RelationTypeDef {
+                roles: Default::default(),
                 name: "locatedIn".into(),
                 description: None,
                 source: "*".into(),

@@ -2403,6 +2403,7 @@ impl<'a> Run<'a> {
                 info!(file = %ctx.filename, relation = %type_name, %label, status = st.as_str(), "relation marked by its source");
             }
             self.relations.push(Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status,
                 retracted_reason,
@@ -3966,6 +3967,7 @@ pub async fn extract(
                 continue;
             }
             schema.relation_types.push(RelationTypeDef {
+                roles: Default::default(),
                 iri: None,
                 iri_source: None,
                 same_as: Vec::new(),

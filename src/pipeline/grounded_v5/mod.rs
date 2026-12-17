@@ -2149,6 +2149,7 @@ impl GroundedV5Strategy {
                 continue;
             };
             raw_relations.push(Relation {
+                roles: Default::default(),
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,

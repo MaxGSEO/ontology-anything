@@ -384,6 +384,7 @@ mod tests {
 
     fn rel(id: &str, ty: &str, s: &str, t: &str) -> Relation {
         Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

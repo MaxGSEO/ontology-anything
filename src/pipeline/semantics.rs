@@ -895,6 +895,7 @@ pub fn extract_domain_semantics(domain: DomainKind, input: &str) -> SemanticExtr
                 }
             }
             relations.push(Relation {
+                roles: Default::default(),
                 id: format!("sem_r_{i}"),
                 relation_type: st.predicate.clone(),
                 source_id: sid,

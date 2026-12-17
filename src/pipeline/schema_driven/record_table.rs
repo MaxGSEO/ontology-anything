@@ -391,6 +391,7 @@ impl Builder<'_> {
     fn relation(&mut self, rel: &str, src: String, dst: String, prov: Provenance) {
         let id = format!("tr{}", self.out.relations.len());
         self.out.relations.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,

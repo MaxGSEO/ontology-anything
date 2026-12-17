@@ -10,13 +10,26 @@ ontology-anything extract tests/fixtures/property_graph/team.csv \
 ```
 
 `meta.contract` is `ontology-anything-property-graph` and `meta.contract_version` is
-`1.3`. 1.1 adds `schema.entity_types[].auto_ontology_mcp` (`table` and `columns`, property
+`1.4`. 1.1 adds `schema.entity_types[].auto_ontology_mcp` (`table` and `columns`, property
 name to column name), the names the same input gets in the `auto_ontology_mcp` output.
 1.2 adds both ends to every `held[]` relation: `source_name`, `target_name`,
 `source_type`, `target_type`, and `source_id` / `target_id` when that end is in
 `entities` (an end that was itself held has a name and type but no id). `name`
 (`"A -> B"`) and the other keys stay as they were. 1.3 adds `status` (`superseded` or
-`retracted`) and `retracted_reason` to a fact the source corrected or withdrew.
+`retracted`) and `retracted_reason` to a fact the source corrected or withdrew. 1.4 adds
+`schema.relation_types[].roles` (`[{name, type, required, multivalued, min, max}]`) and
+`relations[].roles` (`{role: id}`, or `{role: [id, ...]}` for a role with several
+entities) for n-ary relations, as Meta Ontology Lean reads them since MOL-120
+(`dd9032f4`). `source` / `target` and `source_id` / `target_id` stay and name the first
+two roles; a binary relation with properties has no `roles`. `nary-example.json` is the
+output for `tests/fixtures/linkml/prescriptions.csv` with
+`tests/fixtures/linkml/prescription.linkml.yaml`:
+
+```bash
+ontology-anything extract tests/fixtures/linkml/prescriptions.csv \
+  --schema tests/fixtures/linkml/prescription.linkml.yaml \
+  --offline -m strict -f property_graph -o nary-example.json
+```
 A relation type from a foreign key over several columns carries `key_columns`
 (`[{"source": "a", "target": "x"}, ...]`, in the key's order) and `key_name`
 (auto-ontology-mcp's `lines(a, b) → pairs(x, y)`). Like the other optional rule keys

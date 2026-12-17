@@ -640,6 +640,7 @@ pub fn apply_audit(
         prov.chunk_id = Some(0);
         prov.evidence = raw_sents.get(c.sent).cloned();
         ir.relations.push(Relation {
+            roles: Default::default(),
             lineage: Default::default(),
             status: None,
             retracted_reason: None,
