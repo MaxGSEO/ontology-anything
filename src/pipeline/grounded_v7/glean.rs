@@ -437,6 +437,8 @@ mod tests {
         let (raw, norm) = sentences(text);
         let mut ir = OntologyIR {
             meta: crate::ir::ExtractionMeta {
+                source_encoding: None,
+                source_encoding_method: None,
                 schema_derived_from: None,
                 source_blake3: Default::default(),
                 source_tags: Default::default(),

@@ -357,6 +357,9 @@ pub struct LocatedInput {
     pub carved: Option<CarvedTable>,
     /// Table cells the converter filled from a merged cell, in line order.
     pub copies: Vec<CellCopy>,
+    /// The encoding the part's text was read with, when it was not UTF-8; becomes
+    /// `meta.source_encoding` (and an `ambiguous_encoding` warning when it was a close call).
+    pub encoding: Option<oa_charset::Decision>,
 }
 
 /// A table cell filled from a merged cell (an HTML `rowspan`, an XLSX merged range): the
@@ -404,6 +407,7 @@ impl LocatedInput {
             attachments: Vec::new(),
             carved: None,
             copies: Vec::new(),
+            encoding: None,
         }
     }
 
@@ -465,6 +469,54 @@ pub fn preprocess_parts_named(
     }
 }
 
+/// True for a text MIME type whose reader takes the whole input as text: not a binary
+/// container (Parquet, SQLite, ZIP, TAR, a compressed stream), a document, or e-mail,
+/// whose parts name their own charsets.
+fn reads_whole_text(mime: &str) -> bool {
+    if mime == parquet::PARQUET_MIME {
+        return false;
+    }
+    #[cfg(feature = "documents")]
+    {
+        if [
+            structured::SQLITE_MIME,
+            structured::ZIP_MIME,
+            structured::TAR_MIME,
+            structured::TAR_GZ_MIME,
+        ]
+        .contains(&mime)
+            || structured::compressed_codec(mime).is_some()
+            || oa_convert::Format::from_mime(mime).is_some()
+            || oa_convert::Kind::from_mime(mime) == Some(oa_convert::Kind::Mbox)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Text input decoded once, as UTF-8, before any reader sees it: every reader after
+/// this reads the same characters, and the encoding chosen is kept on each part.
+fn decoded_parts(
+    data: &[u8],
+    claimed_content_type: Option<&str>,
+    cfg: &PreprocessingConfig,
+    read: impl FnOnce(&[u8], Modality, String) -> Result<Vec<LocatedInput>>,
+) -> Result<Vec<LocatedInput>> {
+    let (modality, detected_mime) = detect_modality(data, claimed_content_type)?;
+    if modality != Modality::Text || !reads_whole_text(&detected_mime) {
+        return read(data, modality, detected_mime);
+    }
+    let (text, decision) = text::utf8_input(data, claimed_content_type, cfg);
+    let mut parts = read(&text, modality, detected_mime)?;
+    if let Some(d) = decision {
+        for p in &mut parts {
+            p.encoding.get_or_insert(d);
+        }
+    }
+    Ok(parts)
+}
+
 #[cfg(feature = "documents")]
 pub(crate) fn parts_at(
     data: &[u8],
@@ -473,7 +525,34 @@ pub(crate) fn parts_at(
     cfg: &PreprocessingConfig,
     walk: &mut structured::Walk,
 ) -> Result<Vec<LocatedInput>> {
-    let (modality, detected_mime) = detect_modality(data, claimed_content_type)?;
+    decoded_parts(
+        data,
+        claimed_content_type,
+        cfg,
+        |data, modality, detected_mime| {
+            detected_parts(
+                data,
+                modality,
+                detected_mime,
+                claimed_content_type,
+                file,
+                cfg,
+                walk,
+            )
+        },
+    )
+}
+
+#[cfg(feature = "documents")]
+fn detected_parts(
+    data: &[u8],
+    modality: Modality,
+    detected_mime: String,
+    claimed_content_type: Option<&str>,
+    file: Option<&str>,
+    cfg: &PreprocessingConfig,
+    walk: &mut structured::Walk,
+) -> Result<Vec<LocatedInput>> {
     if detected_mime == parquet::PARQUET_MIME {
         return parquet::preprocess_parquet(data, cfg);
     }
@@ -633,16 +712,24 @@ fn parts_at(
     claimed_content_type: Option<&str>,
     cfg: &PreprocessingConfig,
 ) -> Result<Vec<LocatedInput>> {
-    let (modality, detected_mime) = detect_modality(data, claimed_content_type)?;
-    if detected_mime == parquet::PARQUET_MIME {
-        return parquet::preprocess_parquet(data, cfg);
-    }
-    if modality == Modality::Text {
-        if let Some(parts) = rdf::preprocess_rdf(data, claimed_content_type, &detected_mime, None) {
-            return parts;
-        }
-    }
-    plain_parts(data, claimed_content_type, modality, detected_mime, cfg)
+    decoded_parts(
+        data,
+        claimed_content_type,
+        cfg,
+        |data, modality, detected_mime| {
+            if detected_mime == parquet::PARQUET_MIME {
+                return parquet::preprocess_parquet(data, cfg);
+            }
+            if modality == Modality::Text {
+                if let Some(parts) =
+                    rdf::preprocess_rdf(data, claimed_content_type, &detected_mime, None)
+                {
+                    return parts;
+                }
+            }
+            plain_parts(data, claimed_content_type, modality, detected_mime, cfg)
+        },
+    )
 }
 
 fn plain_parts(

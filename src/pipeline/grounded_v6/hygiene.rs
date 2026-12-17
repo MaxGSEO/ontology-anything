@@ -400,6 +400,8 @@ mod tests {
     fn ir(entities: Vec<Entity>, relations: Vec<Relation>) -> OntologyIR {
         OntologyIR {
             meta: crate::ir::ExtractionMeta {
+                source_encoding: None,
+                source_encoding_method: None,
                 schema_derived_from: None,
                 source_blake3: Default::default(),
                 source_tags: Default::default(),

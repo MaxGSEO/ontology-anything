@@ -60,6 +60,8 @@ fn merged_ir() -> OntologyIR {
     chat.verified = Some(true);
     OntologyIR {
         meta: ExtractionMeta {
+            source_encoding: None,
+            source_encoding_method: None,
             schema_derived_from: None,
             input_modality: Modality::Text,
             schema_mode: SchemaMode::Strict,
@@ -590,6 +592,7 @@ async fn http_and_grpc_return_meta_loss_report_only_when_asked() {
     for (format, on) in [("auto_ontology_mcp", true), ("auto_ontology_mcp", false)] {
         let resp = client
             .extract_ontology(ExtractOntologyRequest {
+                encoding: String::new(),
                 data: csv.clone(),
                 filename: "team.csv".into(),
                 content_type: "text/csv".into(),

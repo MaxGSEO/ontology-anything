@@ -23,6 +23,7 @@ base64 = "0.22"
 # Pure Rust bzip2 (libbz2-rs-sys backend, MIT OR Apache-2.0 / bzip2-1.0.6 BSD-style).
 bzip2 = "0.6"
 encoding_rs = "0.8"
+oa-charset = { path = "../oa-charset", version = "0.1" }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 # Pure Rust xz decoder (MIT).
 lzma-rs = "0.3"

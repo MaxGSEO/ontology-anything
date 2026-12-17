@@ -1092,6 +1092,8 @@ relation_types:
 
     let ir = OntologyIR {
         meta: ExtractionMeta {
+            source_encoding: None,
+            source_encoding_method: None,
             schema_derived_from: None,
             input_modality: Modality::Text,
             schema_mode: ontology_engine::schema::SchemaMode::Strict,
@@ -1310,6 +1312,8 @@ constraints:
 
     let ir = OntologyIR {
         meta: ExtractionMeta {
+            source_encoding: None,
+            source_encoding_method: None,
             schema_derived_from: None,
             input_modality: Modality::Text,
             schema_mode: ontology_engine::schema::SchemaMode::Strict,
@@ -1446,6 +1450,8 @@ fn temporal_test_meta() -> ontology_engine::ir::ExtractionMeta {
     use std::collections::BTreeMap;
 
     ExtractionMeta {
+        source_encoding: None,
+        source_encoding_method: None,
         schema_derived_from: None,
         input_modality: Modality::Text,
         schema_mode: ontology_engine::schema::SchemaMode::Strict,

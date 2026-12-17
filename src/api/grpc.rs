@@ -87,6 +87,21 @@ fn value_to_extract_response(
     })
 }
 
+/// The request's `encoding` field over `options_json`'s, checked like it.
+#[allow(clippy::result_large_err)]
+fn with_encoding(
+    mut options: ExtractionOptions,
+    encoding: &str,
+) -> Result<ExtractionOptions, Status> {
+    if !encoding.trim().is_empty() {
+        options.encoding = Some(encoding.trim().to_string());
+    }
+    options
+        .forced_encoding()
+        .map_err(|e| Status::invalid_argument(e.to_string()))?;
+    Ok(options)
+}
+
 #[tonic::async_trait]
 impl OntologyService for GrpcOntologyService {
     async fn extract_ontology(
@@ -94,7 +109,7 @@ impl OntologyService for GrpcOntologyService {
         request: Request<ExtractOntologyRequest>,
     ) -> Result<Response<ExtractOntologyResponse>, Status> {
         let req = request.into_inner();
-        let options = parse_grpc_options(&req.options_json)?;
+        let options = with_encoding(parse_grpc_options(&req.options_json)?, &req.encoding)?;
         let out_fmt = options.output_format.as_str().to_string();
         let filename = if req.filename.is_empty() {
             "grpc_upload".to_string()
@@ -164,7 +179,9 @@ impl OntologyService for GrpcOntologyService {
                     if !meta.content_type.is_empty() {
                         content_type = Some(meta.content_type);
                     }
-                    match parse_grpc_options(&meta.options_json) {
+                    match parse_grpc_options(&meta.options_json)
+                        .and_then(|o| with_encoding(o, &meta.encoding))
+                    {
                         Ok(o) => options = o,
                         Err(e) => {
                             drop(file);

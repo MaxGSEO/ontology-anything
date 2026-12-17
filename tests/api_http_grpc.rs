@@ -297,6 +297,7 @@ async fn test_grpc_sync_and_streaming_watch_job() {
     // 1. Sync ExtractOntology RPC
     let sync_resp = client
         .extract_ontology(ExtractOntologyRequest {
+            encoding: String::new(),
             data: "김철수 CTO가 gRPC API를 설계합니다.".as_bytes().to_vec(),
             filename: "grpc.txt".to_string(),
             content_type: "text/plain".to_string(),
@@ -314,6 +315,7 @@ async fn test_grpc_sync_and_streaming_watch_job() {
     let chunks = vec![
         SubmitJobChunk {
             payload: Some(Payload::Metadata(JobMetadata {
+                encoding: String::new(),
                 filename: "streamed.txt".to_string(),
                 content_type: "text/plain".to_string(),
                 options_json: json!({ "schema_mode": "auto" }).to_string(),
@@ -591,6 +593,7 @@ async fn test_text_output_formats_by_name_over_http_and_grpc() {
         .unwrap();
     let resp = client
         .extract_ontology(ExtractOntologyRequest {
+            encoding: String::new(),
             data: text.to_vec(),
             filename: "grpc.txt".to_string(),
             content_type: "text/plain".to_string(),
@@ -687,6 +690,7 @@ async fn test_source_uri_option_and_cache_separation_over_http_and_grpc() {
         })
         .to_string();
         let req = ExtractOntologyRequest {
+            encoding: String::new(),
             data: text.to_vec(),
             filename: "grpc_spec.txt".to_string(),
             content_type: "text/plain".to_string(),
@@ -803,6 +807,7 @@ async fn test_aom_on_conflict_and_create_missing_refs_over_http_and_grpc_with_ca
         })
         .to_string();
         let req = ExtractOntologyRequest {
+            encoding: String::new(),
             data: text.to_vec(),
             filename: "grpc_conflict.txt".to_string(),
             content_type: "text/plain".to_string(),
@@ -957,6 +962,7 @@ async fn test_async_job_prevalidation_rejects_invalid_provider_strategy_verifier
         let chunks = vec![
             SubmitJobChunk {
                 payload: Some(Payload::Metadata(JobMetadata {
+                    encoding: String::new(),
                     filename: "doc.txt".to_string(),
                     content_type: "text/plain".to_string(),
                     options_json: opts.clone(),
@@ -1113,6 +1119,7 @@ async fn test_grpc_async_job_result_preserves_output_format() {
         let chunks = vec![
             SubmitJobChunk {
                 payload: Some(Payload::Metadata(JobMetadata {
+                    encoding: String::new(),
                     filename: "grpc_fmt.txt".to_string(),
                     content_type: "text/plain".to_string(),
                     options_json: json!({

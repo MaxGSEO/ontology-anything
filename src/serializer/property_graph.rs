@@ -21,6 +21,9 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// withdrew; a current fact has neither. Keys under `schema` follow the schema
 /// file: an optional rule key (`disjoint_with`, a property's `unit`, `same_as`...) is
 /// written only when the input schema states it, so it does not change the version.
+/// The same holds for `meta` keys that describe the run and appear only when they have
+/// something to say (`schema_derived_from`, `source_encoding` and
+/// `source_encoding_method` for input that was not UTF-8).
 pub const CONTRACT_VERSION: &str = "1.3";
 
 /// `meta` with the contract name and version first.

@@ -24,6 +24,7 @@ jobs:
           checks = [
               ("Cargo.toml", tomllib.load(open("Cargo.toml", "rb"))["package"]["version"]),
               ("crates/oa-convert/Cargo.toml", tomllib.load(open("crates/oa-convert/Cargo.toml", "rb"))["package"]["version"]),
+              ("crates/oa-charset/Cargo.toml", tomllib.load(open("crates/oa-charset/Cargo.toml", "rb"))["package"]["version"]),
               (".claude-plugin/plugin.json", json.load(open(".claude-plugin/plugin.json", encoding="utf-8"))["version"]),
           ]
           errors = [f"{path}: {ver} != {expected}" for path, ver in checks if ver != expected]
