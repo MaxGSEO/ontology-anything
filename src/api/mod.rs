@@ -492,12 +492,14 @@ impl OntologyEngine {
         let name_owned = filename.clone();
         let parts = tokio::task::spawn_blocking(move || match data {
             Payload::One(data) => {
-                let res = preprocess_parts_named(
-                    &data,
-                    ct_owned.as_deref(),
-                    Some(name_owned.as_str()).filter(|n| !n.is_empty()),
-                    &cfg_pre,
-                );
+                let res = crate::preprocess::with_upload(&data, || {
+                    preprocess_parts_named(
+                        &data,
+                        ct_owned.as_deref(),
+                        Some(name_owned.as_str()).filter(|n| !n.is_empty()),
+                        &cfg_pre,
+                    )
+                });
                 drop(data);
                 res
             }

@@ -114,6 +114,7 @@ fn carve(p: &mut LocatedInput, upload: &str) -> Option<Vec<LocatedInput>> {
                 .collect(),
             frames: Vec::new(),
             chunk_starts: Vec::new(),
+            line_starts: Vec::new(),
         });
         let mut part = LocatedInput::new(
             PreprocessedInput {

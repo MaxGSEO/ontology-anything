@@ -11,6 +11,8 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;
 
+mod columnar_fixtures;
+
 use ontology_engine::api::grpc::pb::ontology_service_client::OntologyServiceClient;
 use ontology_engine::api::grpc::pb::submit_job_chunk::Payload;
 use ontology_engine::api::grpc::pb::{
@@ -327,6 +329,45 @@ async fn deterministic_first_tables_and_nested_json_never_call_the_model() {
         calls.load(Ordering::SeqCst),
         0,
         "nested JSON reached the model"
+    );
+}
+
+#[tokio::test]
+async fn deterministic_first_reads_columnar_files_without_a_model() {
+    let (engine, calls) = engine_with_mock();
+    let app = http::router(engine);
+    let batch = columnar_fixtures::orders_batch(columnar_fixtures::ORDERS);
+    for (name, ct, data) in [
+        (
+            "orders.parquet",
+            "application/vnd.apache.parquet",
+            columnar_fixtures::parquet(std::slice::from_ref(&batch), 10),
+        ),
+        (
+            "orders.avro",
+            "application/vnd.apache.avro",
+            columnar_fixtures::avro_orders("deflate"),
+        ),
+        (
+            "orders.arrows",
+            "application/vnd.apache.arrow.stream",
+            columnar_fixtures::arrow_stream(std::slice::from_ref(&batch)),
+        ),
+        (
+            "orders.feather",
+            "application/octet-stream",
+            columnar_fixtures::arrow_file(std::slice::from_ref(&batch)),
+        ),
+    ] {
+        let v = extract(&app, name, ct, &data, json!({})).await;
+        assert_deterministic(&v);
+        assert_line_provenance(&v);
+        assert!(v.to_string().contains("Alice Kim"), "{name}: {v}");
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "a columnar file reached the model"
     );
 }
 

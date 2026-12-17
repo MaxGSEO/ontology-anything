@@ -84,83 +84,26 @@ pub fn preprocess_text(
         ));
     }
 
-    let max_chars = cfg.text_chunk_chars.max(200);
-    let overlap_ratio = cfg.text_overlap_ratio.clamp(0.0, 0.4);
-    let overlap_chars = ((max_chars as f32) * overlap_ratio) as usize;
-
+    let (max_chars, overlap_chars) = chunk_sizes(cfg);
     // Only one chunk's worth of `(byte, char)` pairs is held at a time: a pair per
     // character of the whole text is 16 bytes a character, several times the input.
     let mut window: Vec<(usize, char)> = Vec::with_capacity(max_chars + 1);
     let mut chunks = Vec::new();
     let mut start_char = 0usize;
     let mut byte_start = 0usize;
-    let mut chunk_id = 0usize;
-
     loop {
-        window.clear();
-        window.extend(
-            text[byte_start..]
-                .char_indices()
-                .take(max_chars + 1)
-                .map(|(i, c)| (byte_start + i, c)),
-        );
-        // More than `max_chars` characters left: this chunk does not reach the end.
-        let more = window.len() > max_chars;
-        let mut end_rel = window.len().min(max_chars);
-
-        // Prefer breaking at paragraph or sentence boundary if not at end of text
-        if more {
-            let search_floor = max_chars * 2 / 3;
-            let mut best_break = None;
-            for idx in (search_floor..end_rel).rev() {
-                let c = window[idx].1;
-                if c == '\n' || c == '.' || c == '!' || c == '?' || c == '。' {
-                    best_break = Some(idx + 1);
-                    break;
-                }
-            }
-            if let Some(b) = best_break {
-                end_rel = b;
-            }
-        }
-
-        let end_char = start_char + end_rel;
-        let byte_end = if more { window[end_rel].0 } else { text.len() };
-
-        let slice = &text[byte_start..byte_end];
-        chunks.push(MultimodalChunk {
-            chunk_id,
-            modality: Modality::Text,
-            text: Some(slice.to_string()),
-            images: Vec::new(),
-            audio: None,
-            provenance: Provenance {
-                modality: Modality::Text,
-                chunk_id: Some(chunk_id),
-                char_start: Some(start_char),
-                char_end: Some(end_char),
-                frame_index: None,
-                start_ms: None,
-                end_ms: None,
-                evidence: None,
-                bbox: None,
-                verified: None,
-                doc: Default::default(),
-            },
-        });
-
-        chunk_id += 1;
-        if !more {
+        let c = cut(&text[byte_start..], max_chars, overlap_chars, &mut window);
+        chunks.push(text_chunk(
+            chunks.len(),
+            &text[byte_start..byte_start + c.end_byte],
+            start_char,
+            start_char + c.end_chars,
+        ));
+        if !c.more {
             break;
         }
-        let next_start = end_char.saturating_sub(overlap_chars);
-        let next_start = if next_start <= start_char {
-            end_char
-        } else {
-            next_start
-        };
-        byte_start = window[next_start - start_char].0;
-        start_char = next_start;
+        byte_start += c.next_byte;
+        start_char += c.next_chars;
     }
 
     Ok(PreprocessedInput {
@@ -169,6 +112,178 @@ pub fn preprocess_text(
         duration_ms: None,
         chunks,
     })
+}
+
+fn chunk_sizes(cfg: &PreprocessingConfig) -> (usize, usize) {
+    let max_chars = cfg.text_chunk_chars.max(200);
+    let overlap_ratio = cfg.text_overlap_ratio.clamp(0.0, 0.4);
+    (max_chars, ((max_chars as f32) * overlap_ratio) as usize)
+}
+
+/// Where the chunk at the start of `text` ends and the next one starts.
+struct Cut {
+    /// Bytes and chars of the chunk.
+    end_byte: usize,
+    end_chars: usize,
+    /// More text follows the chunk.
+    more: bool,
+    /// Bytes and chars from the chunk's start to the next chunk's start (overlap kept).
+    next_byte: usize,
+    next_chars: usize,
+}
+
+/// Cuts one chunk of at most `max_chars` from the start of `text`, breaking at a line or
+/// sentence end in its last third when one is there. Reads `max_chars + 1` chars at most.
+fn cut(text: &str, max_chars: usize, overlap_chars: usize, window: &mut Vec<(usize, char)>) -> Cut {
+    window.clear();
+    window.extend(text.char_indices().take(max_chars + 1));
+    // More than `max_chars` characters left: this chunk does not reach the end.
+    let more = window.len() > max_chars;
+    let mut end_rel = window.len().min(max_chars);
+    // Prefer breaking at paragraph or sentence boundary if not at end of text
+    if more {
+        let search_floor = max_chars * 2 / 3;
+        if let Some(b) = (search_floor..end_rel)
+            .rev()
+            .find(|&idx| matches!(window[idx].1, '\n' | '.' | '!' | '?' | '。'))
+        {
+            end_rel = b + 1;
+        }
+    }
+    let end_byte = if more { window[end_rel].0 } else { text.len() };
+    let next = end_rel.saturating_sub(overlap_chars);
+    let next = if next == 0 { end_rel } else { next };
+    Cut {
+        end_byte,
+        end_chars: end_rel,
+        more,
+        next_byte: if more { window[next].0 } else { text.len() },
+        next_chars: next,
+    }
+}
+
+fn text_chunk(chunk_id: usize, slice: &str, start_char: usize, end_char: usize) -> MultimodalChunk {
+    MultimodalChunk {
+        chunk_id,
+        modality: Modality::Text,
+        text: Some(slice.to_string()),
+        images: Vec::new(),
+        audio: None,
+        provenance: Provenance {
+            modality: Modality::Text,
+            chunk_id: Some(chunk_id),
+            char_start: Some(start_char),
+            char_end: Some(end_char),
+            frame_index: None,
+            start_ms: None,
+            end_ms: None,
+            evidence: None,
+            bbox: None,
+            verified: None,
+            doc: Default::default(),
+        },
+    }
+}
+
+/// [`preprocess_text`] for text written piece by piece: chunks are cut as soon as the
+/// text ahead of them is long enough, so the whole text is never held beside its
+/// chunks. The chunks are the ones [`preprocess_text`] gives for the same text.
+pub struct Chunker {
+    max_chars: usize,
+    overlap_chars: usize,
+    /// Text from the current chunk's start on, and its length in chars.
+    pending: String,
+    pending_chars: usize,
+    start_char: usize,
+    chunks: Vec<MultimodalChunk>,
+    window: Vec<(usize, char)>,
+    bytes: usize,
+    blank: bool,
+}
+
+impl Chunker {
+    pub fn new(cfg: &PreprocessingConfig) -> Self {
+        let (max_chars, overlap_chars) = chunk_sizes(cfg);
+        Chunker {
+            max_chars,
+            overlap_chars,
+            pending: String::new(),
+            pending_chars: 0,
+            start_char: 0,
+            chunks: Vec::new(),
+            window: Vec::with_capacity(max_chars + 1),
+            bytes: 0,
+            blank: true,
+        }
+    }
+
+    /// Bytes written so far.
+    pub fn len(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bytes == 0
+    }
+
+    pub fn push_str(&mut self, s: &str) {
+        self.bytes += s.len();
+        self.blank &= s.trim().is_empty();
+        self.pending.push_str(s);
+        self.pending_chars += s.chars().count();
+        // A chunk is cut only once more than a chunk's worth follows its start, exactly
+        // where the whole-text cut would fall.
+        while self.pending_chars > self.max_chars {
+            let c = cut(
+                &self.pending,
+                self.max_chars,
+                self.overlap_chars,
+                &mut self.window,
+            );
+            self.emit(&c);
+            self.pending.drain(..c.next_byte);
+            self.pending_chars -= c.next_chars;
+            self.start_char += c.next_chars;
+        }
+    }
+
+    fn emit(&mut self, c: &Cut) {
+        let id = self.chunks.len();
+        self.chunks.push(text_chunk(
+            id,
+            &self.pending[..c.end_byte],
+            self.start_char,
+            self.start_char + c.end_chars,
+        ));
+    }
+
+    pub fn finish(mut self, detected_mime: String) -> Result<PreprocessedInput> {
+        if self.blank {
+            return Err(EngineError::InvalidMedia(
+                "text input is empty or whitespace only".to_string(),
+            ));
+        }
+        loop {
+            let c = cut(
+                &self.pending,
+                self.max_chars,
+                self.overlap_chars,
+                &mut self.window,
+            );
+            self.emit(&c);
+            if !c.more {
+                break;
+            }
+            self.pending.drain(..c.next_byte);
+            self.start_char += c.next_chars;
+        }
+        Ok(PreprocessedInput {
+            modality: Modality::Text,
+            detected_mime,
+            duration_ms: None,
+            chunks: self.chunks,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +321,50 @@ mod tests {
             start = if next <= start { end } else { next };
         }
         out
+    }
+
+    #[test]
+    fn streamed_chunks_match_the_whole_text() {
+        let mut text = String::new();
+        for i in 0..900 {
+            text.push_str(&format!("{i},Person é{i:05},p{i}@x.io,도시{}\n", i % 7));
+            if i % 50 == 0 {
+                text.push_str("Done. ");
+            }
+        }
+        for (max, ratio) in [(200usize, 0.12f32), (200, 0.0), (250, 0.4), (3000, 0.12)] {
+            let cfg = PreprocessingConfig {
+                text_chunk_chars: max,
+                text_overlap_ratio: ratio,
+                ..PreprocessingConfig::default()
+            };
+            let spans =
+                |p: PreprocessedInput| -> Vec<(Option<usize>, Option<usize>, Option<String>)> {
+                    p.chunks
+                        .into_iter()
+                        .map(|c| (c.provenance.char_start, c.provenance.char_end, c.text))
+                        .collect()
+                };
+            let whole = spans(preprocess_text(text.as_bytes(), "text/csv".into(), &cfg).unwrap());
+            // Pieces of every size, split on char boundaries.
+            for step in [1usize, 7, 64, 1000, text.len()] {
+                let mut c = Chunker::new(&cfg);
+                let mut rest = text.as_str();
+                while !rest.is_empty() {
+                    let mut at = step.min(rest.len());
+                    while !rest.is_char_boundary(at) {
+                        at += 1;
+                    }
+                    c.push_str(&rest[..at]);
+                    rest = &rest[at..];
+                }
+                let streamed = spans(c.finish("text/csv".into()).unwrap());
+                assert_eq!(streamed, whole, "max {max}, ratio {ratio}, step {step}");
+            }
+        }
+        assert!(Chunker::new(&PreprocessingConfig::default())
+            .finish("text/csv".into())
+            .is_err());
     }
 
     #[test]

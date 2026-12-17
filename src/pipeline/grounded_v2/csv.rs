@@ -172,11 +172,13 @@ impl<'a> Reader<'a> {
                 if let Some(close) = closing {
                     quoted = true;
                     let inner = &self.text[self.pos + 1..close];
-                    out.push(if inner.contains("\"\"") {
-                        Self::cell(&inner.replace("\"\"", "\""), self.chars + 1)
-                    } else {
-                        Self::cell(inner, self.chars + 1)
-                    });
+                    // The span covers the cell as written (`""` included); the value
+                    // has each doubled quote once.
+                    let mut cell = Self::cell(inner, self.chars + 1);
+                    if let Some(c) = cell.as_mut().filter(|_| inner.contains("\"\"")) {
+                        c.value = c.value.replace("\"\"", "\"");
+                    }
+                    out.push(cell);
                     let end = self.field_end(close + 1);
                     self.advance(end);
                 } else {
@@ -686,6 +688,14 @@ mod tests {
             .take(z.char_end - z.char_start)
             .collect();
         assert_eq!(got, "z");
+        // A cell with a doubled quote spans all of it as written, not a cut-off prefix.
+        let q = t.rows[1][0].as_ref().unwrap();
+        let got: String = text
+            .chars()
+            .skip(q.char_start)
+            .take(q.char_end - q.char_start)
+            .collect();
+        assert_eq!(got, "5\"\" pipe");
     }
 
     #[test]
