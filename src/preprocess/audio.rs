@@ -279,6 +279,7 @@ fn split_wav(
     }
 
     Ok(PreprocessedInput {
+        columns: None,
         modality: Modality::Audio,
         detected_mime,
         duration_ms: Some(total_duration_ms),

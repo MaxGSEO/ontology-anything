@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod avro;
 pub mod columnar;
+pub mod datafile;
 #[cfg(feature = "documents")]
 pub mod document;
 pub mod ffmpeg;
@@ -63,6 +64,9 @@ pub struct PreprocessedInput {
     pub detected_mime: String,
     pub duration_ms: Option<u64>,
     pub chunks: Vec<MultimodalChunk>,
+    /// What a statistics file says of its columns (variable labels, value labels), for
+    /// a table written as CSV from a dBase, SPSS or Stata file; `None` otherwise.
+    pub columns: Option<std::sync::Arc<datafile::Columns>>,
 }
 
 /// Detects the true modality and MIME type from magic bytes, rejecting spoofed or corrupted media.
@@ -78,6 +82,7 @@ pub fn detect_modality(
         .or_else(|| {
             columnar::sniff(data).map(|k| k.map(|k| (Modality::Text, k.mime().to_string())))
         })
+        .or_else(|| datafile::sniff(data).map(|k| Ok((Modality::Text, k.mime().to_string()))))
         .or_else(|| detect_document(data, claimed_content_type))
         .transpose()?;
     // Declared Parquet, Avro or Arrow without its magic bytes: cut off or not that format,
@@ -100,6 +105,25 @@ pub fn detect_modality(
                 "{} file is cut off or damaged at byte 0: it does not start with the {} magic bytes ({} bytes read)",
                 kind.name(),
                 kind.magic(),
+                data.len()
+            )));
+        }
+        // Declared dBase, Shapefile, SPSS or Stata whose header does not check out.
+        if let Some(kind) = base.as_deref().and_then(datafile::Kind::from_mime) {
+            let why = match kind {
+                datafile::Kind::Dbf => datafile::dbf::header(data).err(),
+                _ => None,
+            }
+            .unwrap_or_else(|| "its header is not there".to_string());
+            tracing::warn!(
+                format = kind.name(),
+                bytes = data.len(),
+                why,
+                "declared data file without a readable header"
+            );
+            return Err(EngineError::InvalidMedia(format!(
+                "{} file is cut off or damaged: {why} ({} bytes read)",
+                kind.name(),
                 data.len()
             )));
         }
@@ -543,7 +567,9 @@ pub fn preprocess_parts_named(
 /// container (Parquet, SQLite, ZIP, TAR, a compressed stream), a document, or e-mail,
 /// whose parts name their own charsets.
 fn reads_whole_text(mime: &str) -> bool {
-    !columnar::is_columnar_mime(mime) && !is_document_container(mime)
+    !columnar::is_columnar_mime(mime)
+        && !datafile::is_datafile_mime(mime)
+        && !is_document_container(mime)
 }
 
 /// A binary container, document or mailbox only the `documents` readers open.
@@ -626,6 +652,9 @@ fn detected_parts(
 ) -> Result<Vec<LocatedInput>> {
     if let Some(kind) = columnar::Kind::from_mime(&detected_mime) {
         return columnar::preprocess(data, kind, cfg);
+    }
+    if let Some(kind) = datafile::Kind::from_mime(&detected_mime) {
+        return datafile::preprocess(data, kind, file, cfg);
     }
     // RDF data (Turtle, N-Triples, N-Quads, TriG, JSON-LD, RDF/XML) before the JSON and
     // XML tree readers: its triples are the facts.
@@ -798,6 +827,9 @@ fn parts_at(
         |data, modality, detected_mime| {
             if let Some(kind) = columnar::Kind::from_mime(&detected_mime) {
                 return columnar::preprocess(data, kind, cfg);
+            }
+            if let Some(kind) = datafile::Kind::from_mime(&detected_mime) {
+                return datafile::preprocess(data, kind, None, cfg);
             }
             if modality == Modality::Text {
                 if let Some(parts) =

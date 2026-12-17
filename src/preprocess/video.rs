@@ -223,6 +223,7 @@ pub fn preprocess_video(
     // start-up.
     ffmpeg::charge_media(total_duration_ms);
     Ok(PreprocessedInput {
+        columns: None,
         modality: Modality::Video,
         detected_mime,
         duration_ms: Some(total_duration_ms),

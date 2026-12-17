@@ -17,6 +17,10 @@ pub struct LocatorMap {
     /// starts, so a fact without a `line` gets the one its char offset falls on. Eight
     /// bytes a line, where a span would hold a whole locator.
     pub line_starts: Vec<usize>,
+    /// The source record number each line of [`Self::line_starts`] holds (the header
+    /// line holds none, `0`): a dBase, SPSS or Stata file whose rows were written as
+    /// CSV, so a fact cites its record, not the CSV line. Empty otherwise.
+    pub records: Vec<u32>,
 }
 
 impl LocatorMap {
@@ -39,7 +43,17 @@ impl LocatorMap {
     /// The 1-based line a char offset falls on, from [`Self::line_starts`].
     pub fn line_at(&self, pos: usize) -> Option<u32> {
         let i = self.line_starts.partition_point(|&s| s <= pos);
-        u32::try_from(i).ok().filter(|&l| l > 0)
+        let line = u32::try_from(i).ok().filter(|&l| l > 0)?;
+        Some(self.record_of_line(line))
+    }
+
+    /// The line a fact cites for 1-based text `line`: the source record it holds, when
+    /// the rows were read from records, else the line itself.
+    pub fn record_of_line(&self, line: u32) -> u32 {
+        match self.records.get(line as usize - 1) {
+            Some(&r) if r > 0 => r,
+            _ => line,
+        }
     }
 
     /// Sets `p.doc` from the fact's own char range when it has one (a strategy may have
@@ -136,6 +150,7 @@ mod tests {
             frames: vec![],
             chunk_starts: vec![0, 12],
             line_starts: vec![],
+            records: vec![],
         };
         assert_eq!(map.at_char(0), Some(&page(1)));
         assert_eq!(map.at_char(10), Some(&page(2)));
@@ -149,6 +164,7 @@ mod tests {
             frames: vec![page(4)],
             chunk_starts: vec![],
             line_starts: vec![],
+            records: vec![],
         };
 
         // Lines: the line a fact's char offset falls on, kept when it has one already.

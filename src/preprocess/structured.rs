@@ -98,6 +98,7 @@ pub fn preprocess_sqlite(data: &[u8], file: Option<&str>) -> Result<Vec<LocatedI
     );
     let mut part = LocatedInput::new(
         PreprocessedInput {
+            columns: None,
             modality: Modality::Text,
             detected_mime: SQLITE_MIME.to_string(),
             duration_ms: None,
@@ -208,6 +209,11 @@ fn parts_of_entries<B: AsRef<[u8]>>(
     let outer = file.filter(|_| walk.depth >= 1);
     if let Some(vault) = super::obsidian::take_vault(&mut entries, outer) {
         parts.push(vault);
+    }
+    // A Shapefile's .shp, .shx, .dbf, .prj and .cpg are one layer, read together.
+    for mut p in super::datafile::take_layers(&mut entries, cfg, &mut warnings) {
+        warnings.append(&mut p.warnings);
+        parts.push(p);
     }
     // Neo4j CSV files are read together, so relationships link nodes of other files.
     match super::graph::take_neo4j(&mut entries) {
@@ -440,6 +446,7 @@ pub fn preprocess_structured(
         );
         let mut part = LocatedInput::new(
             PreprocessedInput {
+                columns: None,
                 modality: Modality::Text,
                 detected_mime: kind.mime().to_string(),
                 duration_ms: None,

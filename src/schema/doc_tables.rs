@@ -115,9 +115,11 @@ fn carve(p: &mut LocatedInput, upload: &str) -> Option<Vec<LocatedInput>> {
             frames: Vec::new(),
             chunk_starts: Vec::new(),
             line_starts: Vec::new(),
+            records: Vec::new(),
         });
         let mut part = LocatedInput::new(
             PreprocessedInput {
+                columns: None,
                 modality: Modality::Text,
                 detected_mime: CARVED_MIME.to_string(),
                 duration_ms: None,

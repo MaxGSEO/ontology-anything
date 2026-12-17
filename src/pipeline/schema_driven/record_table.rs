@@ -32,6 +32,7 @@ use crate::pipeline::grounded_v2::structured::header_match::{
 };
 use crate::pipeline::grounded_v2::structured::{Cell, Table};
 use crate::pipeline::grounded_v3::structured_ext;
+use crate::preprocess::datafile::Columns;
 use crate::schema::list_cells::{self, Separator};
 use crate::schema::table_rows::{self, is_total_label, LeftOut, LeftOutRows, RowScan};
 use crate::schema::units;
@@ -1047,11 +1048,77 @@ fn stitch_tables(tables: Vec<Table>) -> Vec<(Table, Vec<(usize, usize)>)> {
     out
 }
 
-fn parse_tables(text: &str, mime: &str, schema: &OntologySchema) -> Option<ParsedTables> {
-    if let Some(parsed) = structured_ext::detect_and_parse_extended(text, mime) {
-        return Some((stitch_tables(parsed.tables), parsed.prose));
+fn parse_tables(
+    text: &str,
+    mime: &str,
+    schema: &OntologySchema,
+    columns: Option<&Columns>,
+) -> Option<ParsedTables> {
+    let mut tables = if let Some(parsed) = structured_ext::detect_and_parse_extended(text, mime) {
+        (stitch_tables(parsed.tables), parsed.prose)
+    } else {
+        parse_pipe_tables(text, schema)?
+    };
+    if let Some(cols) = columns {
+        for (t, _) in &mut tables.0 {
+            apply_columns(t, cols, schema);
+        }
     }
-    parse_pipe_tables(text, schema)
+    Some(tables)
+}
+
+/// What a statistics file says of a table's columns, applied before its headers are
+/// matched: a coded cell reads as its label (its char range, and so its evidence, stays
+/// on the code), and a header that matches no property is matched by its variable label
+/// (`q1` labelled `Gender` fills `gender`).
+fn apply_columns(t: &mut Table, cols: &Columns, schema: &OntologySchema) {
+    let info: Vec<Option<&crate::preprocess::datafile::Column>> =
+        t.headers.iter().map(|h| cols.get(h)).collect();
+    let mut relabelled = 0usize;
+    for row in &mut t.rows {
+        for (cell, col) in row.iter_mut().zip(&info) {
+            if let (Some(cell), Some(col)) = (cell.as_mut(), col) {
+                if let Some(l) = col.label_of(&cell.value) {
+                    cell.value = l.to_string();
+                    relabelled += 1;
+                }
+            }
+        }
+    }
+    let base = header_match::plan(schema, &t.headers, &t.rows);
+    let alt: Vec<String> = t
+        .headers
+        .iter()
+        .zip(&info)
+        .zip(&base.columns)
+        .map(
+            |((h, col), role)| match (role, col.and_then(|c| c.label.as_ref())) {
+                (None, Some(label)) => label.clone(),
+                _ => h.clone(),
+            },
+        )
+        .collect();
+    let mut by_label = 0usize;
+    if alt != t.headers {
+        let with_labels = header_match::plan(schema, &alt, &t.rows);
+        let base_hits = base.columns.iter().filter(|c| c.is_some()).count();
+        let hits = with_labels.columns.iter().filter(|c| c.is_some()).count();
+        if hits > base_hits || (base.row_type.is_none() && with_labels.row_type.is_some()) {
+            for (i, role) in with_labels.columns.iter().enumerate() {
+                if base.columns[i].is_none() && role.is_some() {
+                    debug!(column = %t.headers[i], label = %alt[i], "column matched by its variable label");
+                    t.headers[i] = alt[i].clone();
+                    by_label += 1;
+                }
+            }
+        }
+    }
+    info!(
+        format = cols.format,
+        cells_relabelled = relabelled,
+        columns_matched_by_label = by_label,
+        "variable and value labels applied to a record table"
+    );
 }
 
 /// The record tables of `text`, or `None` when it has no table the schema maps (the
@@ -1062,8 +1129,9 @@ pub(super) fn extract(
     schema: &OntologySchema,
     idx: &SchemaIndex,
     mode: SchemaMode,
+    columns: Option<&Columns>,
 ) -> Option<TableFacts> {
-    let (tables, mut prose) = parse_tables(text, mime, schema)?;
+    let (tables, mut prose) = parse_tables(text, mime, schema, columns)?;
     let plans: Vec<Option<ColumnPlan>> = tables
         .iter()
         .map(|(t, _)| map_columns(schema, &t.headers, &t.rows))
@@ -1156,8 +1224,8 @@ fn table_span(t: &Table) -> (usize, usize) {
 }
 
 /// True when `text` holds a table this module reads (a record table or a pivot table).
-pub fn applies(text: &str, mime: &str, schema: &OntologySchema) -> bool {
-    let Some((tables, _)) = parse_tables(text, mime, schema) else {
+pub fn applies(text: &str, mime: &str, schema: &OntologySchema, columns: Option<&Columns>) -> bool {
+    let Some((tables, _)) = parse_tables(text, mime, schema, columns) else {
         return false;
     };
     tables
@@ -1212,8 +1280,15 @@ relation_types:
         let page2_start = page1.chars().count() + 2;
         let page3_start = page2_start + page2.chars().count() + 2;
 
-        let facts = extract(&text, "application/pdf", &schema, &idx, SchemaMode::Strict)
-            .expect("multipage PDF pipe table should be extracted");
+        let facts = extract(
+            &text,
+            "application/pdf",
+            &schema,
+            &idx,
+            SchemaMode::Strict,
+            None,
+        )
+        .expect("multipage PDF pipe table should be extracted");
         assert_eq!(
             facts.tables_mapped, 1,
             "all three pages stitch into one logical table"
@@ -1292,7 +1367,7 @@ Contract ID,Title,Value (USD),Signed On,Status,Supplier,Supplier Country,Supplie
 C-5001,Alloy Supply,480000,2024-07-02,Active,Borealis Metals,Sweden,Mining,Elena Vance,VP Procurement,elena@borealis.se
 C-5002,Freight SLA,125000,2024-08-15,Pending,Cobalt Freight,Germany,Logistics,Jonas Lind,Director,jonas@cobalt.de
 ";
-        let facts = extract(csv, "text/csv", &schema, &idx, SchemaMode::Strict)
+        let facts = extract(csv, "text/csv", &schema, &idx, SchemaMode::Strict, None)
             .expect("wide row CSV should be extracted");
         assert_eq!(facts.tables_mapped, 1);
 
