@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use ontology_engine::api::OntologyEngine;
 use ontology_engine::config::EngineConfig;
@@ -22,8 +22,6 @@ fn fixture(name: &str) -> String {
 
 /// The property graph of fixture `name` read under `schema` in `mode`, and the input text.
 async fn extract(name: &str, schema: &str, mode: SchemaMode) -> (Value, String) {
-    let text = fixture(name);
-    let ct = ontology_engine::cli::content_type_for(std::path::Path::new(name));
     let schema = ontology_engine::cli::load_schema_with_warnings(std::path::Path::new(&format!(
         "{DIR}/{schema}"
     )))
@@ -31,9 +29,18 @@ async fn extract(name: &str, schema: &str, mode: SchemaMode) -> (Value, String) 
     .0;
     let options = ExtractionOptions {
         schema_mode: mode,
-        output_format: OutputFormat::PropertyGraph,
         ontology_schema: Some(schema),
         ..Default::default()
+    };
+    run(name, options).await
+}
+
+async fn run(name: &str, options: ExtractionOptions) -> (Value, String) {
+    let text = fixture(name);
+    let ct = ontology_engine::cli::content_type_for(std::path::Path::new(name));
+    let options = ExtractionOptions {
+        output_format: OutputFormat::PropertyGraph,
+        ..options
     };
     let engine = Arc::new(OntologyEngine::new(EngineConfig::default()).unwrap());
     engine.register_provider(Arc::new(OfflineProvider), true);
@@ -314,4 +321,42 @@ async fn a_value_without_a_source_position_is_warned_about() {
         "{:?}",
         warnings(&doc)
     );
+}
+
+/// Without a schema the same documents read exactly as they did before a schema could map
+/// them: `without_schema.expected.json` holds the output of the engine at `b2099296`.
+#[tokio::test]
+async fn output_without_a_schema_is_unchanged() {
+    let expected: Value = serde_json::from_str(&fixture("without_schema.expected.json")).unwrap();
+    let expected = expected.as_object().unwrap();
+    assert_eq!(expected.len(), 6);
+    let evidence = |f: &Value| -> Value {
+        f["provenance"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["evidence"].clone())
+            .collect()
+    };
+    for (name, want) in expected {
+        let (doc, _) = run(name, ExtractionOptions::default()).await;
+        let entities: Value = doc["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| {
+                json!({"id": e["id"], "type": e["type"], "properties": e["properties"], "evidence": evidence(e)})
+            })
+            .collect();
+        let relations: Value = doc["relations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                json!({"type": r["type"], "source_id": r["source_id"], "target_id": r["target_id"], "evidence": evidence(r)})
+            })
+            .collect();
+        assert_eq!(entities, want["entities"], "{name}");
+        assert_eq!(relations, want["relations"], "{name}");
+    }
 }
