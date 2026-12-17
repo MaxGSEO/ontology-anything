@@ -61,11 +61,16 @@ enum Cmd {
     },
     /// Read a schema in any format (plain English sentences included), check it, and print it
     Schema {
-        /// Schema file: YAML, JSON, OWL, SQL DDL, GraphQL, ... or plain English sentences
+        /// Schema file: YAML, JSON, OWL, SQL DDL, GraphQL, LinkML, Neo4j OGS, ... or plain
+        /// English sentences
         file: PathBuf,
         /// Print YAML instead of JSON
         #[arg(long)]
         yaml: bool,
+        /// Print a Neo4j Ontology Graph Specification (OGS 3.0.0) model instead of this
+        /// engine's schema
+        #[arg(long)]
+        ogs: bool,
     },
     /// Install or print the agent skill (SKILL.md) for coding agents
     #[command(subcommand)]
@@ -159,14 +164,15 @@ struct ExtractArgs {
     /// Input file, folder (every supported file, JSON Lines out), http(s) URL, or `-` for stdin
     file: PathBuf,
     /// Output format. Text formats (turtle, graphml, mermaid) are written raw;
-    /// neo4j_csv writes nodes.csv, relationships.csv and meta.json into the `-o` folder
+    /// neo4j_csv writes nodes.csv, relationships.csv, meta.json and schema.ogs.json (the
+    /// schema as a Neo4j OGS model) into the `-o` folder
     /// (without `-o`, one JSON object holding the files)
     #[arg(short, long, value_enum, default_value_t = Format::PropertyGraph)]
     format: Format,
     /// Ontology schema: this engine's JSON or YAML, an auto-ontology-mcp export, or an
     /// ontology in Turtle, N-Triples, RDF/XML (.owl/.rdf), JSON-LD, OWL/XML (.owx), OWL
-    /// Functional (.ofn), Manchester (.omn), SQL DDL (.sql) or JSON Schema, told apart by
-    /// content. Defaults the mode to `hybrid`
+    /// Functional (.ofn), Manchester (.omn), SQL DDL (.sql), JSON Schema, LinkML or a Neo4j
+    /// OGS model, told apart by content. Defaults the mode to `hybrid`
     #[arg(short, long)]
     schema: Option<PathBuf>,
     /// Schema mode [default: hybrid with --schema, auto without]. `open` extracts free of
@@ -461,9 +467,9 @@ fn main() -> ExitCode {
             init_logs("warn", false);
             strategies(json)
         }
-        Cmd::Schema { file, yaml } => {
+        Cmd::Schema { file, yaml, ogs } => {
             init_logs("warn", false);
-            schema_cmd(&file, yaml)
+            schema_cmd(&file, yaml, ogs)
         }
         Cmd::Verifiers { json } => {
             init_logs("warn", false);
@@ -986,7 +992,7 @@ fn exit_for(results: &[Summary]) -> ExitCode {
 
 /// Reads `file` as `extract --schema` would, prints the schema it read (stdout) and its
 /// warnings (stderr), or every problem and status 1, so a schema is checked before a run.
-fn schema_cmd(file: &Path, yaml: bool) -> AnyResult<ExitCode> {
+fn schema_cmd(file: &Path, yaml: bool, ogs: bool) -> AnyResult<ExitCode> {
     let (schema, warnings) = match cli::load_schema_with_warnings(file) {
         Ok(r) => r,
         Err(e) => {
@@ -998,7 +1004,19 @@ fn schema_cmd(file: &Path, yaml: bool) -> AnyResult<ExitCode> {
     for w in &warnings {
         eprintln!("warning: {w}");
     }
-    let out = if yaml {
+    let out = if ogs {
+        let id = file
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let id = id.split('.').next().unwrap_or("schema");
+        let model = ontology_engine::schema::ogs::to_ogs(&schema, id, None);
+        if yaml {
+            serde_yaml::to_string(&model)?
+        } else {
+            serde_json::to_string_pretty(&model)? + "\n"
+        }
+    } else if yaml {
         serde_yaml::to_string(&schema)?
     } else {
         serde_json::to_string_pretty(&schema)? + "\n"

@@ -8,6 +8,10 @@
 //! `locators` and `evidences`, hold every distinct one as a JSON list
 //! (`["page 3","page 9"]`), so a fact merged from several pages keeps them all.
 //!
+//! `schema.ogs.json` holds the schema as a Neo4j Ontology Graph Specification 3.0.0
+//! model ([`crate::schema::ogs`]): labels, relationship types, property types and the
+//! constraints Neo4j can create from them.
+//!
 //! Import with:
 //! `neo4j-admin database import full --nodes=nodes.csv --relationships=relationships.csv --multiline-fields=true neo4j`
 
@@ -22,12 +26,15 @@ use crate::ir::{stable_id_map, stable_relation_id, FactLineage, OntologyIR, Prov
 pub const NODES_FILE: &str = "nodes.csv";
 pub const RELATIONSHIPS_FILE: &str = "relationships.csv";
 pub const META_FILE: &str = "meta.json";
+pub const OGS_FILE: &str = crate::schema::ogs::FILE;
 
-/// The three files of a neo4j export.
+/// The files of a neo4j export.
 pub struct Neo4jFiles {
     pub nodes: String,
     pub relationships: String,
     pub meta: String,
+    /// The schema as a Neo4j OGS model.
+    pub ogs: String,
 }
 
 /// The column type a property gets, from every value it has.
@@ -225,10 +232,11 @@ pub fn serialize(ir: &OntologyIR) -> Neo4jFiles {
         nodes: take(NODES_FILE),
         relationships: take(RELATIONSHIPS_FILE),
         meta: take(META_FILE),
+        ogs: take(OGS_FILE),
     }
 }
 
-/// Where the three files go: each is opened by name and written through a [`TextOut`].
+/// Where the files go: each is opened by name and written through a [`TextOut`].
 pub(crate) trait FileSink {
     fn file(
         &mut self,
@@ -313,9 +321,9 @@ impl FileSink for DirFiles<'_> {
     }
 }
 
-/// Writes `meta.json`, `nodes.csv` and `relationships.csv` (in that order, the order of
-/// the envelope's `files`) into `files` while consuming `ir`: each node and relationship
-/// row is written and its fact dropped before the next.
+/// Writes `meta.json`, `nodes.csv`, `relationships.csv` and `schema.ogs.json` (in that
+/// order, the order of the envelope's `files`) into `files` while consuming `ir`: each
+/// node and relationship row is written and its fact dropped before the next.
 pub(crate) fn write(mut ir: OntologyIR, files: &mut dyn FileSink) -> std::io::Result<()> {
     files.file(META_FILE, &mut |out| {
         out.push_str(&serde_json::to_string_pretty(&ir.meta).unwrap_or_default());
@@ -459,6 +467,15 @@ pub(crate) fn write(mut ir: OntologyIR, files: &mut dyn FileSink) -> std::io::Re
     if dangling > 0 {
         debug!(dangling, "neo4j_csv: relations with a missing end skipped");
     }
+    files.file(OGS_FILE, &mut |out| {
+        out.push_str(&crate::schema::ogs::to_ogs_json(
+            &ir.schema,
+            "ontology-anything",
+            None,
+        ));
+        out.push('\n');
+        Ok(())
+    })?;
     debug!(
         format = "neo4j_csv",
         locators = kept.0,

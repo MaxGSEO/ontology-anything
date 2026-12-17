@@ -1,0 +1,37 @@
+# team.linkml.yaml in this engine's YAML, written by hand from LinkML's rules: the mixin
+# Named gives Agent and Project an identifier `name`; Person and Organization inherit it
+# from Agent; a slot whose range is a class is a relation, many_to_many when multivalued.
+entity_types:
+  - name: Agent
+    description: Someone or something that acts.
+    properties:
+      name: { type: string, required: true, description: The display name. }
+    keys: [name]
+  - name: Person
+    description: A member of a team.
+    iri: http://schema.org/Person
+    iri_source: user
+    subclass_of: Agent
+    properties:
+      role: { type: string }
+      seniority: { type: string, enum_values: [junior, senior] }
+  - name: Project
+    properties:
+      name: { type: string, required: true, description: The display name. }
+      language: { type: string }
+      tags: { type: string }
+    keys: [name]
+  - name: Organization
+    iri: http://schema.org/Organization
+    iri_source: user
+    subclass_of: Agent
+    properties:
+      size: { type: integer }
+relation_types:
+  - { name: LEADS, source: Person, target: Project, cardinality: many_to_many }
+  - { name: WORKS_AT, source: Person, target: Organization, cardinality: many_to_one }
+  - { name: OWNED_BY, source: Project, target: Organization, cardinality: many_to_one }
+constraints:
+  - { kind: relation_count, target: Person, params: { relation: WORKS_AT, min: 1 } }
+  - { kind: pattern, target: Project.language, params: { pattern: "^[A-Z]" } }
+  - { kind: range, target: Organization.size, params: { min: 1 } }

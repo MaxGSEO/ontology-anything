@@ -591,13 +591,10 @@ fn turtle_json_ld_property_graph_and_aom_outputs_carry_the_rules_and_read_back()
         assert_eq!(back.inverses_of("HAS_PARENT"), ["HAS_CHILD"], "{format}");
     }
 
-    // Formats with no place for them name each rule as lost; Turtle and JSON-LD keep them.
+    // Formats with no place for them name each rule as lost; Turtle and JSON-LD keep them,
+    // and so does neo4j_csv, in the `extensions.custom` of its `schema.ogs.json`.
     let ir = ir_of(reference);
-    for format in [
-        OutputFormat::GraphMl,
-        OutputFormat::Neo4jCsv,
-        OutputFormat::Mermaid,
-    ] {
+    for format in [OutputFormat::GraphMl, OutputFormat::Mermaid] {
         let r = compute_loss_report(&ir, format, &serialize_ir(&ir, format));
         for f in ["symmetric", "transitive", "inverse_of"] {
             assert!(
@@ -613,6 +610,7 @@ fn turtle_json_ld_property_graph_and_aom_outputs_carry_the_rules_and_read_back()
         OutputFormat::Turtle,
         OutputFormat::JsonLd,
         OutputFormat::PropertyGraph,
+        OutputFormat::Neo4jCsv,
     ] {
         let r = compute_loss_report(&ir, format, &serialize_ir(&ir, format));
         for f in ["symmetric", "transitive", "inverse_of"] {
