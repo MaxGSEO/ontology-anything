@@ -1,0 +1,8 @@
+{"entities": [
+  {"key": "dblp:conf/xconf/DoeR23", "name": "Typed Facts from Raw Tables", "description": "Research paper accepted at the conference"},
+  {"key": "dblp:pid/000/0001", "name": "Ada Example", "description": "Wrote an accepted paper and chairs the demo track"},
+  {"key": "person:jane-roe", "name": "Jane Roe", "description": "Program committee member who reviews papers"},
+  {"key": "event:xconf-2023", "name": "XConf 2023", "description": "The conference itself"},
+  {"key": "event:lunch-day-1", "name": "Lunch", "description": "Meal break on the first day"},
+  {"key": "person:bob-poe", "name": "Bob Poe", "description": "Gives the opening talk"}
+]}

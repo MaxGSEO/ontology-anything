@@ -523,6 +523,21 @@ pub struct ExtractionOptions {
     /// `AUTO_ONTOLOGY_VAULT`, a folder of notes). Never read from a request.
     #[serde(skip)]
     pub vault: Option<std::sync::Arc<crate::config::VaultContext>>,
+    /// Type a given entity list (`{"entities":[{key, name, description}]}`, a JSON
+    /// array or JSON Lines of those objects) into the schema's classes instead of
+    /// extracting facts: one entity per (key, class), keyed by `key` (see
+    /// [`crate::pipeline::entity_typing`]). Needs `ontology_schema`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity_typing: Option<EntityTypingOptions>,
+}
+
+/// Options of the entity-typing path.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntityTypingOptions {
+    /// Things per model request; `None` or 0 means 45, as Meta Ontology Lean's
+    /// `bench/realdata/assign.py` sends them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch_size: Option<usize>,
 }
 
 impl Default for ExtractionOptions {
@@ -558,6 +573,7 @@ impl Default for ExtractionOptions {
             vault_root: None,
             encoding: None,
             vault: None,
+            entity_typing: None,
         }
     }
 }
@@ -670,6 +686,7 @@ impl ExtractionOptions {
             vault_root: _,
             encoding: _,
             vault: _,
+            entity_typing: _,
         } = self;
         const KEYED_ELSEWHERE: [&str; 5] = [
             "ontology_schema",
@@ -785,6 +802,11 @@ impl ExtractionOptions {
             return Err(EngineError::BadRequest(format!(
                 "known_entities[{i}] needs a non-empty `type` and `name`"
             )));
+        }
+        if self.entity_typing.is_some() && self.ontology_schema.is_none() {
+            return Err(EngineError::BadRequest(
+                "entity_typing needs ontology_schema: the classes to type into".into(),
+            ));
         }
         match self.schema_mode {
             SchemaMode::Strict | SchemaMode::Hybrid => {

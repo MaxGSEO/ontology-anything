@@ -3,6 +3,7 @@ pub mod bundle;
 pub mod deterministic;
 pub mod diagram;
 pub mod direction;
+pub mod entity_typing;
 pub mod evidence_levels;
 pub mod fact_status;
 pub mod grounded_v10;
