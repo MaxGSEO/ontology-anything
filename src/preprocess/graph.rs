@@ -766,6 +766,7 @@ fn build(
             lineage: lineage_of(derived, origin.as_ref()),
             status: None,
             retracted_reason: None,
+            roles: Default::default(),
         });
     }
     if !undeclared.is_empty() {
