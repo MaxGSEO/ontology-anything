@@ -1,0 +1,6 @@
+entity_types:
+  - {name: Customer, key: [email], properties: {email: {type: string, required: true}, name: {type: string}}}
+  - {name: Order, key: [order_no], properties: {order_no: {type: string, required: true}, total: {type: number}, placed_on: {type: date}}}
+relation_types:
+  - {name: PLACED_BY, source: Order, target: Customer, cardinality: many_to_one}
+  - {name: BILLED_TO, source: Order, target: Customer, cardinality: many_to_one}

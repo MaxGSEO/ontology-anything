@@ -1878,6 +1878,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
         "table schema induced without a model"
     );
     Prebuilt {
+        nested: false,
         passages: Vec::new(),
         source_kind: None,
         original: None,

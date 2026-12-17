@@ -43,6 +43,10 @@ pub struct ParsedStructured {
     pub tables: Vec<Table>,
     /// Char ranges of free text outside tables (Markdown prose), for the text route.
     pub prose: Vec<(usize, usize)>,
+    /// Values of JSON and YAML rows whose text was not found in the source (a number
+    /// written `1e3`, a string written with an escape such as `\u002d`): no cell holds
+    /// them, so [`table_warning`] counts them.
+    pub unlocated: usize,
 }
 
 /// Detects tabular content by MIME first, then by shape.
@@ -87,6 +91,7 @@ pub fn detect_and_parse(text: &str, mime: &str) -> Option<ParsedStructured> {
                 kind: StructuredKind::Csv,
                 tables: vec![t],
                 prose: vec![],
+                unlocated: 0,
             });
         }
     }
@@ -99,6 +104,7 @@ pub fn detect_and_parse(text: &str, mime: &str) -> Option<ParsedStructured> {
                 kind: StructuredKind::Csv,
                 tables: vec![t],
                 prose: vec![],
+                unlocated: 0,
             });
         }
     }
@@ -179,6 +185,7 @@ pub fn table_warning(text: &str, mime: &str) -> Option<String> {
         jsonl_warning(text, mime),
         csv_warning(text, mime),
         nested_warning(text, mime),
+        unlocated_warning(text, mime),
     ]
     .into_iter()
     .flatten()
@@ -221,6 +228,17 @@ pub fn csv_warning(text: &str, mime: &str) -> Option<String> {
     let is_csv = !looks_like_prose(text, &table)
         && detect_and_parse(text, mime).is_some_and(|p| p.kind == StructuredKind::Csv);
     is_csv.then_some(warning)
+}
+
+/// JSON and YAML values that no cell holds because their text was not found as read.
+fn unlocated_warning(text: &str, mime: &str) -> Option<String> {
+    let n = detect_and_parse(text, mime)?.unlocated;
+    (n > 0).then(|| {
+        format!(
+            "table: {n} value{} not read: written with an escape or in another number form, so no source position was found",
+            if n == 1 { "" } else { "s" }
+        )
+    })
 }
 
 /// Counts, per dotted path, the arrays inside table rows and the nested values beside the
@@ -351,6 +369,7 @@ pub fn parse_json(text: &str) -> Option<ParsedStructured> {
     let root: Value = serde_json::from_str(text).ok()?;
     let chars: Vec<char> = text.chars().collect();
     let mut tables = Vec::new();
+    let unlocated = std::cell::Cell::new(0usize);
 
     let build =
         |context: &[(String, Value)], items: &[Value], cursor: &mut usize| -> Option<Table> {
@@ -410,6 +429,8 @@ pub fn parse_json(text: &str) -> Option<ParsedStructured> {
                             char_start: a,
                             char_end: b,
                         });
+                    } else if !s.trim().is_empty() {
+                        unlocated.set(unlocated.get() + 1);
                     }
                 }
                 *cursor = row_end;
@@ -435,8 +456,14 @@ pub fn parse_json(text: &str) -> Option<ParsedStructured> {
                 .filter(|(_, v)| scalar_text(v).is_some())
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
-            for (_, v) in map.iter() {
+            // serde_json walks keys sorted, not in the order they are written: each
+            // array is read from where its own key is written, so a sibling array written
+            // later (`customers` after `orders`) does not leave the cursor past the rows
+            // of one written earlier.
+            let keys = top_key_offsets(&chars, KeyStyle::Json);
+            for (k, v) in map.iter() {
                 if let Value::Array(items) = v {
+                    cursor = keys.get(k.as_str()).copied().unwrap_or(0);
                     if let Some(t) = build(&context, items, &mut cursor) {
                         tables.push(t);
                     }
@@ -454,6 +481,7 @@ pub fn parse_json(text: &str) -> Option<ParsedStructured> {
         kind: StructuredKind::Json,
         tables,
         prose: vec![],
+        unlocated: unlocated.get(),
     })
 }
 
@@ -566,6 +594,7 @@ pub fn parse_jsonl(text: &str) -> Option<ParsedStructured> {
     }
     Some(ParsedStructured {
         kind: StructuredKind::Jsonl,
+        unlocated: 0,
         tables: vec![Table {
             headers,
             rows,
@@ -573,6 +602,72 @@ pub fn parse_jsonl(text: &str) -> Option<ParsedStructured> {
         }],
         prose: vec![],
     })
+}
+
+#[derive(Clone, Copy)]
+enum KeyStyle {
+    Json,
+    Yaml,
+}
+
+/// Char offset just after each key of the top-level mapping (where it is first written).
+/// JSON keys are found by a scan that skips strings and nested values; YAML keys are the
+/// unindented `key:` lines.
+fn top_key_offsets(chars: &[char], style: KeyStyle) -> std::collections::HashMap<String, usize> {
+    let mut out = std::collections::HashMap::new();
+    match style {
+        KeyStyle::Json => {
+            let (mut depth, mut i) = (0usize, 0usize);
+            while i < chars.len() {
+                match chars[i] {
+                    '{' | '[' => depth += 1,
+                    '}' | ']' => depth = depth.saturating_sub(1),
+                    '"' => {
+                        let start = i;
+                        i += 1;
+                        while i < chars.len() && chars[i] != '"' {
+                            if chars[i] == '\\' {
+                                i += 1;
+                            }
+                            i += 1;
+                        }
+                        if depth == 1 {
+                            let quoted: String =
+                                chars[start..(i + 1).min(chars.len())].iter().collect();
+                            let mut j = i + 1;
+                            while j < chars.len() && chars[j].is_whitespace() {
+                                j += 1;
+                            }
+                            if chars.get(j) == Some(&':') {
+                                if let Ok(k) = serde_json::from_str::<String>(&quoted) {
+                                    out.entry(k).or_insert(j + 1);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+        }
+        KeyStyle::Yaml => {
+            let mut at = 0usize;
+            let text: String = chars.iter().collect();
+            for line in text.split('\n') {
+                let n = line.chars().count();
+                let first = line.chars().next();
+                if !matches!(first, None | Some(' ' | '\t' | '-' | '#' | '%')) {
+                    if let Some((k, _)) = line.split_once(':') {
+                        let after = at + k.chars().count() + 1;
+                        let k = k.trim().trim_matches(|c| c == '"' || c == '\'');
+                        out.entry(k.to_string()).or_insert(after);
+                    }
+                }
+                at += n + 1;
+            }
+        }
+    }
+    out
 }
 
 fn locate_raw(chars: &[char], needle: &str, from: usize) -> Option<(usize, usize)> {
@@ -595,6 +690,7 @@ pub fn parse_yaml(text: &str) -> Option<ParsedStructured> {
     let root: Value = serde_yaml::from_str(text).ok()?;
     let chars: Vec<char> = text.chars().collect();
     let mut tables = Vec::new();
+    let unlocated = std::cell::Cell::new(0usize);
 
     let build =
         |context: &[(String, Value)], items: &[Value], cursor: &mut usize| -> Option<Table> {
@@ -617,9 +713,6 @@ pub fn parse_yaml(text: &str) -> Option<ParsedStructured> {
             };
             let ctx_n = context.len();
             headers[ctx_n..].sort_by_key(|k| first_at(k));
-            if headers.len() < 2 {
-                return None;
-            }
             let ctx_cells: Vec<Option<Cell>> = context
                 .iter()
                 .map(|(_, v)| {
@@ -652,6 +745,8 @@ pub fn parse_yaml(text: &str) -> Option<ParsedStructured> {
                             char_start: a,
                             char_end: b,
                         });
+                    } else if !s.trim().is_empty() {
+                        unlocated.set(unlocated.get() + 1);
                     }
                 }
                 *cursor = row_end;
@@ -667,7 +762,7 @@ pub fn parse_yaml(text: &str) -> Option<ParsedStructured> {
     let mut cursor = 0usize;
     match &root {
         Value::Array(items) => {
-            if let Some(t) = build(&[], items, &mut cursor) {
+            if let Some(t) = build(&[], items, &mut cursor).filter(|t| t.headers.len() >= 2) {
                 tables.push(t);
             }
         }
@@ -677,12 +772,20 @@ pub fn parse_yaml(text: &str) -> Option<ParsedStructured> {
                 .filter(|(_, v)| scalar_text(v).is_some())
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect();
-            for (_, v) in map.iter() {
+            // As in JSON: each array is read from where its own key is written.
+            let keys = top_key_offsets(&chars, KeyStyle::Yaml);
+            for (k, v) in map.iter() {
                 if let Value::Array(items) = v {
+                    cursor = keys.get(k.as_str()).copied().unwrap_or(0);
                     if let Some(t) = build(&context, items, &mut cursor) {
                         tables.push(t);
                     }
                 }
+            }
+            // A one-column array is a table only beside a wider one (`customers: [{email: ..}]`
+            // next to `orders`), so its rows are not lost.
+            if tables.iter().all(|t: &Table| t.headers.len() < 2) {
+                tables.clear();
             }
             // A single record (`name: ...\nrole: ...`) is a one-row table, as in JSON.
             if tables.is_empty() && context.len() >= 2 {
@@ -697,6 +800,7 @@ pub fn parse_yaml(text: &str) -> Option<ParsedStructured> {
         kind: StructuredKind::Yaml,
         tables,
         prose: vec![],
+        unlocated: unlocated.get(),
     })
 }
 
@@ -931,6 +1035,7 @@ pub fn parse_markdown(text: &str) -> Option<ParsedStructured> {
         kind: StructuredKind::Markdown,
         tables,
         prose: s.prose,
+        unlocated: 0,
     })
 }
 

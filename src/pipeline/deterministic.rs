@@ -5,11 +5,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::json;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::ir::{
     resolve_held_ends, Entity, ExtractionMeta, HeldEnds, HeldFact, HeldReason, Modality,
-    OntologyIR, ProposedEntityType, ProposedExtensions, ProposedRelationType, Relation,
+    OntologyIR, ProposedEntityType, ProposedExtensions, ProposedRelationType, Provenance, Relation,
     SourceMetadata,
 };
 use crate::pipeline::validator::validate_graph;
@@ -105,6 +105,410 @@ fn schema_relation<'a>(
                     .all(|req| endpoint_matches(schema, dst, req))
         })
         .map(|r| r.name.as_str())
+}
+
+/// The schema relations an edge from a `src` entity to a `dst` entity can stand for,
+/// each with `true` when the schema declares it the other way (`dst` -> `src`). Endpoints
+/// match through synonyms and inheritance, as [`schema_relation`] does.
+fn fitting_relations<'a>(schema: &'a OntologySchema, src: &str, dst: &str) -> Vec<(&'a str, bool)> {
+    let fits = |r: &RelationTypeDef, a: &str, b: &str| {
+        schema
+            .relation_source_types(&r.name)
+            .into_iter()
+            .all(|req| endpoint_matches(schema, a, req))
+            && schema
+                .relation_target_types(&r.name)
+                .into_iter()
+                .all(|req| endpoint_matches(schema, b, req))
+    };
+    let mut out = Vec::new();
+    for r in &schema.relation_types {
+        if fits(r, src, dst) {
+            out.push((r.name.as_str(), false));
+        }
+        // An edge between two entities of one type fits both ways: its direction is not
+        // known, so it counts as two candidates and is never mapped.
+        if fits(r, dst, src) {
+            out.push((r.name.as_str(), true));
+        }
+    }
+    out
+}
+
+/// Case, spacing and punctuation folded away.
+fn fold(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A type's name and synonyms, folded.
+fn type_names(d: &EntityTypeDef) -> impl Iterator<Item = String> + '_ {
+    std::iter::once(&d.name).chain(&d.synonyms).map(|n| fold(n))
+}
+
+fn type_def<'a>(schema: &'a OntologySchema, name: &str) -> Option<&'a EntityTypeDef> {
+    schema.entity_types.iter().find(|d| d.name == name)
+}
+
+/// True when the nested-document reader named the edge after its target's type only:
+/// `HAS_ORDER` for `orders` inside a customer, `CUSTOMER` for a `customer` field. Such a
+/// name says that the two objects are joined, not how. `APPROVED_BY` says how, so it is
+/// never renamed.
+fn names_only_its_target(schema: &OntologySchema, edge: &str, target: &str) -> bool {
+    let edge = fold(edge);
+    let edge = edge.strip_prefix("has").unwrap_or(&edge);
+    type_def(schema, target).is_some_and(|d| type_names(d).any(|n| n == edge))
+}
+
+/// What a nested edge of one name between two types becomes under the schema.
+enum EdgeFit {
+    AsRead,
+    Relation { name: String, reversed: bool },
+    Several(String),
+}
+
+fn edge_fit(schema: &OntologySchema, edge: &str, st: &str, tt: &str) -> EdgeFit {
+    if type_def(schema, st).is_none()
+        || schema_relation(schema, edge, st, tt).is_some()
+        || !names_only_its_target(schema, edge, tt)
+    {
+        return EdgeFit::AsRead;
+    }
+    match fitting_relations(schema, st, tt).as_slice() {
+        [] => EdgeFit::AsRead,
+        [(name, reversed)] => EdgeFit::Relation {
+            name: name.to_string(),
+            reversed: *reversed,
+        },
+        several => EdgeFit::Several(
+            several
+                .iter()
+                .map(|(n, rev)| format!("{n}{}", if *rev { " (reversed)" } else { "" }))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    }
+}
+
+/// Maps the nesting edges of a document ([`names_only_its_target`]) to the schema relation
+/// that joins their two endpoint types when exactly one does, turned around when the
+/// schema declares it the other way (`Order -PLACED_BY-> Customer`). With several
+/// candidates the edge is left as read and a returned `meta.warnings` line names them.
+fn map_nesting_edges(
+    schema: &OntologySchema,
+    entities: &[Entity],
+    relations: &mut Vec<Relation>,
+) -> Vec<String> {
+    let types: HashMap<&str, &str> = entities
+        .iter()
+        .map(|e| (e.id.as_str(), e.entity_type.as_str()))
+        .collect();
+    // Each (edge name, source type, target type) is looked up in the schema once.
+    let mut fits: BTreeMap<(String, &str, &str), (EdgeFit, usize)> = BTreeMap::new();
+    for r in relations.iter_mut() {
+        let (Some(&st), Some(&tt)) = (
+            types.get(r.source_id.as_str()),
+            types.get(r.target_id.as_str()),
+        ) else {
+            continue;
+        };
+        let (fit, n) = fits
+            .entry((r.relation_type.clone(), st, tt))
+            .or_insert_with_key(|(edge, st, tt)| (edge_fit(schema, edge, st, tt), 0));
+        *n += 1;
+        if let EdgeFit::Relation { name, reversed } = fit {
+            r.relation_type.clone_from(name);
+            if *reversed {
+                std::mem::swap(&mut r.source_id, &mut r.target_id);
+            }
+            r.id = crate::ir::stable_relation_id(name, &r.source_id, &r.target_id);
+        }
+    }
+    let mut notes = Vec::new();
+    let mut mapped = false;
+    for ((edge, st, tt), (fit, n)) in fits {
+        match fit {
+            EdgeFit::AsRead => {}
+            EdgeFit::Relation { name, reversed } => {
+                mapped = true;
+                info!(edge, source_type = st, target_type = tt, relation = %name, reversed, count = n, "nesting edge mapped to the schema relation joining its endpoint types");
+            }
+            EdgeFit::Several(names) => {
+                let w = format!(
+                    "{n} {edge} edge(s) from {st} to {tt} fit several schema relations ({names}); left as read"
+                );
+                warn!("{w}");
+                notes.push(w);
+            }
+        }
+    }
+    if mapped {
+        // An order inside a customer that also names that customer states one relation twice.
+        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut out: Vec<Relation> = Vec::with_capacity(relations.len());
+        for r in relations.drain(..) {
+            match at.get(&r.id) {
+                Some(&i) => out[i].provenance.extend(r.provenance),
+                None => {
+                    at.insert(r.id.clone(), out.len());
+                    out.push(r);
+                }
+            }
+        }
+        *relations = out;
+    }
+    notes
+}
+
+/// The text of a scalar a reference can hold.
+fn scalar_key(v: &serde_json::Value) -> Option<String> {
+    let t = match v {
+        serde_json::Value::String(s) => crate::ir::identity::normalize(s),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => return None,
+    };
+    (!t.is_empty()).then_some(t)
+}
+
+/// An undeclared field that names another schema type (`customer`, `customer_id`) and
+/// holds the key or name of exactly one entity of that type becomes the schema relation
+/// joining the two types, when exactly one does, as a record table's reference column
+/// does. The field leaves the entity; the relation cites its value.
+fn link_reference_fields(
+    schema: &OntologySchema,
+    entities: &mut [Entity],
+    relations: &mut Vec<Relation>,
+) {
+    let defs: HashMap<&str, &EntityTypeDef> = schema
+        .entity_types
+        .iter()
+        .map(|d| (d.name.as_str(), d))
+        .collect();
+    let mut by_name: HashMap<String, &str> = HashMap::new();
+    for d in &schema.entity_types {
+        for n in type_names(d) {
+            by_name.entry(n).or_insert(&d.name);
+        }
+    }
+    let target_type = |field: &str| -> Option<&str> {
+        let f = fold(field);
+        by_name.get(&f).copied().or_else(|| {
+            ["id", "ref", "key"]
+                .iter()
+                .find_map(|s| by_name.get(f.strip_suffix(s)?).copied())
+        })
+    };
+    let mut fields: Vec<(usize, String, &str, String)> = Vec::new();
+    for (i, e) in entities.iter().enumerate() {
+        let Some(def) = defs.get(e.entity_type.as_str()) else {
+            continue;
+        };
+        for (k, v) in &e.properties {
+            if k == "name" || def.properties.contains_key(k) || def.keys.contains(k) {
+                continue;
+            }
+            if let (Some(ty), Some(text)) = (target_type(k), scalar_key(v)) {
+                fields.push((i, k.clone(), ty, text));
+            }
+        }
+    }
+    if fields.is_empty() {
+        return;
+    }
+    let mut index: HashMap<(&str, String), Vec<usize>> = HashMap::new();
+    for (i, e) in entities.iter().enumerate() {
+        let Some((ty, def)) = defs.get_key_value(e.entity_type.as_str()) else {
+            continue;
+        };
+        // One part of a composite key does not identify an entity.
+        let key = match def.keys.as_slice() {
+            [k] => e.properties.get(k).and_then(scalar_key),
+            _ => None,
+        };
+        let name = e.properties.get("name").and_then(scalar_key);
+        let same = key == name;
+        for v in key.into_iter().chain(name.filter(|_| !same)) {
+            index.entry((*ty, v)).or_default().push(i);
+        }
+    }
+    let mut seen: HashSet<String> = relations.iter().map(|r| r.id.clone()).collect();
+    let mut linked = 0usize;
+    for (i, field, ty, text) in fields {
+        let Some(&[j]) = index.get(&(ty, text)).map(Vec::as_slice) else {
+            continue;
+        };
+        let [(name, reversed)] = fitting_relations(schema, &entities[i].entity_type, ty)[..] else {
+            continue;
+        };
+        if i == j {
+            continue;
+        }
+        let (s, t) = if reversed { (j, i) } else { (i, j) };
+        let (src, dst) = (entities[s].id.clone(), entities[t].id.clone());
+        let Some(value) = entities[i].properties.remove(&field) else {
+            continue;
+        };
+        linked += 1;
+        let id = crate::ir::stable_relation_id(name, &src, &dst);
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        relations.push(Relation {
+            roles: Default::default(),
+            lineage: None,
+            status: None,
+            retracted_reason: None,
+            id,
+            relation_type: name.to_string(),
+            source_id: src,
+            target_id: dst,
+            properties: Default::default(),
+            provenance: value_evidence(&entities[i], &field, &value)
+                .into_iter()
+                .collect(),
+            confidence: Some(1.0),
+        });
+    }
+    if linked > 0 {
+        info!(
+            fields = linked,
+            "reference fields linked by the schema relation joining their types"
+        );
+    }
+}
+
+/// The evidence of one property of a nested object: the one at the field's own path, else
+/// the one that is the value, else the object's first.
+pub(crate) fn value_evidence(
+    e: &Entity,
+    field: &str,
+    value: &serde_json::Value,
+) -> Option<Provenance> {
+    let text = value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_string);
+    let path = fold(field);
+    let at_path = |p: &&Provenance| {
+        p.doc
+            .pointer
+            .as_deref()
+            .and_then(|x| x.rsplit('/').next())
+            .is_some_and(|last| fold(last) == path)
+    };
+    e.provenance
+        .iter()
+        .find(at_path)
+        .or_else(|| {
+            e.provenance
+                .iter()
+                .find(|p| p.evidence.as_deref() == Some(text.as_str()))
+        })
+        .or(e.provenance.first())
+        .cloned()
+}
+
+/// The root element around an XML list (`<customers>` around `<customer>`) reads as one
+/// more Customer that holds nothing. When the caller's schema has the type, that element
+/// is the list and not a record: it goes, with its edges to the records.
+fn drop_list_root(
+    schema: &OntologySchema,
+    entities: &mut Vec<Entity>,
+    relations: &mut Vec<Relation>,
+) {
+    // The root object is the first one read.
+    let Some(root) = entities.first() else {
+        return;
+    };
+    let Some(def) = type_def(schema, &root.entity_type) else {
+        return;
+    };
+    let Some(element) = root
+        .provenance
+        .first()
+        .and_then(|p| p.doc.pointer.as_deref())
+        .and_then(|p| p.strip_prefix('/'))
+        .filter(|p| !p.is_empty() && !p.contains('/'))
+    else {
+        return;
+    };
+    let named_as_type = type_names(def).any(|n| n == fold(element));
+    if named_as_type || root.properties.keys().any(|k| k != "name") {
+        return;
+    }
+    let types: HashMap<&str, &str> = entities
+        .iter()
+        .map(|e| (e.id.as_str(), e.entity_type.as_str()))
+        .collect();
+    let mut edges = relations
+        .iter()
+        .filter(|r| r.source_id == root.id || r.target_id == root.id)
+        .peekable();
+    if edges.peek().is_none()
+        || !edges.all(|r| types.get(r.target_id.as_str()) == Some(&def.name.as_str()))
+    {
+        return;
+    }
+    info!(element, entity_type = %def.name, "root element is a list of records, not a record");
+    let id = entities.remove(0).id;
+    relations.retain(|r| r.source_id != id && r.target_id != id);
+}
+
+/// Fits the edges of a nested document to the caller's schema, once its entity types are
+/// the schema's. Returns `meta.warnings` lines.
+fn fit_nested(
+    schema: &OntologySchema,
+    entities: &mut Vec<Entity>,
+    relations: &mut Vec<Relation>,
+) -> Vec<String> {
+    drop_list_root(schema, entities, relations);
+    let notes = map_nesting_edges(schema, entities, relations);
+    link_reference_fields(schema, entities, relations);
+    notes
+}
+
+/// In strict mode, a `name` the nested-document reader made up for an object that has
+/// none (`Order 1`, `Order O-1`: its type and a counter or id) is not a fact: it leaves
+/// the entity unless the schema declares `name` or the entity's own evidence holds it.
+/// Names other readers build from the source (a code symbol's qualified path) stay.
+fn drop_synthesized_names(schema: &OntologySchema, entities: &mut [Entity]) {
+    let mut dropped = 0usize;
+    for e in entities.iter_mut() {
+        let Some(def) = schema.entity_types.iter().find(|d| d.name == e.entity_type) else {
+            continue;
+        };
+        if def.properties.contains_key("name") || def.keys.iter().any(|k| k == "name") {
+            continue;
+        }
+        let Some(name) = e.properties.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let made_up = std::iter::once(&def.name)
+            .chain(def.synonyms.iter())
+            .any(|t| {
+                name.get(..t.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(t))
+                    && name[t.len()..].starts_with(' ')
+            });
+        if !made_up {
+            continue;
+        }
+        let quoted = e
+            .provenance
+            .iter()
+            .any(|p| p.evidence.as_deref().is_some_and(|ev| ev.contains(name)));
+        if !quoted {
+            e.properties.remove("name");
+            dropped += 1;
+        }
+    }
+    if dropped > 0 {
+        debug!(
+            entities = dropped,
+            "made-up display names left out in strict mode"
+        );
+    }
 }
 
 fn rel_label(entities: &[Entity], r: &Relation) -> String {
@@ -292,6 +696,7 @@ pub fn prebuilt_ir(
     let (mut entities, mut relations) = (p.entities, p.relations);
     let (induced, mut notes) = (p.schema, p.notes);
     let (passages, source_kind, original) = (p.passages, p.source_kind, p.original);
+    let nested = p.nested;
     let (before_e, before_r) = (entities.len(), relations.len());
     let mut ext = ProposedExtensions::default();
     let mut held: Vec<HeldFact> = p.held;
@@ -315,6 +720,9 @@ pub fn prebuilt_ir(
                 }
             }
             entities = kept_entities;
+            if nested {
+                notes.extend(fit_nested(&schema, &mut entities, &mut relations));
+            }
 
             let kept: BTreeMap<&str, &str> = entities
                 .iter()
@@ -364,6 +772,9 @@ pub fn prebuilt_ir(
                     if let Some(t) = schema_entity(&schema, &e.entity_type) {
                         e.entity_type = t.to_string();
                     }
+                }
+                if nested && mode == SchemaMode::Hybrid {
+                    notes.extend(fit_nested(&schema, &mut entities, &mut relations));
                 }
             }
             // Borrowed, not copied: a table gives one entity per row.
@@ -448,6 +859,19 @@ pub fn prebuilt_ir(
 
     if user_schema.is_some() {
         notes.extend(apply_declared_units(&schema, &mut entities, &mut held));
+    }
+    if nested
+        && user_schema.is_some()
+        && matches!(options.schema_mode, SchemaMode::Strict | SchemaMode::Hybrid)
+    {
+        notes.extend(crate::pipeline::schema_driven::type_prebuilt_entities(
+            &schema,
+            &mut entities,
+            &mut held,
+        ));
+        if options.schema_mode == SchemaMode::Strict {
+            drop_synthesized_names(&schema, &mut entities);
+        }
     }
 
     // Enforce schema constraints via `validate_graph` in Strict and Hybrid modes when a
