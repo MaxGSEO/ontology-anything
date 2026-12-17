@@ -94,7 +94,12 @@ const RDFXML: &str = r#"<?xml version="1.0"?>
 fn nquads() -> String {
     NTRIPLES
         .lines()
-        .map(|l| format!("{} <http://example.org/people> .\n", l.trim_end_matches(" .")))
+        .map(|l| {
+            format!(
+                "{} <http://example.org/people> .\n",
+                l.trim_end_matches(" .")
+            )
+        })
         .collect()
 }
 
@@ -146,14 +151,20 @@ fn count(items: &[Value], ty: &str) -> usize {
 fn warnings(doc: &Value) -> Vec<String> {
     doc["meta"]["warnings"]
         .as_array()
-        .map(|w| w.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .map(|w| {
+            w.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 /// True when every provenance of the fact names a line or a pointer.
 fn located(fact: &Value) -> bool {
     let p = fact["provenance"].as_array().unwrap();
-    !p.is_empty() && p.iter().all(|p| p["line"].is_u64() || p["pointer"].is_string())
+    !p.is_empty()
+        && p.iter()
+            .all(|p| p["line"].is_u64() || p["pointer"].is_string())
 }
 
 fn cli(args: &[&str]) -> std::process::Output {
@@ -189,8 +200,14 @@ async fn five_syntaxes_read_as_the_same_located_graph() {
             .iter()
             .find(|e| e["properties"]["name"] == "Alice Kim")
             .unwrap_or_else(|| panic!("{name}: no Alice Kim"));
-        assert_eq!(alice["properties"]["iri"], "http://example.org/alice", "{name}");
-        assert_eq!(alice["properties"]["age"], 31, "{name}: xsd:integer is a number");
+        assert_eq!(
+            alice["properties"]["iri"], "http://example.org/alice",
+            "{name}"
+        );
+        assert_eq!(
+            alice["properties"]["age"], 31,
+            "{name}: xsd:integer is a number"
+        );
         // The KNOWS relation links the two people by their ids.
         let knows = rs.iter().find(|r| r["type"] == "KNOWS").unwrap();
         assert_eq!(knows["source_id"], alice["id"], "{name}");
@@ -209,9 +226,15 @@ async fn each_syntax_cites_its_own_kind_of_location() {
     assert_eq!(bob["provenance"][0]["line"], 10, "{bob:#}");
 
     let doc = offline(&nquads(), "people.nq").await;
-    let knows = relations(&doc).iter().find(|r| r["type"] == "KNOWS").unwrap();
+    let knows = relations(&doc)
+        .iter()
+        .find(|r| r["type"] == "KNOWS")
+        .unwrap();
     assert_eq!(knows["provenance"][0]["line"], 4, "{knows:#}");
-    assert_eq!(knows["provenance"][0]["section"], "http://example.org/people");
+    assert_eq!(
+        knows["provenance"][0]["section"],
+        "http://example.org/people"
+    );
 
     let doc = offline(JSONLD, "people.jsonld").await;
     let bob = entities(&doc)
@@ -235,7 +258,12 @@ async fn each_syntax_cites_its_own_kind_of_location() {
 async fn json_ld_keywords_never_become_types() {
     let doc = offline(JSONLD, "p.jsonld").await;
     for bogus in ["Context", "Graph", "Know", "Id", "Type"] {
-        assert_eq!(count(entities(&doc), bogus), 0, "{bogus}: {:#?}", entities(&doc));
+        assert_eq!(
+            count(entities(&doc), bogus),
+            0,
+            "{bogus}: {:#?}",
+            entities(&doc)
+        );
     }
     // A `.json` upload with `@context` is JSON-LD too, not a nested JSON tree.
     let doc = offline(JSONLD, "p.json").await;
@@ -253,7 +281,11 @@ fn own_turtle_and_json_ld_output_reads_back_to_the_same_graph() {
     )
     .unwrap();
     let graph = cli(&["extract", csv.to_str().unwrap(), "--offline"]);
-    assert!(graph.status.success(), "{}", String::from_utf8_lossy(&graph.stderr));
+    assert!(
+        graph.status.success(),
+        "{}",
+        String::from_utf8_lossy(&graph.stderr)
+    );
     let graph: Value = serde_json::from_slice(&graph.stdout).unwrap();
     let ids = |doc: &Value| -> Vec<String> {
         let mut v: Vec<String> = entities(doc)
@@ -266,15 +298,35 @@ fn own_turtle_and_json_ld_output_reads_back_to_the_same_graph() {
     assert!(!relations(&graph).is_empty());
     for (format, ext) in [("turtle", "ttl"), ("json_ld", "jsonld")] {
         let out = cli(&["extract", csv.to_str().unwrap(), "--offline", "-f", format]);
-        assert!(out.status.success(), "{format}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{format}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let file = dir.path().join(format!("team.{ext}"));
         std::fs::write(&file, &out.stdout).unwrap();
         let back = cli(&["extract", file.to_str().unwrap(), "--offline"]);
-        assert!(back.status.success(), "{format}: {}", String::from_utf8_lossy(&back.stderr));
+        assert!(
+            back.status.success(),
+            "{format}: {}",
+            String::from_utf8_lossy(&back.stderr)
+        );
         let back: Value = serde_json::from_slice(&back.stdout).unwrap();
-        assert_eq!(entities(&back).len(), entities(&graph).len(), "{format}: {back:#}");
-        assert_eq!(relations(&back).len(), relations(&graph).len(), "{format}: {back:#}");
-        assert_eq!(ids(&back), ids(&graph), "{format}: entity ids survive the round trip");
+        assert_eq!(
+            entities(&back).len(),
+            entities(&graph).len(),
+            "{format}: {back:#}"
+        );
+        assert_eq!(
+            relations(&back).len(),
+            relations(&graph).len(),
+            "{format}: {back:#}"
+        );
+        assert_eq!(
+            ids(&back),
+            ids(&graph),
+            "{format}: entity ids survive the round trip"
+        );
     }
 }
 
@@ -297,16 +349,29 @@ async fn a_broken_line_is_skipped_and_named() {
     let ttl = TURTLE.replace("foaf:name \"Bob Lee\" .", "foaf:name \"Bob Lee .");
     let doc = offline(&ttl, "broken.ttl").await;
     assert_eq!(count(entities(&doc), "Organization"), 1, "{doc:#}");
-    assert!(warnings(&doc).iter().any(|w| w.contains("line 11")), "{:?}", warnings(&doc));
+    assert!(
+        warnings(&doc).iter().any(|w| w.contains("line 11")),
+        "{:?}",
+        warnings(&doc)
+    );
 }
 
 #[tokio::test]
 async fn empty_and_binary_files_fail_without_a_panic() {
     for (name, data) in [
         ("empty.ttl", Vec::new()),
-        ("junk.nt", vec![0u8, 159, 146, 150, 0, 1, 2, 3, 255, 254, 0, 0, 7]),
-        ("junk.jsonld", b"{\"@context\": {\"ex\": \"http://e/\"}, \"@graph\": [".to_vec()),
-        ("junk.ttl", b"@prefix ex: <http://e/> .\nex:a ex:p \"open\n".to_vec()),
+        (
+            "junk.nt",
+            vec![0u8, 159, 146, 150, 0, 1, 2, 3, 255, 254, 0, 0, 7],
+        ),
+        (
+            "junk.jsonld",
+            b"{\"@context\": {\"ex\": \"http://e/\"}, \"@graph\": [".to_vec(),
+        ),
+        (
+            "junk.ttl",
+            b"@prefix ex: <http://e/> .\nex:a ex:p \"open\n".to_vec(),
+        ),
     ] {
         let err = try_extract(&data, name, None)
             .await
@@ -342,7 +407,8 @@ async fn strict_schema_holds_what_does_not_fit_with_a_reason() {
         .unwrap_or_else(|| panic!("Organization held: {held:#?}"));
     assert!(org["reason"].is_string(), "{org:#}");
     assert!(
-        held.iter().any(|h| h["type"] == "WORKS_FOR" || h["fact_type"] == "WORKS_FOR"),
+        held.iter()
+            .any(|h| h["type"] == "WORKS_FOR" || h["fact_type"] == "WORKS_FOR"),
         "WORKS_FOR held: {held:#?}"
     );
 }
@@ -378,13 +444,19 @@ async fn post(app: &axum::Router, filename: &str, ct: &str, data: &[u8]) -> (Sta
     let req = Request::builder()
         .method("POST")
         .uri("/v1/ontology/extract")
-        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
         .body(Body::from(multipart(boundary, filename, ct, data)))
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status();
     let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 #[tokio::test]
@@ -393,7 +465,11 @@ async fn http_upload_gives_what_the_cli_gives() {
     let path = dir.path().join("people.ttl");
     std::fs::write(&path, TURTLE).unwrap();
     let out = cli(&["extract", path.to_str().unwrap(), "--offline"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let from_cli: Value = serde_json::from_slice(&out.stdout).unwrap();
 
     let app = http::router(engine());
@@ -404,11 +480,23 @@ async fn http_upload_gives_what_the_cli_gives() {
     assert_eq!(count(relations(&from_http), "KNOWS"), 1);
 
     // An upload with no type of its own is still known by its content.
-    let (status, doc) = post(&app, "upload", "application/octet-stream", NTRIPLES.as_bytes()).await;
+    let (status, doc) = post(
+        &app,
+        "upload",
+        "application/octet-stream",
+        NTRIPLES.as_bytes(),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{doc:#}");
     assert_eq!(entities(&doc).len(), 3, "{doc:#}");
 
-    let (status, doc) = post(&app, "junk.nt", "application/n-triples", b"\x00\x9f\x92\x96\x00\x01").await;
+    let (status, doc) = post(
+        &app,
+        "junk.nt",
+        "application/n-triples",
+        b"\x00\x9f\x92\x96\x00\x01",
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{doc:#}");
 }
 
@@ -424,7 +512,11 @@ ex:alice a owl:NamedIndividual , ex:Person ; rdfs:label "Alice Kim"@en , "앨리
     let doc = offline(ttl, "onto.ttl").await;
     let es = entities(&doc);
     assert_eq!(count(es, "Person"), 1, "{es:#?}");
-    assert_eq!(count(es, "Resource"), 1, "an untyped target keeps its relation: {es:#?}");
+    assert_eq!(
+        count(es, "Resource"),
+        1,
+        "an untyped target keeps its relation: {es:#?}"
+    );
     assert_eq!(es.len(), 2, "classes and properties are not facts: {es:#?}");
     let alice = es.iter().find(|e| e["type"] == "Person").unwrap();
     assert_eq!(alice["properties"]["name"], "Alice Kim");

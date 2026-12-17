@@ -45,6 +45,7 @@ fn schema() -> OntologySchema {
         keys: vec!["name".into()],
         synonyms: syn.iter().map(|s| s.to_string()).collect(),
         disjoint_with: Vec::new(),
+        partition_key: Vec::new(),
         implied_name: false,
         related_synonyms: Vec::new(),
         broad_synonyms: Vec::new(),

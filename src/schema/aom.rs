@@ -425,6 +425,7 @@ fn entity_from_columns(
         same_as: Vec::new(),
         subclass_of: None,
         disjoint_with: Vec::new(),
+        partition_key: Vec::new(),
         implied_name: false,
         related_synonyms: Vec::new(),
         broad_synonyms: Vec::new(),
@@ -721,6 +722,19 @@ fn read_constraints(schema: &mut OntologySchema, raw: Vec<(String, Value)>, unre
         if opt_str(obj.get("kind")).as_deref() == Some("foreign_key") {
             if !restore_key(schema, &owner, obj.get("params").unwrap_or(&Value::Null)) {
                 unread.add("constraints", format!("{owner}: {c}"));
+            }
+            continue;
+        }
+        // The partition key our output kept on the Term (AOM-243): back on the type.
+        if opt_str(obj.get("kind")).as_deref() == Some("partition_key") {
+            let parts = obj
+                .get("params")
+                .map(|p| str_or_list(p.get("properties")))
+                .unwrap_or_default();
+            let target = opt_str(obj.get("target")).unwrap_or_else(|| owner.clone());
+            match schema.entity_types.iter_mut().find(|e| e.name == target) {
+                Some(et) if !parts.is_empty() => et.partition_key = parts,
+                _ => unread.add("constraints", format!("{owner}: {c}")),
             }
             continue;
         }
@@ -1398,11 +1412,22 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
     relation_types.retain(|r| r.target == "*" || entity_types.iter().any(|e| e.name == r.target));
     let dangling_refs = before - relation_types.len();
     // Two entities may share an English relation name with different ends; keep the
-    // first and suffix the rest with the target so names stay unique.
+    // first and suffix the rest with the target, then the source (three tables pointing
+    // at `customers` all have `HAS_CUSTOMER`), then a number, so names stay unique.
     let mut seen: Vec<String> = Vec::new();
     for r in &mut relation_types {
         if seen.contains(&r.name) {
-            r.name = format!("{}_{}", r.name, relation_name(&r.target));
+            let base = r.name.clone();
+            let mut name = format!("{base}_{}", relation_name(&r.target));
+            if seen.contains(&name) {
+                name = format!("{base}_{}", relation_name(&r.source));
+            }
+            let mut n = 2usize;
+            while seen.contains(&name) {
+                name = format!("{base}_{n}");
+                n += 1;
+            }
+            r.name = name;
         }
         seen.push(r.name.clone());
     }

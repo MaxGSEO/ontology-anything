@@ -420,7 +420,8 @@ pub fn preprocess_structured(
         .map_err(|e| EngineError::InvalidMedia(format!("cannot read {}: {e}", kind.name())))?;
     let mut parts = Vec::new();
     if !out.graph.is_empty() {
-        let prebuilt = prebuilt_from(&out.graph);
+        let mut prebuilt = prebuilt_from(&out.graph);
+        prebuilt.schema = partitioned_schema(&out.graph, &prebuilt);
         info!(
             kind = kind.name(),
             file = file.unwrap_or(""),
@@ -459,6 +460,61 @@ pub fn preprocess_structured(
         first.title = out.title;
     }
     Ok(parts)
+}
+
+/// When a `Table` node of a SQL dump states `partition_key` (auto-ontology-mcp AOM-243),
+/// the schema of the facts' types in order of first use, the type of that table's rows
+/// carrying the key. `None` when no table is partitioned: the types are then listed as
+/// for any other deterministic result.
+fn partitioned_schema(
+    g: &oa_convert::Graph,
+    prebuilt: &Prebuilt,
+) -> Option<crate::schema::OntologySchema> {
+    let keys: std::collections::HashMap<&str, Vec<String>> = g
+        .nodes
+        .iter()
+        .filter(|n| n.kind == "Table")
+        .filter_map(|n| {
+            let parts: Vec<String> = n
+                .props
+                .get("partition_key")?
+                .as_array()?
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            (!parts.is_empty()).then_some((n.name.as_str(), parts))
+        })
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    let mut by_type: std::collections::HashMap<&str, &Vec<String>> =
+        std::collections::HashMap::new();
+    for n in g.nodes.iter().filter(|n| n.kind != "Table") {
+        if let Some(k) = n
+            .props
+            .get("table")
+            .and_then(|t| t.as_str())
+            .and_then(|t| keys.get(t))
+        {
+            by_type.entry(n.kind.as_str()).or_insert(k);
+        }
+    }
+    let mut schema = crate::schema::OntologySchema::default();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for e in &prebuilt.entities {
+        let ty = e.entity_type.as_str();
+        if seen.insert(ty) {
+            let mut def = crate::pipeline::deterministic::entity_def(ty);
+            def.partition_key = by_type.get(ty).map(|k| (*k).clone()).unwrap_or_default();
+            schema.entity_types.push(def);
+        }
+    }
+    info!(
+        partitioned = by_type.len(),
+        "partition keys of SQL tables kept on their entity types"
+    );
+    Some(schema)
 }
 
 /// Graph nodes and edges as entities and relations with stable ids.

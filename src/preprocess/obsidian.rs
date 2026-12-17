@@ -513,8 +513,11 @@ fn pieces<'a>(para: &[(u32, &'a str)], limit: usize) -> Vec<Vec<(u32, &'a str)>>
 
 /// A note's passages: one per heading section, split at paragraph boundaries above
 /// `limit` characters (auto-ontology-mcp `vaultindex.sections`).
+/// The lines under one heading (`None` before the first), each with its line number.
+type HeadingLines<'a> = (Option<String>, Vec<(u32, &'a str)>);
+
 fn sections(note: &Note, limit: usize) -> Vec<Section> {
-    let mut groups: Vec<(Option<String>, Vec<(u32, &str)>)> = vec![(None, Vec::new())];
+    let mut groups: Vec<HeadingLines> = vec![(None, Vec::new())];
     for (n, line, head, _) in scan_lines(&note.body, note.body_line) {
         match head {
             Some(h) => groups.push(((!h.is_empty()).then_some(h), Vec::new())),

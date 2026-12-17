@@ -5,6 +5,13 @@
 //! SQLite reader's, linked by their foreign keys (inline, table-level or added later by
 //! `ALTER TABLE`). Every fact cites its 1-based line and table.
 //!
+//! A partition (`CREATE TABLE c PARTITION OF p`, `ALTER TABLE p ATTACH PARTITION c`, nested
+//! ones resolved to the top table) is folded into its partitioned table, as
+//! auto-ontology-mcp AOM-243 catalogues it: no `Table` node of its own, and its rows are
+//! rows of the top table, with its columns and foreign keys. The top table's `Table` node
+//! states `partition_key`: the columns of `PARTITION BY RANGE|LIST|HASH|KEY (...)` by name,
+//! anything else (`YEAR(created)`) as its SQL text.
+//!
 //! The script is walked one statement at a time over slices of the input, so a dump is
 //! never copied whole; what cannot be read is counted and named in the graph's warnings.
 
@@ -15,7 +22,7 @@ use tracing::{debug, info};
 
 use crate::graph::{clip_chars, Graph, Node};
 use crate::sqlite::{
-    fk_relation_name, parse_create_table, parse_table_constraint, pick_row_name,
+    closing_paren, fk_relation_name, parse_create_table, parse_table_constraint, pick_row_name,
     split_top_level_commas, strip_word, table_entity_type, take_ident, unquote_ident, Constraint,
     ForeignKey, SqlVal, TableDef, MAX_ROWS_PER_TABLE, MAX_TOTAL_ROWS,
 };
@@ -739,6 +746,11 @@ struct Table {
     rows: Vec<usize>,
     /// Rows past the row limit.
     cut: usize,
+    /// The table it is a partition of (lower case), as `PARTITION OF` or `ATTACH
+    /// PARTITION` states it.
+    parent: Option<String>,
+    /// `PARTITION BY ... (key parts)`; `None` when the table states none.
+    partition_key: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -788,8 +800,26 @@ impl Reader {
             node,
             rows: Vec::new(),
             cut: 0,
+            parent: None,
+            partition_key: None,
         });
         self.tables.len() - 1
+    }
+
+    /// The partitioned table at the top of `t`'s `PARTITION OF` chain, or `t` itself.
+    fn top(&self, t: usize) -> usize {
+        let mut cur = t;
+        for _ in 0..self.tables.len() {
+            match self.tables[cur]
+                .parent
+                .as_ref()
+                .and_then(|p| self.by_name.get(p))
+            {
+                Some(&p) if p != t => cur = p,
+                _ => break,
+            }
+        }
+        cur
     }
 
     fn statement(&mut self, stmt: &str, line: u32, backslash: bool) {
@@ -804,7 +834,10 @@ impl Reader {
             ..Locator::default()
         };
         match word.as_str() {
-            "CREATE" => self.create(&strip_comments(stmt, backslash), &loc),
+            "CREATE" => self.create(
+                &strip_comments(&unwrap_partition_comment(stmt), backslash),
+                &loc,
+            ),
             "ALTER" => self.alter(stmt, &loc, backslash),
             "INSERT" | "REPLACE" => self.insert(stmt, line, backslash),
             "COPY" if is_copy_from_stdin(stmt) => {
@@ -847,8 +880,19 @@ impl Reader {
         }
         let quote = clip_chars(trimmed.lines().next().unwrap_or(trimmed).trim(), 200);
         match obj_kind.as_str() {
+            "TABLE" if word(idx + 1, "PARTITION") && word(idx + 2, "OF") => {
+                // `CREATE TABLE c PARTITION OF p FOR VALUES ...`: p's columns and keys.
+                let Some(parent) = tokens.get(idx + 3) else {
+                    return;
+                };
+                let parent = parent.split('(').next().unwrap_or(parent);
+                let parent = unquote_ident(parent.rsplit('.').next().unwrap_or(parent));
+                let t = self.ensure_table(&name, loc, &quote, true);
+                self.tables[t].parent = Some(parent.to_ascii_lowercase());
+            }
             "TABLE" => {
                 let def = parse_create_table(&name, trimmed);
+                let key = partition_by(trimmed);
                 let t = self.ensure_table(&name, loc, &quote, true);
                 let tk = self.tables[t].node.clone();
                 if !def.cols.is_empty() {
@@ -868,6 +912,9 @@ impl Reader {
                     def.pk_cols = std::mem::take(&mut table.def.pk_cols);
                 }
                 table.def = def;
+                if key.is_some() {
+                    table.partition_key = key;
+                }
             }
             "VIEW" => {
                 let vk = self.g.node(
@@ -902,6 +949,16 @@ impl Reader {
         let Some(name) = cur.path() else {
             return;
         };
+        // pg_dump: `ALTER TABLE ONLY p ATTACH PARTITION c FOR VALUES ...`.
+        if cur.kw("ATTACH") && cur.kw("PARTITION") {
+            if let Some(child) = cur.path() {
+                let quote = clip_chars(stmt.lines().next().unwrap_or(stmt).trim(), 200);
+                self.ensure_table(&name, loc, &quote, false);
+                let c = self.ensure_table(&child, loc, &quote, false);
+                self.tables[c].parent = Some(name.to_ascii_lowercase());
+            }
+            return;
+        }
         let found: Vec<Constraint> = split_top_level_commas(cur.rest())
             .iter()
             .filter_map(|clause| parse_table_constraint(strip_word(clause.trim(), "ADD")?))
@@ -1025,6 +1082,8 @@ impl Reader {
         line: u32,
         quote: &str,
     ) {
+        // A row of a partition is a row of its partitioned table, written where it was.
+        let top = self.top(t);
         let Reader {
             g,
             tables,
@@ -1034,8 +1093,20 @@ impl Reader {
             blobs,
             ..
         } = self;
-        let table = &mut tables[t];
-        let cols: &[String] = explicit.unwrap_or(&table.def.cols);
+        let written = tables[t].name.clone();
+        let (own_cols, own_pk) = (&tables[t].def.cols, &tables[t].def.pk_cols);
+        let cols: Vec<String> = match explicit {
+            Some(c) => c.to_vec(),
+            None if own_cols.is_empty() => tables[top].def.cols.clone(),
+            None => own_cols.clone(),
+        };
+        let pk = if own_pk.is_empty() {
+            tables[top].def.pk_cols.clone()
+        } else {
+            own_pk.clone()
+        };
+        let table = &mut tables[top];
+        let cols = cols.as_slice();
         if cols.is_empty() {
             no_columns.add(line);
             return;
@@ -1049,9 +1120,9 @@ impl Reader {
             return;
         }
         let seq = table.rows.len() + 1;
-        let name = pick_row_name(cols, &vals, &table.def.pk_cols, &table.ty, seq as i64);
+        let name = pick_row_name(cols, &vals, &pk, &table.ty, seq as i64);
         let loc = Locator {
-            sheet: Some(table.name.clone()),
+            sheet: Some(written.clone()),
             line: Some(line),
             ..Locator::default()
         };
@@ -1064,6 +1135,9 @@ impl Reader {
             &clip_chars(quote, MAX_ROW_QUOTE),
         );
         g.prop(&nk, "table", table.name.as_str());
+        if top != t {
+            g.prop(&nk, "partition", written);
+        }
         for (c, v) in cols.iter().zip(&vals) {
             if matches!(v, SqlVal::Blob(_)) {
                 blobs.add(line);
@@ -1080,11 +1154,83 @@ impl Reader {
         *rows += 1;
     }
 
+    /// Folds every partition into its partitioned table: its rows, foreign keys and
+    /// schema links go to the top table, and its name resolves to it. Writes the top
+    /// tables' `partition_key`. Returns the keys of the partitions' `Table` nodes, to drop
+    /// once the rows are linked.
+    fn fold_partitions(&mut self) -> Vec<String> {
+        let tops: Vec<usize> = (0..self.tables.len()).map(|t| self.top(t)).collect();
+        let mut gone = Vec::new();
+        let mut parents: Vec<usize> = Vec::new();
+        for (p, &top) in tops.iter().enumerate().filter(|(p, top)| *p != **top) {
+            let (low, rows, fks) = {
+                let part = &mut self.tables[p];
+                (
+                    part.low.clone(),
+                    std::mem::take(&mut part.rows),
+                    part.def.fks.clone(),
+                )
+            };
+            // Rows read before an `ATTACH PARTITION` that came after them.
+            for &ni in &rows {
+                let n = &mut self.g.nodes[ni];
+                n.kind = self.tables[top].ty.clone();
+                let written = n
+                    .props
+                    .insert("table".into(), Value::from(self.tables[top].name.as_str()));
+                if let Some(w) = written {
+                    n.props.insert("partition".into(), w);
+                }
+            }
+            let top_t = &mut self.tables[top];
+            top_t.rows.extend(rows);
+            for fk in fks {
+                let same = |f: &ForeignKey| {
+                    f.col.eq_ignore_ascii_case(&fk.col)
+                        && f.ref_table.eq_ignore_ascii_case(&fk.ref_table)
+                };
+                if !top_t.def.fks.iter().any(same) {
+                    top_t.def.fks.push(fk);
+                }
+            }
+            for (t, _, _) in self.schema_fks.iter_mut().filter(|(t, _, _)| *t == p) {
+                *t = top;
+            }
+            self.by_name.insert(low, top);
+            gone.push(self.tables[p].node.clone());
+            if !parents.contains(&top) {
+                parents.push(top);
+            }
+        }
+        for t in &self.tables {
+            let Some(key) = &t.partition_key else {
+                continue;
+            };
+            // MySQL `PARTITION BY KEY ()` partitions by the primary key.
+            let parts = if key.is_empty() { &t.def.pk_cols } else { key };
+            if !parts.is_empty() && !gone.contains(&t.node) {
+                self.g
+                    .prop(&t.node, "partition_key", Value::from(parts.clone()));
+            }
+        }
+        if !gone.is_empty() {
+            info!(
+                partitions = gone.len(),
+                tables = parents.len(),
+                "folded {} partition(s) into {} partitioned table(s)",
+                gone.len(),
+                parents.len()
+            );
+        }
+        gone
+    }
+
     fn finish(
         mut self,
         file: Option<&str>,
         started: std::time::Instant,
     ) -> crate::Result<Extracted> {
+        let folded = self.fold_partitions();
         let g = &mut self.g;
         // Schema-level foreign keys between `Table` nodes.
         for (t, fk, loc) in &self.schema_fks {
@@ -1242,6 +1388,9 @@ impl Reader {
             g.warn(w);
         }
 
+        if !folded.is_empty() {
+            g.remove_nodes(|k| folded.iter().any(|f| f == k));
+        }
         if let Some(f) = file.filter(|f| !f.is_empty()) {
             g.set_file(f);
         }
@@ -1268,6 +1417,77 @@ impl Reader {
             title: None,
         })
     }
+}
+
+/// mysqldump wraps a partition clause in a versioned comment (`/*!50100 PARTITION BY
+/// RANGE (year(created)) (...) */`): `stmt` with that comment opened, other comments kept.
+fn unwrap_partition_comment(stmt: &str) -> std::borrow::Cow<'_, str> {
+    let Some(at) = stmt.find("/*!") else {
+        return stmt.into();
+    };
+    let body = stmt[at + 3..].trim_start_matches(|c: char| c.is_ascii_digit());
+    if strip_word(body.trim_start(), "PARTITION").is_none() {
+        return stmt.into();
+    }
+    let start = stmt.len() - body.len();
+    let end = stmt[start..].rfind("*/").map_or(stmt.len(), |k| start + k);
+    format!(
+        "{} {} {}",
+        &stmt[..at],
+        &stmt[start..end],
+        stmt.get(end + 2..).unwrap_or("")
+    )
+    .into()
+}
+
+/// The key parts of the `PARTITION BY [LINEAR] RANGE|LIST|HASH|KEY [COLUMNS] (...)` after
+/// a `CREATE TABLE` body: a plain column by name, anything else as its SQL text. An empty
+/// list (MySQL `KEY ()`, the primary key) is `Some([])`; `None` when there is no clause.
+fn partition_by(stmt: &str) -> Option<Vec<String>> {
+    let open = stmt.find('(')?;
+    let tail = &stmt[closing_paren(stmt, open)? + 1..];
+    let mut cur = Cur::new(tail, false);
+    loop {
+        cur.ws();
+        if cur.rest().is_empty() {
+            return None;
+        }
+        if cur.kw("PARTITION") && cur.kw("BY") {
+            break;
+        }
+        // Past one word, quoted run or mark of `ENGINE=InnoDB ...` / `WITH (...)`.
+        match run_at(tail, cur.i, false) {
+            Some((end, _)) => cur.i = end,
+            // A run of word bytes ends on a character boundary; any other byte is ASCII.
+            None => {
+                cur.i += cur
+                    .rest()
+                    .bytes()
+                    .take_while(|&c| word_byte(c))
+                    .count()
+                    .max(1)
+            }
+        }
+    }
+    cur.kw("LINEAR");
+    if !["RANGE", "LIST", "HASH", "KEY"].iter().any(|k| cur.kw(k)) {
+        return None;
+    }
+    cur.kw("COLUMNS");
+    cur.ws();
+    let start = cur.i;
+    let close = closing_paren(tail, start).filter(|_| cur.peek() == Some(b'('))?;
+    Some(
+        split_top_level_commas(&tail[start + 1..close])
+            .iter()
+            .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|p| !p.is_empty())
+            .map(|p| match take_ident(&p) {
+                Some((tok, rest)) if rest.trim().is_empty() => unquote_ident(tok),
+                _ => p,
+            })
+            .collect(),
+    )
 }
 
 /// `INSERT [IGNORE] [INTO] t [(cols)] [OVERRIDING ... VALUE] VALUES`, `REPLACE INTO`,

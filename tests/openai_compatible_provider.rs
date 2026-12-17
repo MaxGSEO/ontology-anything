@@ -632,30 +632,36 @@ async fn tuned_grounded_v17_runs_llm_only_on_a_local_server() {
 fn bad_provider_entries_are_rejected_at_start() {
     let entry = ProviderEntry::openai_compatible("ollama", "http://localhost:11434/v1", "llama3.1");
 
-    let mut cfg = EngineConfig::default();
-    cfg.providers = vec![ProviderEntry {
-        kind: "anthropic".into(),
-        ..entry.clone()
-    }];
+    let cfg = EngineConfig {
+        providers: vec![ProviderEntry {
+            kind: "anthropic".into(),
+            ..entry.clone()
+        }],
+        ..EngineConfig::default()
+    };
     let err = OntologyEngine::new(cfg)
         .err()
         .expect("unknown kind")
         .to_string();
     assert!(err.contains("unknown kind 'anthropic'"), "{err}");
 
-    let mut cfg = EngineConfig::default();
-    cfg.providers = vec![entry.clone(), entry.clone()];
+    let cfg = EngineConfig {
+        providers: vec![entry.clone(), entry.clone()],
+        ..EngineConfig::default()
+    };
     let err = OntologyEngine::new(cfg)
         .err()
         .expect("duplicate")
         .to_string();
     assert!(err.contains("defined twice"), "{err}");
 
-    let mut cfg = EngineConfig::default();
-    cfg.providers = vec![ProviderEntry {
-        name: "openrouter".into(),
-        ..entry.clone()
-    }];
+    let cfg = EngineConfig {
+        providers: vec![ProviderEntry {
+            name: "openrouter".into(),
+            ..entry.clone()
+        }],
+        ..EngineConfig::default()
+    };
     assert!(OntologyEngine::new(cfg).is_err(), "built-in name reused");
 
     let mut cfg = EngineConfig::default();

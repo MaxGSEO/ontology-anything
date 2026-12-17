@@ -164,6 +164,28 @@ impl Graph {
         Some(self.edges.len() - 1)
     }
 
+    /// Drops the nodes whose key `gone` holds, with every edge that touches one.
+    pub fn remove_nodes(&mut self, gone: impl Fn(&str) -> bool) {
+        let before = self.nodes.len();
+        self.nodes.retain(|n| !gone(&n.key));
+        if self.nodes.len() == before {
+            return;
+        }
+        self.edges.retain(|e| !gone(&e.from) && !gone(&e.to));
+        self.index = self
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.key.clone(), i))
+            .collect();
+        self.edge_index = self
+            .edges
+            .iter()
+            .enumerate()
+            .map(|(i, e)| ((e.kind.clone(), e.from.clone(), e.to.clone()), i))
+            .collect();
+    }
+
     pub fn edge_prop(&mut self, i: usize, name: &str, value: impl Into<Value>) {
         if let Some(e) = self.edges.get_mut(i) {
             e.props.entry(name.to_string()).or_insert(value.into());

@@ -187,7 +187,13 @@ fn offline_bibtex_with_multilingual_authors_reads_every_person() {
         .filter(|e| e["type"] == "Person")
         .filter_map(|e| e["properties"]["name"].as_str())
         .collect();
-    for name in ["민수 김", "영희 이", "太郎 田中", "Jürgen Müller", "José Ñúñez"] {
+    for name in [
+        "민수 김",
+        "영희 이",
+        "太郎 田中",
+        "Jürgen Müller",
+        "José Ñúñez",
+    ] {
         assert!(people.contains(&name), "missing {name}: {people:?}");
     }
     let titles: Vec<&str> = doc["entities"]

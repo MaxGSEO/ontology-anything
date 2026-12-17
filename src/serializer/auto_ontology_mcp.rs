@@ -1045,6 +1045,15 @@ pub(crate) fn write(
                 }
             }));
         }
+        // A storage hint, not a rule on the facts (auto-ontology-mcp AOM-243 keeps it as
+        // `catalog_table.partition_key`); the store keeps ontology constraints as given.
+        if let Some(et) = et.filter(|et| !et.partition_key.is_empty()) {
+            entity_constraints.push(json!({
+                "kind": "partition_key",
+                "target": type_name,
+                "params": {"properties": et.partition_key},
+            }));
+        }
         if !entity_constraints.is_empty() {
             ontology.insert("constraints".into(), json!(entity_constraints));
         }

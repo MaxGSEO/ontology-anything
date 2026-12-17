@@ -21,7 +21,7 @@ use crate::schema::{
 /// `model_used` of a result no model touched.
 pub const DETERMINISTIC_MODEL: &str = "deterministic";
 
-fn entity_def(name: &str) -> EntityTypeDef {
+pub(crate) fn entity_def(name: &str) -> EntityTypeDef {
     EntityTypeDef {
         name: name.to_string(),
         description: None,
@@ -33,6 +33,7 @@ fn entity_def(name: &str) -> EntityTypeDef {
         same_as: Vec::new(),
         subclass_of: None,
         disjoint_with: Vec::new(),
+        partition_key: Vec::new(),
         implied_name: false,
         related_synonyms: Vec::new(),
         broad_synonyms: Vec::new(),
