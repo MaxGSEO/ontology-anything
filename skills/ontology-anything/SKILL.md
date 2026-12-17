@@ -33,6 +33,7 @@ ontology-anything extract inbox/ -o inbox.jsonl                   # every suppor
 ontology-anything extract inbox/ --merge -f turtle -o inbox.ttl   # merge folder files into one unified graph
 ontology-anything extract repo.tar.gz --offline                   # archives, SQLite, code, chats, calendars, contacts, maps: no model
 ontology-anything extract people.ttl --offline                    # Turtle, N-Triples, N-Quads, JSON-LD, RDF/XML: triples, no model
+ontology-anything extract graph.graphml --offline                 # GraphML, GEXF, GML, DOT, Mermaid, Neo4j CSV, node-link/Cytoscape JSON: nodes and edges, no model
 ontology-anything extract orders.csv.gz --offline                 # .gz/.zst/.bz2/.xz: read as the file inside
 ontology-anything extract orders.parquet --offline                # Parquet, Avro, Arrow/Feather: nested columns as a tree, no model
 ontology-anything extract query.txt --offline                     # pasted mysql>/psql output, ASCII box, Org, reST, fixed-width tables: no model

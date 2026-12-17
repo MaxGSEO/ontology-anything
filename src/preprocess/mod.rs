@@ -4,6 +4,8 @@ pub mod columnar;
 #[cfg(feature = "documents")]
 pub mod document;
 pub mod ffmpeg;
+#[cfg(feature = "documents")]
+pub mod graph;
 pub mod image;
 pub mod locator;
 #[cfg(feature = "documents")]
@@ -463,6 +465,9 @@ pub struct Prebuilt {
     pub source_kind: Option<String>,
     /// `source.original`: the input's path in the user's Obsidian vault.
     pub original: Option<String>,
+    /// Facts the reader withheld (a second, different value of a graph node declared
+    /// twice), kept in the result's `held`.
+    pub held: Vec<crate::ir::HeldFact>,
 }
 
 thread_local! {
@@ -626,6 +631,14 @@ fn detected_parts(
     // XML tree readers: its triples are the facts.
     if modality == Modality::Text {
         if let Some(parts) = rdf::preprocess_rdf(data, claimed_content_type, &detected_mime, file) {
+            return parts;
+        }
+        // Graph files (GraphML, GEXF, GML, DOT, Mermaid, Neo4j CSV, node-link and
+        // Cytoscape JSON) before the JSON and XML tree readers and the table reader: their
+        // nodes and edges are the facts.
+        if let Some(parts) =
+            graph::preprocess_graph(data, claimed_content_type, &detected_mime, file)
+        {
             return parts;
         }
     }

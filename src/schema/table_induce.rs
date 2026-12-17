@@ -1769,6 +1769,7 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
         passages: Vec::new(),
         source_kind: None,
         original: None,
+        held: Vec::new(),
         entities: facts.entities,
         relations: facts.relations,
         schema: Some(schema),

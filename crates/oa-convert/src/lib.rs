@@ -28,6 +28,7 @@ mod epub;
 mod feed;
 mod geo;
 pub mod graph;
+pub mod graph_file;
 mod grid;
 mod html;
 mod hwp;
