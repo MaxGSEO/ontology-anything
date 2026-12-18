@@ -402,13 +402,23 @@ fn read_json_ld(ir: &OntologyIR, v: &Value, f: &mut Facts) {
         } else {
             if let Some(label) = obj.get("rdfs:label").and_then(Value::as_str) {
                 for (key, is_rel) in [("rdfs:subClassOf", false), ("rdfs:subPropertyOf", true)] {
-                    if let Some(p) = obj
-                        .get(key)
-                        .and_then(|p| p.get("@id"))
-                        .and_then(Value::as_str)
+                    let Some(parents) = obj.get(key) else {
+                        continue;
+                    };
+                    let parents = parents
+                        .as_array()
+                        .map_or_else(|| std::slice::from_ref(parents), Vec::as_slice);
+                    for p in parents
+                        .iter()
+                        .filter_map(|p| p.get("@id").and_then(Value::as_str))
                     {
+                        let local = ctx
+                            .and_then(|c| c.get("@vocab"))
+                            .and_then(Value::as_str)
+                            .and_then(|ns| p.strip_prefix(ns))
+                            .unwrap_or_else(|| local_name(p));
                         f.links
-                            .insert((is_rel, label.to_string(), local_name(p).to_string()));
+                            .insert((is_rel, label.to_string(), local.to_string()));
                     }
                 }
             }
@@ -1536,6 +1546,24 @@ pub fn compute_loss_report(ir: &OntologyIR, format: OutputFormat, output: &Value
             constraint_count(ConstraintKind::Asymmetric),
             ["AsymmetricProperty", "\"asymmetric\""],
             "owl:AsymmetricProperty axioms",
+        ),
+        (
+            "reflexive",
+            constraint_count(ConstraintKind::Reflexive),
+            ["ReflexiveProperty", "\"reflexive\""],
+            "owl:ReflexiveProperty axioms",
+        ),
+        (
+            "self",
+            constraint_count(ConstraintKind::SelfRelation),
+            ["owl:hasSelf", "\"self\""],
+            "forward owl:hasSelf axioms",
+        ),
+        (
+            "self_rev",
+            constraint_count(ConstraintKind::SelfRev),
+            ["owl:hasSelf", "\"self_rev\""],
+            "reverse owl:hasSelf axioms",
         ),
         (
             "symmetric",

@@ -10,13 +10,52 @@ pub mod property_graph;
 mod stream;
 pub mod turtle;
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::time::Instant;
 
 use serde_json::Value;
 
 use crate::ir::{OntologyIR, Provenance};
-use crate::schema::OutputFormat;
+use crate::schema::{ConstraintKind, OntologySchema, OutputFormat};
+
+#[derive(Default)]
+struct SelfDirections {
+    forward: bool,
+    reverse: bool,
+}
+
+fn self_restrictions(schema: &OntologySchema) -> BTreeMap<&str, BTreeMap<&str, SelfDirections>> {
+    let mut classes = BTreeMap::<_, BTreeMap<_, SelfDirections>>::new();
+    for c in &schema.constraints {
+        let forward = match ConstraintKind::parse(&c.kind) {
+            Some(ConstraintKind::SelfRelation) => true,
+            Some(ConstraintKind::SelfRev) => false,
+            _ => continue,
+        };
+        if let Some(relation) = c.self_relation() {
+            let directions = classes
+                .entry(c.target.trim())
+                .or_default()
+                .entry(relation)
+                .or_default();
+            if forward {
+                directions.forward = true;
+            } else {
+                directions.reverse = true;
+            }
+        }
+    }
+    classes
+}
+
+fn relation_local(name: &str) -> String {
+    if name.starts_with(crate::schema::turtle::AUX_INVERSE_PREFIX) {
+        name.to_string()
+    } else {
+        crate::pipeline::resolver::to_snake_case(name)
+    }
+}
 
 /// Every distinct place a fact was read from (`page 3`, `00:01:05`...), in provenance order.
 pub(crate) fn fact_locators(prov: &[Provenance]) -> Vec<String> {

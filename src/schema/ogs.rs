@@ -777,6 +777,12 @@ pub fn not_imported(model: &Y) -> Vec<NotImported> {
                 Some(super::ConstraintKind::LessThan) => {
                     ("Less-than axiom", prop.unwrap_or(owner), detail(&c.target))
                 }
+                Some(super::ConstraintKind::Reflexive) => {
+                    ("Reflexive property axiom", owner, detail("reflexive"))
+                }
+                Some(super::ConstraintKind::SelfRelation | super::ConstraintKind::SelfRev) => {
+                    ("Self restriction axiom", owner, detail(&c.kind))
+                }
                 None => ("Other rule axiom", owner, detail(&c.kind)),
             };
         add(title, format!("{subject}: {text}"));

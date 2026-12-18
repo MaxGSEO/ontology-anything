@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#">
+    <owl:Class rdf:about="urn:test:Person">
+        <owl:equivalentClass>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="urn:test:knows"/>
+                <owl:hasSelf rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:hasSelf>
+            </owl:Restriction>
+        </owl:equivalentClass>
+    </owl:Class>
+    <owl:Class rdf:about="urn:test:Team">
+        <rdfs:subClassOf>
+            <owl:Restriction>
+                <owl:onProperty rdf:resource="urn:test:knows"/>
+                <owl:hasSelf rdf:datatype="http://www.w3.org/2001/XMLSchema#boolean">true</owl:hasSelf>
+            </owl:Restriction>
+        </rdfs:subClassOf>
+    </owl:Class>
+    <owl:ReflexiveProperty rdf:about="urn:test:knows"/>
+    <owl:ObjectProperty rdf:about="urn:test:invites">
+        <rdfs:domain rdf:resource="urn:test:Person"/>
+        <rdfs:range rdf:resource="urn:test:Team"/>
+    </owl:ObjectProperty>
+    <owl:ObjectProperty rdf:about="urn:test:invitedBy">
+        <rdfs:subPropertyOf rdf:parseType="Resource">
+            <owl:inverseOf rdf:resource="urn:test:invites"/>
+        </rdfs:subPropertyOf>
+    </owl:ObjectProperty>
+</rdf:RDF>

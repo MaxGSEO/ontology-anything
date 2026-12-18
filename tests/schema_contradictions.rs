@@ -1042,3 +1042,99 @@ fn a_large_schema_is_checked_quickly() {
     assert!(took.as_secs() < 5, "{took:?}");
     println!("{} types, {} rules: {took:?}", N, schema.constraints.len());
 }
+
+#[test]
+fn mol143_self_clash() {
+    let mut schema = json!({
+        "entity_types": [{"name": "Person", "properties": {"name": {"type": "string"}}}],
+        "relation_types": [
+            {"name": "PARENT", "source": "*", "target": "*"},
+            {"name": "MIDDLE", "source": "*", "target": "*", "subclass_of": "PARENT"},
+            {"name": "CHILD", "source": "*", "target": "*", "subclass_of": "MIDDLE"}
+        ],
+        "constraints": []
+    });
+    let forbidden = json!({"kind": "irreflexive", "target": "PARENT", "params": null});
+    let inherited_self =
+        json!({"kind": "self", "target": "Person", "params": {"relation": "CHILD"}});
+    let direct_self = json!({"kind": "self", "target": "Person", "params": {"relation": "PARENT"}});
+    let reflexive = json!({"kind": "reflexive", "target": "CHILD", "params": null});
+    let reverse = json!({"kind": "self_rev", "target": "Person", "params": {"relation": "PARENT"}});
+
+    for (name, rule) in [
+        ("Person", &direct_self),
+        ("Person", &inherited_self),
+        ("CHILD", &reflexive),
+    ] {
+        schema["constraints"] = json!([rule, forbidden]);
+        let (warnings, found) = read(&schema);
+        assert_eq!(found, json!([{"type": name, "rules": [rule, forbidden]}]));
+        assert_eq!(warnings.len(), 1);
+        for removed in [rule, &forbidden] {
+            let (warnings, found) = read(&without(&schema, removed));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(found, json!([]));
+        }
+    }
+    schema["constraints"] = json!([reverse, forbidden]);
+    assert_eq!(read(&schema).1, json!([]));
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("schema.json");
+    schema["constraints"] = json!([{"kind": "reflexive", "target": "PARENT"}, forbidden]);
+    std::fs::write(&file, schema.to_string()).unwrap();
+    let error = ontology_engine::cli::load_schema(&file)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("relation type 'PARENT' cannot be both reflexive and irreflexive"),
+        "{error}"
+    );
+
+    schema["constraints"] = json!([inherited_self, reflexive, forbidden]);
+    std::fs::write(&file, schema.to_string()).unwrap();
+    let input = dir.path().join("Person.csv");
+    std::fs::write(&input, "name\nAri\n").unwrap();
+    let out = cli(&[
+        "extract",
+        input.to_str().unwrap(),
+        "--schema",
+        file.to_str().unwrap(),
+        "--offline",
+        "-m",
+        "strict",
+        "-f",
+        "property_graph",
+    ]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    let graph: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(graph["meta"]["contract_version"], "1.5");
+    assert_eq!(graph["relations"], json!([]));
+    assert_eq!(
+        graph["meta"]["schema_contradictions"],
+        json!([
+            {"type": "Person", "rules": [inherited_self, forbidden]},
+            {"type": "CHILD", "rules": [reflexive, forbidden]},
+        ])
+    );
+    for claim in [
+        "type 'Person' can have no valid entity",
+        "relation type 'CHILD' can have no valid relation",
+    ] {
+        assert_eq!(
+            stderr.lines().filter(|line| line.contains(claim)).count(),
+            1,
+            "{stderr}"
+        );
+        let warnings = graph["meta"]["warnings"].as_array().unwrap();
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|w| w.as_str().unwrap().contains(claim))
+                .count(),
+            1,
+            "{warnings:?}"
+        );
+    }
+}

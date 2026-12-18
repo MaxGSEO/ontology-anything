@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" ontologyIRI="urn:test:rules">
+    <Declaration><Class IRI="urn:test:Person"/></Declaration>
+    <Declaration><Class IRI="urn:test:Team"/></Declaration>
+    <Declaration><ObjectProperty IRI="urn:test:invites"/></Declaration>
+    <Declaration><ObjectProperty IRI="urn:test:invitedBy"/></Declaration>
+    <EquivalentClasses>
+        <Class IRI="urn:test:Person"/>
+        <ObjectHasSelf><ObjectProperty IRI="urn:test:knows"/></ObjectHasSelf>
+    </EquivalentClasses>
+    <SubClassOf>
+        <Class IRI="urn:test:Team"/>
+        <ObjectHasSelf><ObjectProperty IRI="urn:test:knows"/></ObjectHasSelf>
+    </SubClassOf>
+    <ReflexiveObjectProperty><ObjectProperty IRI="urn:test:knows"/></ReflexiveObjectProperty>
+    <ObjectPropertyDomain><ObjectProperty IRI="urn:test:invites"/><Class IRI="urn:test:Person"/></ObjectPropertyDomain>
+    <ObjectPropertyRange><ObjectProperty IRI="urn:test:invites"/><Class IRI="urn:test:Team"/></ObjectPropertyRange>
+    <SubObjectPropertyOf>
+        <ObjectProperty IRI="urn:test:invitedBy"/>
+        <ObjectInverseOf><ObjectProperty IRI="urn:test:invites"/></ObjectInverseOf>
+    </SubObjectPropertyOf>
+</Ontology>

@@ -1,0 +1,18 @@
+{
+  "@context": {
+    "t": "urn:test:",
+    "owl": "http://www.w3.org/2002/07/owl#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#"
+  },
+  "@graph": [
+    {"@id": "t:Person", "@type": "owl:Class",
+     "owl:equivalentClass": {"@type": "owl:Restriction", "owl:onProperty": {"@id": "t:knows"}, "owl:hasSelf": true}},
+    {"@id": "t:Team", "@type": "owl:Class",
+     "rdfs:subClassOf": {"@type": "owl:Restriction", "owl:onProperty": {"@id": "t:knows"}, "owl:hasSelf": true}},
+    {"@id": "t:knows", "@type": "owl:ReflexiveProperty"},
+    {"@id": "t:invites", "@type": "owl:ObjectProperty",
+     "rdfs:domain": {"@id": "t:Person"}, "rdfs:range": {"@id": "t:Team"}},
+    {"@id": "t:invitedBy", "@type": "owl:ObjectProperty",
+     "rdfs:subPropertyOf": {"owl:inverseOf": {"@id": "t:invites"}}}
+  ]
+}

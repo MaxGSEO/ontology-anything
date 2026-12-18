@@ -89,7 +89,8 @@ The JSON form:
 Any domain works. Properties can carry `type`, `required`, `description`, `enum_values` and `aliases`;
 relations can carry `properties`, `cardinality` (`one_to_one`, `one_to_many`, `many_to_one`,
 `many_to_many`) and `disjoint_with`; `constraints` take `unique`, `required`, `enum`, `range`,
-`pattern`, `less_than` (`params: {other, or_equals}`), `cardinality`, `irreflexive`, `asymmetric`,
+`pattern`, `less_than` (`params: {other, or_equals}`), `cardinality`, `irreflexive`, `reflexive`,
+`self` and `self_rev` (class target, `params: {relation}`), `asymmetric`,
 `symmetric`, `transitive`, `inverse_of` (`params: {relation}`), `property_chain`, `relation_count` and
 `different_from`. Unless the schema is exactly the benchmark one
 (`Person`/`Organization`/`Location` and its nine relations), extraction is schema-driven: the prompt
