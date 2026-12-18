@@ -1031,7 +1031,7 @@ mod tests {
 
     #[test]
     fn sniffs_chat_text() {
-        let kakao = "김하나 님과 카카오톡 대화\n저장한 날짜 : 2024-01-05 10:00:00\n\n--------------- 2024년 1월 5일 금요일 ---------------\n[김하나] [오전 9:15] 안녕하세요\n";
+        let kakao = "솔나루 님과 카카오톡 대화\n저장한 날짜 : 2024-01-05 10:00:00\n\n--------------- 2024년 1월 5일 금요일 ---------------\n[솔나루] [오전 9:15] 안녕하세요\n";
         assert_eq!(sniff_text(kakao), Some(Kind::KakaoTalk));
         let wa = "12/31/23, 9:15 PM - Ann: hi\n12/31/23, 9:16 PM - Bo: hey\n12/31/23, 9:17 PM - Ann: ok\n";
         assert_eq!(sniff_text(wa), Some(Kind::WhatsApp));

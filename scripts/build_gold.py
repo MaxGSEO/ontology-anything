@@ -207,8 +207,13 @@ PROJECTS = ["Aurora", "Falcon", "Harbor", "Willow", "Solstice", "Mosaic", "Kestr
 ROLES = ["Engineer", "Designer", "Analyst", "Product Manager", "Data Scientist", "QA Lead", "Sales Lead", "Recruiter", "Researcher", "Architect"]
 
 
+# One pair from the pools is written under the project's invented example name instead, the one
+# examples/team.csv uses. The pools stay as they are, so every seeded draw does too.
+EXAMPLE_PERSON = {("Hana", "Kim"): "Naru Sol"}
+
+
 def people(rng, n):
-    combos = [f"{f} {l}" for f in FIRST for l in LAST]
+    combos = [EXAMPLE_PERSON.get((f, l), f"{f} {l}") for f in FIRST for l in LAST]
     rng.shuffle(combos)
     return combos[:n]
 

@@ -575,8 +575,8 @@ fn plain_bibtex_with_korean_japanese_and_german_names_reads_every_author() {
     let de = people("@article{d, author={Müller, Jürgen and Ñúñez, José}, title={x}}");
     assert_eq!(de, vec!["Jürgen Müller", "José Ñúñez"]);
     // ASCII names keep the same shape.
-    let en = people("@article{e, author={Park, Alice and Kim, Hana}, title={x}}");
-    assert_eq!(en, vec!["Alice Park", "Hana Kim"]);
+    let en = people("@article{e, author={Park, Alice and Sol, Naru}, title={x}}");
+    assert_eq!(en, vec!["Alice Park", "Naru Sol"]);
     // ` and ` right next to multibyte text, in any case, still splits.
     let tight = people("@article{t, author={김민수 AND 田中太郎 and Zoë}, title={x}}");
     assert_eq!(tight, vec!["김민수", "田中太郎", "Zoë"]);

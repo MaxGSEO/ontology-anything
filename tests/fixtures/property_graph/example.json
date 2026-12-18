@@ -9,7 +9,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -36,7 +36,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -63,7 +63,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -89,7 +89,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -116,7 +116,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -143,7 +143,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -170,7 +170,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -197,7 +197,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -223,18 +223,18 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
-        "name": "Hana Kim",
+        "name": "Naru Sol",
         "title": "Product Designer"
       },
       "provenance": [
         {
           "char_end": 240,
           "char_start": 232,
-          "evidence": "Hana Kim",
+          "evidence": "Naru Sol",
           "modality": "text",
           "verified": true
         }
@@ -250,7 +250,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -277,7 +277,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {
@@ -318,7 +318,7 @@
       }
     ],
     "schema_mode": "strict",
-    "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+    "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
     "tokens_in": 0,
     "tokens_out": 0,
     "verifier": "exact",
@@ -335,7 +335,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -360,7 +360,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -385,7 +385,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -410,7 +410,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -435,7 +435,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -460,7 +460,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -485,7 +485,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -493,7 +493,7 @@
         {
           "char_end": 272,
           "char_start": 232,
-          "evidence": "Hana Kim | Review Console",
+          "evidence": "Naru Sol | Review Console",
           "modality": "text",
           "verified": true
         }
@@ -510,7 +510,7 @@
         "models": [
           "deterministic"
         ],
-        "source_blake3": "333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc",
+        "source_blake3": "b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2",
         "strategy": "grounded_v17"
       },
       "properties": {},
@@ -518,7 +518,7 @@
         {
           "char_end": 304,
           "char_start": 232,
-          "evidence": "Hana Kim | Developer Experience",
+          "evidence": "Naru Sol | Developer Experience",
           "modality": "text",
           "verified": true
         }

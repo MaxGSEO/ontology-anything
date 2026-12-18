@@ -30,7 +30,7 @@ Quill Health is a construction company based in Toronto. Quill Health develops B
 
 ## Meridian Systems
 
-Meridian Systems is a payments company based in Bergen. Meridian Systems develops SparkSuite, its main payments platform. The team shipped 39 releases this quarter. Hana Kim joined Meridian Systems as a data scientist in 2017. Meridian Systems employs Kenji Becker and Wren Silva. Luz Rossi works for Meridian Systems as a researcher. Project Ion is part of Meridian Systems and is led by Wren Silva. Project Ion uses BeaconLens. Project Ion uses HarvestSuite. Headcount is expected to reach 65 by the end of next year.
+Meridian Systems is a payments company based in Bergen. Meridian Systems develops SparkSuite, its main payments platform. The team shipped 39 releases this quarter. Naru Sol joined Meridian Systems as a data scientist in 2017. Meridian Systems employs Kenji Becker and Wren Silva. Luz Rossi works for Meridian Systems as a researcher. Project Ion is part of Meridian Systems and is led by Wren Silva. Project Ion uses BeaconLens. Project Ion uses HarvestSuite. Headcount is expected to reach 65 by the end of next year.
 
 ## Nimbus Works
 

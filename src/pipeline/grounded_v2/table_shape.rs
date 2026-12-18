@@ -217,13 +217,13 @@ mod tests {
             names(&[
                 "name,team,team,,note",
                 "Alex,Core,Ops,x1,",
-                "Hana,Core,Ops,x2,"
+                "Naru,Core,Ops,x2,"
             ])
             .1,
             1
         );
         assert_eq!(
-            names(&["name,team,team", ",Core,Ops", "Hana,Core,Ops"]).1,
+            names(&["name,team,team", ",Core,Ops", "Naru,Core,Ops"]).1,
             1
         );
         // No row under the band: nothing tells a sub-header from a record.

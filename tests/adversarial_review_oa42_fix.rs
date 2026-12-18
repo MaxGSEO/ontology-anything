@@ -12,7 +12,7 @@ use ontology_engine::config::PreprocessingConfig;
 use ontology_engine::preprocess::preprocess_parts;
 
 const TEAM: &str = "examples/team.csv";
-const WANT: [&str; 3] = ["Alex Chen", "Hana Kim", "Developer Experience"];
+const WANT: [&str; 3] = ["Alex Chen", "Naru Sol", "Developer Experience"];
 
 fn offline_team(file: &Path) -> Vec<String> {
     let args = [
@@ -88,7 +88,7 @@ fn decoded(data: &[u8]) -> String {
         .collect()
 }
 
-const KOREAN_ROWS: &str = "김하나,디자이너,리뷰 콘솔,TypeScript,개발자 경험팀\n";
+const KOREAN_ROWS: &str = "솔나루,디자이너,리뷰 콘솔,TypeScript,개발자 경험팀\n";
 /// Korean only, with `대`, `가`, `저` (U+B300, U+AC00, U+C800) as often as commas.
 const DENSE: &str = "대가저,대표,가대저,대가,저가대\n가저대,저대,대저가,가대,대가저\n";
 
@@ -110,7 +110,7 @@ fn utf16_nfd_korean_decodes_in_both_byte_orders() {
     let text = nfd_hangul(KOREAN_ROWS);
     for le in [true, false] {
         let got = decoded(&utf16(&text, le));
-        assert!(got.contains(&nfd_hangul("김하나")), "le={le}: {got:?}");
+        assert!(got.contains(&nfd_hangul("솔나루")), "le={le}: {got:?}");
     }
 }
 

@@ -41,7 +41,7 @@ const TEAM_YAML: &str = "\
   project: Ontology Engine
   language: Rust
   organization: Core Platform Team
-- person: Hana Kim
+- person: Naru Sol
   role: Product Designer
   project: Review Console
   language: TypeScript
@@ -90,7 +90,7 @@ fn offline_yaml_file_extracts_without_frontmatter() {
             let got = names(&doc);
             for want in [
                 "Alex Chen",
-                "Hana Kim",
+                "Naru Sol",
                 "Ontology Engine",
                 "Developer Experience",
             ] {
