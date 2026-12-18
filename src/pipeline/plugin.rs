@@ -723,6 +723,7 @@ pub fn finish_response(
             schema_derived_from: None,
             schema_not_exported: None,
             schema_contradictions: Vec::new(),
+            property_rule_added: Vec::new(),
             source_blake3: Default::default(),
             source_tags: Default::default(),
             verifier: Default::default(),

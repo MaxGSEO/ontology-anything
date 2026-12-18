@@ -1765,6 +1765,12 @@ fn prepare(mut ir: crate::ir::OntologyIR, options: &ExtractionOptions) -> crate:
     if !options.schema_contradictions.is_empty() {
         ir.meta.schema_contradictions = options.schema_contradictions.clone();
     }
+    crate::schema::property_rules::apply(
+        &mut ir.meta.warnings,
+        &mut ir.meta.property_rule_added,
+        &options.property_rule_added,
+        &ir.schema,
+    );
     if !options.source_tags.is_empty() {
         ir.meta.source_tags = options.source_tags.clone();
         ir.source.tags = options.source_tags.clone();

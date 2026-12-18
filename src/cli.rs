@@ -774,8 +774,10 @@ pub fn load_schema_with_warnings(path: &Path) -> Result<(OntologySchema, Vec<Str
 /// [`load_schema_with_warnings`] plus what the file says it was made from
 /// ([`crate::schema::load::schema_lineage`]) and what its export left out
 /// ([`crate::schema::load::schema_not_exported`]), for `meta.schema_derived_from` and
-/// `meta.schema_not_exported`, and the rules that cannot all be kept
-/// ([`crate::schema::contradictions::find`]), for `meta.schema_contradictions`.
+/// `meta.schema_not_exported`, the rules that cannot all be kept
+/// ([`crate::schema::contradictions::find`]), for `meta.schema_contradictions`, and a
+/// property `same_as` that adds a rule or leaves no possible pair
+/// ([`crate::schema::property_rules::find`]), for `meta.property_rule_added`.
 pub fn load_schema_with_lineage(
     path: &Path,
 ) -> Result<(OntologySchema, Vec<String>, crate::schema::SchemaOrigin)> {
@@ -792,11 +794,14 @@ pub fn load_schema_with_lineage(
             .map_err(|e| EngineError::InvalidSchema(format!("{}: {e}", path.display())))?;
     // Before subtypes copy inherited rules: a rule is named where it is written.
     let found = crate::schema::contradictions::find(&schema);
+    let rules = crate::schema::property_rules::find(&schema);
     schema.expand_inheritance();
     schema.validate()?;
     warnings.extend(schema.relation_rule_warnings());
     warnings.extend(found.warnings);
+    warnings.extend(rules.warnings);
     lineage.contradictions = found.items;
+    lineage.property_rule_added = rules.items;
     warnings.extend(schema.unit_warnings());
     info!(
         path = %path.display(),

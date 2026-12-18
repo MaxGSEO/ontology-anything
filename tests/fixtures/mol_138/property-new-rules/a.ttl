@@ -1,0 +1,16 @@
+# Source: meta-ontology-lean fb8e559afae6e9fe05992189076cd1c47ee74a74
+@prefix : <http://a.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Person a owl:Class .
+:Staff a owl:Class ; rdfs:subClassOf :Person .
+:Paper a owl:Class .
+:writes a owl:ObjectProperty ; rdfs:domain :Person .
+:reviews a owl:ObjectProperty .
+:knows a owl:ObjectProperty .
+:Person owl:disjointWith :Paper .
+:Staff owl:disjointWith :Paper .
+:writes rdfs:range :Paper .
+:p1 a :Staff . :p2 a :Person . :d1 a :Paper .
+:p2 :writes :d1 .

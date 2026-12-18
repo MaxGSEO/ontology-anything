@@ -607,6 +607,11 @@ pub struct ExtractionMeta {
     /// rules that cannot be kept together. Present only when the schema has one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub schema_contradictions: Vec<crate::schema::contradictions::SchemaContradiction>,
+    /// Property `same_as` pairs that add a rule one side did not state, or that leave no
+    /// possible pair. Present only when the schema has one. Does not raise
+    /// `contract_version`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub property_rule_added: Vec<crate::schema::property_rules::PropertyRuleAdded>,
     /// The encoding a non-UTF-8 input was read with, by its WHATWG name
     /// (`windows-1251`, `Shift_JIS`, `UTF-16LE`). Absent for UTF-8 input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
