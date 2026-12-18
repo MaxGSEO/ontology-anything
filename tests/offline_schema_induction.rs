@@ -167,7 +167,7 @@ async fn team_csv_offline_without_a_schema() {
     assert_eq!(person["keys"], serde_json::json!(["name"]));
     assert_eq!(person["properties"]["role"]["type"], "string");
     // Every fact points at its line.
-    assert_eq!(named(&doc, "Hana Kim")["provenance"][0]["line"], 5);
+    assert_eq!(named(&doc, "Naru Sol")["provenance"][0]["line"], 5);
 }
 
 #[tokio::test]
@@ -290,7 +290,7 @@ async fn folder_of_csv_files_links_by_foreign_key() {
 async fn json_array_and_jsonl_records() {
     let json = r#"[
   {"name": "Alex Chen", "team": "Platform", "age": 34},
-  {"name": "Hana Kim", "team": "Design", "age": 29},
+  {"name": "Naru Sol", "team": "Design", "age": 29},
   {"name": "Mina Cho", "team": "Platform", "age": 41}
 ]"#;
     let doc = offline(json.as_bytes(), "people.json").await;
@@ -298,7 +298,7 @@ async fn json_array_and_jsonl_records() {
     assert_eq!(of_type(&doc, "Team").len(), 2, "{doc:#}");
     assert_eq!(named(&doc, "Alex Chen")["properties"]["age"], 34);
 
-    let jsonl = "{\"name\":\"Alex Chen\",\"team\":\"Platform\"}\n{\"name\":\"Hana Kim\",\"team\":\"Design\"}\n{\"name\":\"Mina Cho\",\"team\":\"Platform\"}\n";
+    let jsonl = "{\"name\":\"Alex Chen\",\"team\":\"Platform\"}\n{\"name\":\"Naru Sol\",\"team\":\"Design\"}\n{\"name\":\"Mina Cho\",\"team\":\"Platform\"}\n";
     let doc = offline(jsonl.as_bytes(), "people.jsonl").await;
     assert_deterministic(&doc);
     assert_eq!(of_type(&doc, "Team").len(), 2, "{doc:#}");
@@ -347,7 +347,7 @@ async fn awkward_tables_do_not_panic() {
     );
 
     // One column.
-    let doc = offline(b"person\nAlex Chen\nHana Kim\n", "people.csv").await;
+    let doc = offline(b"person\nAlex Chen\nNaru Sol\n", "people.csv").await;
     assert_deterministic(&doc);
     assert_eq!(of_type(&doc, "Person").len(), 2, "{doc:#}");
 }

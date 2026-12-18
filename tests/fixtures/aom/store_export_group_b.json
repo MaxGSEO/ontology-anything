@@ -1,6 +1,6 @@
 {
   "format": "auto-ontology-mcp/v1",
-  "exported_at": "2026-12-12T12:25:36+00:00",
+  "exported_at": "2026-12-17T23:24:44+00:00",
   "datasource": {
     "name": "knowledge",
     "dialect": "sqlite",
@@ -343,7 +343,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Team\nProperties: {\"name\":\"AI Routing Team\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Team\nProperties: {\"name\":\"AI Routing Team\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Alex Chen",
@@ -354,7 +354,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Alex Chen\",\"title\":\"CTO\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Alex Chen\",\"title\":\"CTO\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Core Platform Team",
@@ -365,7 +365,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Team\nProperties: {\"name\":\"Core Platform Team\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Team\nProperties: {\"name\":\"Core Platform Team\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Developer Experience",
@@ -376,7 +376,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Team\nProperties: {\"name\":\"Developer Experience\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Team\nProperties: {\"name\":\"Developer Experience\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Employee",
@@ -434,18 +434,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Product\nProperties: {\"language\":\"Rust\",\"name\":\"Evidence Verifier\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
-    },
-    {
-      "name": "Hana Kim",
-      "table": null,
-      "status": "draft",
-      "description": "Hana Kim (Employee)",
-      "synonyms": [],
-      "columns": [],
-      "sql_attributes": [],
-      "kind": "concept",
-      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Hana Kim\",\"title\":\"Product Designer\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Product\nProperties: {\"language\":\"Rust\",\"name\":\"Evidence Verifier\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Mateo Alvarez",
@@ -456,7 +445,18 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Mateo Alvarez\",\"title\":\"ML Infra Lead\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Mateo Alvarez\",\"title\":\"ML Infra Lead\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
+    },
+    {
+      "name": "Naru Sol",
+      "table": null,
+      "status": "draft",
+      "description": "Naru Sol (Employee)",
+      "synonyms": [],
+      "columns": [],
+      "sql_attributes": [],
+      "kind": "concept",
+      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Naru Sol\",\"title\":\"Product Designer\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Ontology Engine",
@@ -467,7 +467,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Product\nProperties: {\"language\":\"Rust\",\"name\":\"Ontology Engine\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Product\nProperties: {\"language\":\"Rust\",\"name\":\"Ontology Engine\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Ontology Relation",
@@ -809,7 +809,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Product\nProperties: {\"language\":\"Rust\",\"name\":\"OpenRouter Adapter\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Product\nProperties: {\"language\":\"Rust\",\"name\":\"OpenRouter Adapter\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Passage Search Index",
@@ -925,7 +925,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Priya Natarajan\",\"title\":\"Staff Engineer\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Employee\nProperties: {\"name\":\"Priya Natarajan\",\"title\":\"Staff Engineer\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Product",
@@ -982,7 +982,7 @@
       "columns": [],
       "sql_attributes": [],
       "kind": "concept",
-      "body": "## Overview\nType: Product\nProperties: {\"language\":\"TypeScript\",\"name\":\"Review Console\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: 333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc"
+      "body": "## Overview\nType: Product\nProperties: {\"language\":\"TypeScript\",\"name\":\"Review Console\"}\n\n## Lineage\n- Accepted by: symbolic_parser\n- Strategy: grounded_v17\n- Models: deterministic\n- Source BLAKE3: b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2"
     },
     {
       "name": "Source",
@@ -1435,13 +1435,13 @@
       "source": "Alex Chen",
       "relation": "manages",
       "target": "Ontology Engine",
-      "description": "manages -> Ontology Engine (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
+      "description": "manages -> Ontology Engine (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
     },
     {
       "source": "Alex Chen",
       "relation": "member_of",
       "target": "Core Platform Team",
-      "description": "member_of -> Core Platform Team (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
+      "description": "member_of -> Core Platform Team (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
     },
     {
       "source": "Employee",
@@ -1462,40 +1462,40 @@
       "description": "Relation type MEMBER_OF from Employee to Team"
     },
     {
-      "source": "Hana Kim",
-      "relation": "manages",
-      "target": "Review Console",
-      "description": "manages -> Review Console (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
-    },
-    {
-      "source": "Hana Kim",
-      "relation": "member_of",
-      "target": "Developer Experience",
-      "description": "member_of -> Developer Experience (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
-    },
-    {
       "source": "Mateo Alvarez",
       "relation": "manages",
       "target": "OpenRouter Adapter",
-      "description": "manages -> OpenRouter Adapter (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
+      "description": "manages -> OpenRouter Adapter (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
     },
     {
       "source": "Mateo Alvarez",
       "relation": "member_of",
       "target": "AI Routing Team",
-      "description": "member_of -> AI Routing Team (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
+      "description": "member_of -> AI Routing Team (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
+    },
+    {
+      "source": "Naru Sol",
+      "relation": "manages",
+      "target": "Review Console",
+      "description": "manages -> Review Console (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
+    },
+    {
+      "source": "Naru Sol",
+      "relation": "member_of",
+      "target": "Developer Experience",
+      "description": "member_of -> Developer Experience (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
     },
     {
       "source": "Priya Natarajan",
       "relation": "manages",
       "target": "Evidence Verifier",
-      "description": "manages -> Evidence Verifier (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
+      "description": "manages -> Evidence Verifier (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
     },
     {
       "source": "Priya Natarajan",
       "relation": "member_of",
       "target": "Core Platform Team",
-      "description": "member_of -> Core Platform Team (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=333ef4d147db30053160232d03428fbfc3825ac09ab9e64001fecc52e7fa77bc)"
+      "description": "member_of -> Core Platform Team (lineage: accepted_by=symbolic_parser; strategy=grounded_v17; models=deterministic; source_blake3=b968ebed877860924b4a9b12c31c05955c27a4159d3bd5511944234740a334a2)"
     },
     {
       "source": "Product",

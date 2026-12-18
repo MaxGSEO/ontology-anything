@@ -77,7 +77,7 @@ fn doc_real_korean_table_rows_become_pipe_rows_for_the_table_parser() {
     );
     assert_eq!(
         rows[2].2,
-        "김하나 | Product Designer | Review Console | TypeScript | Developer Experience"
+        "솔나루 | Product Designer | Review Console | TypeScript | Developer Experience"
     );
     // An empty cell keeps its column: rows are closed by the paragraph properties.
     assert_eq!(
@@ -237,7 +237,7 @@ fn xls_sheets_become_csv_tables_with_sheet_and_cell_range() {
 #[test]
 fn xls_shared_strings_split_across_continue_records() {
     let long = "Alice Park leads Project Atlas and reviews every release note".to_string();
-    let korean = "김하나는 리뷰 콘솔을 설계하고 개발자 경험 팀에서 일한다".to_string();
+    let korean = "솔나루는 리뷰 콘솔을 설계하고 개발자 경험 팀에서 일한다".to_string();
     let book = XlsBook {
         codepage: Some(1200),
         // 20-byte payloads: both strings break mid-text, the Korean one several times.
@@ -280,7 +280,7 @@ fn xls_biff5_byte_strings_decode_with_the_code_page_cp949() {
         0,
         1,
         "",
-        Some(&[0xB1, 0xE8, 0xC7, 0xCF, 0xB3, 0xAA]), // 김하나
+        Some(&[0xBC, 0xD6, 0xB3, 0xAA, 0xB7, 0xE7]), // 솔나루
     ));
     cells.extend(fixtures::xls_number(1, 0, 0, 3.0));
     let book = XlsBook {
@@ -295,7 +295,7 @@ fn xls_biff5_byte_strings_decode_with_the_code_page_cp949() {
     let doc = convert(&data, None).unwrap();
     assert_eq!(doc.segments[0].locator.sheet.as_deref(), Some("시트"));
     assert_eq!(doc.segments[0].locator.cell_range.as_deref(), Some("A1:B2"));
-    assert_eq!(doc.segments[0].as_text(), Some("한글,김하나\n3,"));
+    assert_eq!(doc.segments[0].as_text(), Some("한글,솔나루\n3,"));
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn ppt_slides_and_notes_follow_the_presentation_order() {
                 Some("Thank the Atlas team."),
             ),
             (&["Roadmap"], Some("Draft – not final"), None),
-            (&["아틀라스 일정"], None, Some("김하나가 발표한다.")),
+            (&["아틀라스 일정"], None, Some("솔나루가 발표한다.")),
         ],
         PptOpts::default(),
     );
@@ -355,7 +355,7 @@ fn ppt_slides_and_notes_follow_the_presentation_order() {
             (
                 Role::Notes,
                 "slide 3, notes".into(),
-                "김하나가 발표한다.".into()
+                "솔나루가 발표한다.".into()
             ),
         ]
     );
@@ -406,7 +406,7 @@ fn msg_headers_recipients_body_and_attachments() {
         from: Some(("Alice Park", "alice@atlas.example")),
         recipients: &[
             ("Bob Lee", "bob@atlas.example", 1),
-            ("김하나", "hana@atlas.example", 1),
+            ("솔나루", "naru@atlas.example", 1),
             ("Priya Natarajan", "priya@atlas.example", 2),
             ("Hidden", "bcc@atlas.example", 3),
         ],
@@ -428,7 +428,7 @@ fn msg_headers_recipients_body_and_attachments() {
                 Role::Headers,
                 "headers".into(),
                 "From: Alice Park <alice@atlas.example>\n\
-                 To: Bob Lee <bob@atlas.example>, 김하나 <hana@atlas.example>\n\
+                 To: Bob Lee <bob@atlas.example>, 솔나루 <naru@atlas.example>\n\
                  Cc: Priya Natarajan <priya@atlas.example>\n\
                  Date: 2026-12-16T09:30:00Z\n\
                  Subject: 아틀라스 Q3 검토"

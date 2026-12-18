@@ -124,7 +124,7 @@ person,role,project,language,organization
 Alex Chen,CTO,Ontology Engine,Rust,Core Platform Team
 Priya Natarajan,Staff Engineer,Evidence Verifier,Rust,Core Platform Team
 Mateo Alvarez,ML Infra Lead,OpenRouter Adapter,Rust,AI Routing Team
-Hana Kim,Product Designer,Review Console,TypeScript,Developer Experience
+Naru Sol,Product Designer,Review Console,TypeScript,Developer Experience
 ```
 
 ```mermaid
@@ -135,7 +135,7 @@ graph LR
   n_person_d7e8c83c6ee5["Priya Natarajan<br/><i>Person</i>"]
   n_person_ba8439ab67eb["Mateo Alvarez<br/><i>Person</i>"]
   n_organization_d94d47cb0df3["AI Routing Team<br/><i>Organization</i>"]
-  n_person_3736ebf5349a["Hana Kim<br/><i>Person</i>"]
+  n_person_e982107f08fc["Naru Sol<br/><i>Person</i>"]
   n_language_837287b4bdd0["TypeScript<br/><i>Language</i>"]
   n_organization_e93ca4d7c95b["Developer Experience<br/><i>Organization</i>"]
   n_person_30b089fe0016 -->|"HAS_LANGUAGE"| n_language_e10966061157
@@ -144,8 +144,8 @@ graph LR
   n_person_d7e8c83c6ee5 -->|"HAS_ORGANIZATION"| n_organization_051d0933fa8e
   n_person_ba8439ab67eb -->|"HAS_LANGUAGE"| n_language_e10966061157
   n_person_ba8439ab67eb -->|"HAS_ORGANIZATION"| n_organization_d94d47cb0df3
-  n_person_3736ebf5349a -->|"HAS_LANGUAGE"| n_language_837287b4bdd0
-  n_person_3736ebf5349a -->|"HAS_ORGANIZATION"| n_organization_e93ca4d7c95b
+  n_person_e982107f08fc -->|"HAS_LANGUAGE"| n_language_837287b4bdd0
+  n_person_e982107f08fc -->|"HAS_ORGANIZATION"| n_organization_e93ca4d7c95b
 ```
 
 Prose, images, audio and video go through a model: one on your own machine, or any model on OpenRouter.

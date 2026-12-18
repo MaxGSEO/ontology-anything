@@ -55,7 +55,7 @@ fn write_docs(dir: &Path) -> Vec<String> {
     let header = "person,role,project,language,organization\n";
     [
         "Alex Chen,CTO,Ontology Engine,Rust,Acme Corp\nPriya Natarajan,Staff Engineer,Evidence Verifier,Rust,Core Platform Team\n",
-        "Mateo Alvarez,ML Infra Lead,OpenRouter Adapter,Rust,Core Platform Team\nHana Kim,Designer,Review Console,TypeScript,ACME  corp.\n",
+        "Mateo Alvarez,ML Infra Lead,OpenRouter Adapter,Rust,Core Platform Team\nNaru Sol,Designer,Review Console,TypeScript,ACME  corp.\n",
     ]
     .iter()
     .enumerate()

@@ -24,8 +24,12 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   (`Person`, `Project`, `Organization`) loaded too, then the mappings Meta Ontology Lean
   writes back: `save_concept` `Person` with `same_as Employee` and `is_a Staff`, and
   `set_relationship` `persons.name` = `employees.name`.
+  Group A is the `auto_ontology_mcp` output for `examples/team.csv` with
+  `examples/team.schema.yaml`, and it goes into the store before group B.
 
-Both have the datasource URL replaced with a placeholder.
+Both have the datasource URL replaced with a placeholder. They hold the BLAKE3 of both
+`team.csv` files and list terms by name, so export them again at that commit when a row of
+either file changes.
 
 - `store_export_retired.json`: `export_ontology(format="json", known_entities=true)` at
   `a6b38a2` from the store of auto-ontology-mcp's

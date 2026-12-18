@@ -434,7 +434,7 @@ fn encode_utf16(s: &str, le: bool) -> Vec<u8> {
 fn legacy_encodings_and_bom_parse_offline() {
     let dir = tempfile::tempdir().unwrap();
     let team = std::fs::read_to_string(TEAM).unwrap();
-    let korean = "person,role,project,language,organization\n김하나,디자이너,리뷰 콘솔,TypeScript,개발자 경험\n박민수,엔지니어,온톨로지 엔진,Rust,코어 플랫폼\n";
+    let korean = "person,role,project,language,organization\n솔나루,디자이너,리뷰 콘솔,TypeScript,개발자 경험\n박민수,엔지니어,온톨로지 엔진,Rust,코어 플랫폼\n";
     let (cp949, _, bad) = encoding_rs::EUC_KR.encode(korean);
     assert!(!bad);
     let rows: Vec<Value> = {
@@ -451,8 +451,8 @@ fn legacy_encodings_and_bom_parse_offline() {
             .collect()
     };
     let json = serde_json::to_string(&rows).unwrap();
-    let english = ["Alex Chen", "Hana Kim", "Core Platform Team"];
-    let hangul = ["김하나", "박민수", "코어 플랫폼"];
+    let english = ["Alex Chen", "Naru Sol", "Core Platform Team"];
+    let hangul = ["솔나루", "박민수", "코어 플랫폼"];
     let cases: Vec<(&str, Vec<u8>, &[&str])> = vec![
         ("cp949.csv", cp949.into_owned(), &hangul),
         ("utf16le.csv", encode_utf16(korean, true), &hangul),
@@ -470,7 +470,7 @@ fn legacy_encodings_and_bom_parse_offline() {
         (
             "latin1.tsv",
             encoding_rs::WINDOWS_1252
-                .encode(&team.replace(',', "\t").replace("Hana Kim", "Renée Café"))
+                .encode(&team.replace(',', "\t").replace("Naru Sol", "Renée Café"))
                 .0
                 .into_owned(),
             &["Renée Café", "Alex Chen"],
@@ -525,7 +525,7 @@ fn html_reads_as_text_and_tables_run_offline() {
         offline_team(
             &path,
             &[],
-            &["Alex Chen", "Hana Kim", "Developer Experience"],
+            &["Alex Chen", "Naru Sol", "Developer Experience"],
         );
     }
 }
