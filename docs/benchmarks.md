@@ -63,11 +63,11 @@ The public benchmark asks for people, organizations and places. Most users ask f
 | Domain | Docs | Gold relations | Ent F1 | Rel F1, before | Rel F1, now | Unsupported facts | Model calls / doc |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Contracts | 6 | 86 | 0.904 | 0.533 | **0.835** | 0.00% | 3.3 |
-| Orders and products | 6 | 88 | 0.986 | 0.732 | **0.882** | 0.00% | 3.5 |
+| Orders and products | 6 | 88 | 0.986 | 0.732 | **0.889** | 0.00% | 3.5 |
 | Research papers | 6 | 88 | 0.887 | 0.354 | **0.671** | 0.00% | 3.3 |
-| Medical records | 6 | 83 | 0.894 | 0.257 | **0.623** | 1.98% | 3.0 |
+| Medical records | 6 | 83 | 0.894 | 0.257 | **0.645** | 1.94% | 3.0 |
 | Meeting notes | 6 | 89 | 0.881 | 0.667 | **0.759** | 0.00% | 3.3 |
-| **Mean** | 30 | 434 | 0.911 | 0.509 | **0.754** | 0.31% (before 2.87%) | |
+| **Mean** | 30 | 434 | 0.911 | 0.509 | **0.760** | 0.31% (before 2.87%) | |
 
 What moved relation F1: a relation whose quote calls one end by a short form ("the Agreement", "Mr. Marsh", "TideNet" for the paper titled "TideNet: ..."), or names it only in a nearby header or list, is no longer dropped outright; Jev's `Noul` check decides it. Quotes the model ends with a period the source does not have are still found, courtesy titles leave names (`Dr. Naomi Castell` is `Naomi Castell`), and a second look per chunk lists the relations the first reply missed between the entities it found. Relation precision stays between `0.86` and `0.97` per domain. Most of the remaining misses are relations the model never proposes, such as a drug that `TREATS` a condition named two sentences away.
 
@@ -102,9 +102,9 @@ ontology_bench --figures          # the figure set alone
 
 | Set | Verifier | Ent F1 | Rel F1 | Unsupported facts |
 |---|---|---:|---:|---:|
-| Five domains (recorded model replies) | `exact` (default) | 0.911 | 0.754 | 0.31% |
-| Five domains (recorded model replies) | `fuzzy` | 0.909 | 0.766 | 2.75% |
-| Five domains (recorded model replies) | `off` | 0.909 | 0.765 | 2.86% |
+| Five domains (recorded model replies) | `exact` (default) | 0.911 | 0.760 | 0.31% |
+| Five domains (recorded model replies) | `fuzzy` | 0.909 | 0.771 | 2.74% |
+| Five domains (recorded model replies) | `off` | 0.909 | 0.770 | 2.84% |
 | Charts on text pages (recorded model replies) | `exact` (default) | 0.941 | 0.857 | 0.00% |
 | Charts on text pages (recorded model replies) | `fuzzy` | 0.941 | 0.909 | 0.00% |
 | Charts on text pages (recorded model replies) | `off` | 0.941 | 0.909 | 0.00% |

@@ -383,9 +383,9 @@ cargo run --release --bin ontology_bench -- --compare --gold datasets/open/manif
 | Field | Entity F1 | Relation F1 | Unsupported facts |
 |---|---:|---:|---:|
 | Contracts | 0.904 | 0.835 | 0.00% |
-| Orders and products | 0.986 | 0.882 | 0.00% |
+| Orders and products | 0.986 | 0.889 | 0.00% |
 | Research papers | 0.887 | 0.671 | 0.00% |
-| Medical records | 0.894 | 0.623 | 1.98% |
+| Medical records | 0.894 | 0.645 | 1.94% |
 | Meeting notes | 0.881 | 0.759 | 0.00% |
 
 **Speed**, best of 20 runs on an Apple M5 Max with the model calls simulated:

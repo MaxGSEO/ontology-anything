@@ -3903,6 +3903,33 @@ pub async fn extract(
         }
     }
 
+    // Relations outside the semantic families above are recovered only on the default
+    // text path: no prompt version, no execution mode, no extra model call. A file read
+    // entirely as a table leaves no prose chunk; scanning that source walks every row
+    // against every entity and stalls the large junction-table check.
+    if input.modality == Modality::Text
+        && options.prompt_version.is_none()
+        && options.execution_mode.is_none()
+        && !chunks.is_empty()
+    {
+        let recovered = recover::recover_user_schema_cues(
+            &schema_for_run,
+            &source,
+            &run.entities,
+            &mut run.relations,
+            &run.held,
+            &mut run.next_id,
+        );
+        if recovered > 0 {
+            debug!(
+                file = %ctx.filename,
+                recovered,
+                "same-sentence schema cues added relations"
+            );
+            run.enforce_relations(ctx, usage.ai_calls);
+        }
+    }
+
     // What still breaks a required property is held back in strict and hybrid.
     if mode != SchemaMode::Auto {
         let (bad_ents, bad_rels) = run.missing_required();
