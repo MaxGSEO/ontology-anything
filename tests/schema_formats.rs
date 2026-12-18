@@ -1961,3 +1961,106 @@ fn mol143_reflexive_self_and_inverse_subproperty() {
         }
     }
 }
+
+#[test]
+fn owl_key_and_data_one_of_losses_reach_all_schema_entry_points() {
+    use ontology_engine::schema::ExtractionOptions;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut reference_warnings = None;
+    for ext in ["ttl", "owx", "ofn", "omn"] {
+        let file = path(&format!("mol144/keys-and-enums.{ext}"));
+        let (schema, warnings) = load_schema_with_warnings(&file).unwrap();
+        let entity = |name| {
+            schema
+                .entity_types
+                .iter()
+                .find(|ty| ty.name == name)
+                .unwrap()
+        };
+        let person = entity("Person");
+        assert_eq!(person.keys, ["badge"], "{ext}");
+        assert_eq!(entity("Team").keys, ["region", "code"], "{ext}");
+        let rank = &person.properties["rank"];
+        assert_eq!(rank.prop_type, "integer", "{ext}");
+        assert_eq!(
+            rank.enum_values,
+            Some(vec!["1".into(), "2".into()]),
+            "{ext}"
+        );
+        for property in ["status", "empty", "unknown"] {
+            assert_eq!(
+                person.properties[property].enum_values, None,
+                "{ext}: {property}"
+            );
+        }
+        assert_eq!(
+            entity("Palette").properties["name"].enum_values,
+            Some(vec!["Red".into(), "Blue".into()]),
+            "{ext}"
+        );
+
+        assert_eq!(warnings.len(), 5, "{ext}: {warnings:?}");
+        for properties in [&["email"][..], &["handle", "nickname"][..]] {
+            assert!(
+                warnings.iter().any(|w| w.contains("hasKey")
+                    && w.contains("Person")
+                    && properties.iter().all(|name| w.contains(name))),
+                "{ext}: {warnings:?}"
+            );
+        }
+        for property in ["status", "empty", "unknown"] {
+            assert!(
+                warnings
+                    .iter()
+                    .any(|w| w.contains("oneOf") && w.contains(property)),
+                "{ext}: {warnings:?}"
+            );
+        }
+        assert_eq!(
+            reference_warnings.get_or_insert_with(|| warnings.clone()),
+            &warnings,
+            "{ext}"
+        );
+
+        let options = serde_json::json!({
+            "schema_mode": "strict",
+            "ontology_schema": std::fs::read_to_string(&file).unwrap(),
+        });
+        let parsed = ExtractionOptions::parse(&options.to_string()).unwrap();
+        assert_eq!(parsed.schema_warnings, warnings, "{ext}");
+
+        let (out, stderr) = extract_people(dir.path(), &file);
+        let person = out["schema"]["entity_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|ty| ty["name"] == "Person")
+            .unwrap();
+        assert_eq!(person["keys"], serde_json::json!(["badge"]), "{ext}");
+        assert_eq!(
+            person["properties"]["rank"]["enum_values"],
+            serde_json::json!(["1", "2"]),
+            "{ext}"
+        );
+        assert_eq!(person["properties"]["rank"]["type"], "integer", "{ext}");
+        for property in ["status", "empty", "unknown"] {
+            assert!(
+                person["properties"][property]["enum_values"].is_null(),
+                "{ext}: {property}"
+            );
+        }
+        for warning in warnings {
+            assert!(stderr.contains(&warning), "{ext}: {stderr}");
+            assert!(
+                out["meta"]["warnings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w == &warning),
+                "{ext}: {}",
+                out["meta"]["warnings"]
+            );
+        }
+    }
+}

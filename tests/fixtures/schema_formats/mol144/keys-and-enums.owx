@@ -1,0 +1,34 @@
+<Ontology xmlns="http://www.w3.org/2002/07/owl#" ontologyIRI="http://example.org/key">
+    <Declaration><Class IRI="#Person"/></Declaration>
+    <HasKey><Class IRI="#Person"/><DataProperty IRI="#email"/></HasKey>
+    <HasKey><Class IRI="#Person"/><DataProperty IRI="#badge"/></HasKey>
+    <HasKey><Class IRI="#Person"/><DataProperty IRI="#handle"/><DataProperty IRI="#nickname"/></HasKey>
+    <Declaration><Class IRI="#Team"/></Declaration>
+    <HasKey><Class IRI="#Team"/><DataProperty IRI="#region"/><DataProperty IRI="#code"/></HasKey>
+    <Declaration><Class IRI="#Palette"/></Declaration>
+    <EquivalentClasses><Class IRI="#Palette"/><ObjectOneOf><NamedIndividual IRI="#Red"/><NamedIndividual IRI="#Blue"/></ObjectOneOf></EquivalentClasses>
+    <Declaration><DataProperty IRI="#email"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#email"/><Class IRI="#Person"/></DataPropertyDomain>
+    <Declaration><DataProperty IRI="#badge"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#badge"/><Class IRI="#Person"/></DataPropertyDomain>
+    <Declaration><DataProperty IRI="#handle"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#handle"/><Class IRI="#Person"/></DataPropertyDomain>
+    <Declaration><DataProperty IRI="#status"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#status"/><Class IRI="#Person"/></DataPropertyDomain>
+    <DataPropertyRange><DataProperty IRI="#status"/><DataOneOf><Literal>active</Literal><NamedIndividual IRI="#UnknownIndividual"/></DataOneOf></DataPropertyRange>
+    <Declaration><DataProperty IRI="#empty"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#empty"/><Class IRI="#Person"/></DataPropertyDomain>
+    <DataPropertyRange><DataProperty IRI="#empty"/><DataOneOf></DataOneOf></DataPropertyRange>
+    <Declaration><DataProperty IRI="#unknown"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#unknown"/><Class IRI="#Person"/></DataPropertyDomain>
+    <DataPropertyRange><DataProperty IRI="#unknown"/><DataOneOf><NamedIndividual IRI="#UnknownIndividual"/></DataOneOf></DataPropertyRange>
+    <Declaration><DataProperty IRI="#rank"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#rank"/><Class IRI="#Person"/></DataPropertyDomain>
+    <DataPropertyRange><DataProperty IRI="#rank"/><DataOneOf><Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#integer">1</Literal><Literal datatypeIRI="http://www.w3.org/2001/XMLSchema#integer">2</Literal></DataOneOf></DataPropertyRange>
+    <Declaration><DataProperty IRI="#region"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#region"/><Class IRI="#Team"/></DataPropertyDomain>
+    <Declaration><DataProperty IRI="#code"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#code"/><Class IRI="#Team"/></DataPropertyDomain>
+    <Declaration><DataProperty IRI="#nickname"/></Declaration>
+    <DataPropertyDomain><DataProperty IRI="#nickname"/><Class IRI="#Person"/></DataPropertyDomain>
+</Ontology>

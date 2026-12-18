@@ -1,0 +1,35 @@
+Prefix: : <http://example.org/key#>
+
+Class: :Person
+    HasKey: :email
+    HasKey: :badge
+    HasKey: :handle, :nickname
+Class: :Team
+    HasKey: :region, :code
+Class: :Palette
+    EquivalentTo: {:Red, :Blue}
+
+DataProperty: :email
+    Domain: :Person
+DataProperty: :badge
+    Domain: :Person
+DataProperty: :handle
+    Domain: :Person
+DataProperty: :status
+    Domain: :Person
+    Range: {"active", :UnknownIndividual}
+DataProperty: :empty
+    Domain: :Person
+    Range: {}
+DataProperty: :unknown
+    Domain: :Person
+    Range: {:UnknownIndividual}
+DataProperty: :rank
+    Domain: :Person
+    Range: {"1"^^xsd:integer, "2"^^xsd:integer}
+DataProperty: :region
+    Domain: :Team
+DataProperty: :code
+    Domain: :Team
+DataProperty: :nickname
+    Domain: :Person

@@ -1,0 +1,24 @@
+@prefix : <http://example.org/key#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:Person a owl:Class .
+:Person owl:hasKey ( :email ) .
+:Person owl:hasKey ( :badge ) .
+:Person owl:hasKey ( :handle :nickname ) .
+:Team a owl:Class .
+:Team owl:hasKey ( :region :code ) .
+:Palette a owl:Class .
+:Palette owl:equivalentClass [ a owl:Class ; owl:oneOf ( :Red :Blue ) ] .
+
+:email a owl:DatatypeProperty ; rdfs:domain :Person .
+:badge a owl:DatatypeProperty ; rdfs:domain :Person .
+:handle a owl:DatatypeProperty ; rdfs:domain :Person .
+:status a owl:DatatypeProperty ; rdfs:domain :Person ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "active" :UnknownIndividual ) ] .
+:empty a owl:DatatypeProperty ; rdfs:domain :Person ; rdfs:range [ a rdfs:Datatype ; owl:oneOf (  ) ] .
+:unknown a owl:DatatypeProperty ; rdfs:domain :Person ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( :UnknownIndividual ) ] .
+:rank a owl:DatatypeProperty ; rdfs:domain :Person ; rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "1"^^xsd:integer "2"^^xsd:integer ) ] .
+:region a owl:DatatypeProperty ; rdfs:domain :Team .
+:code a owl:DatatypeProperty ; rdfs:domain :Team .
+:nickname a owl:DatatypeProperty ; rdfs:domain :Person .

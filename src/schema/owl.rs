@@ -986,7 +986,16 @@ impl Man {
                 self.axioms.push(Node::App("HasKey".into(), args));
                 continue;
             }
-            for it in items {
+            for mut it in items {
+                // Braces with only names (or no members) look like ObjectOneOf
+                // to the description parser. A data property range requires literals.
+                if sec == "Range:" && kind == "DataProperty" {
+                    if let Node::App(ctor, _) = &mut it {
+                        if ctor == "ObjectOneOf" {
+                            *ctor = "DataOneOf".into();
+                        }
+                    }
+                }
                 let ax: Option<(&str, Vec<Node>)> = match (sec.as_str(), kind) {
                     ("SubClassOf:", "Class") => Some(("SubClassOf", vec![x.clone(), it])),
                     ("EquivalentTo:", "Class") => Some(("EquivalentClasses", vec![x.clone(), it])),
