@@ -1830,3 +1830,134 @@ fn json_schema_facets_bind_offline() {
             && props.get("age").is_none_or(|v| v != 0 && v != "0")
     }));
 }
+
+#[test]
+fn mol143_reflexive_self_and_inverse_subproperty() {
+    use ontology_engine::ir::OntologyIR;
+    use ontology_engine::schema::OutputFormat;
+    use ontology_engine::serializer::loss_report::serialize_with_loss_report;
+    use serde_json::json;
+
+    let want = json!([
+        ["inverse_of", "_aux:inv:INVITES", {"relation": "INVITES"}],
+        ["reflexive", "KNOWS", null],
+        ["self", "Person", {"relation": "KNOWS"}],
+        ["self", "Team", {"relation": "KNOWS"}],
+        ["self_rev", "Person", {"relation": "KNOWS"}],
+    ]);
+    let assert_inverse = |schema: &OntologySchema| {
+        let aux: Vec<_> = schema
+            .relation_types
+            .iter()
+            .filter(|r| r.name.starts_with("_aux:inv:"))
+            .collect();
+        assert_eq!(aux.len(), 1);
+        assert_eq!(
+            (&*aux[0].name, &*aux[0].source, &*aux[0].target),
+            ("_aux:inv:INVITES", "Team", "Person")
+        );
+        let child = schema
+            .relation_types
+            .iter()
+            .find(|r| r.name == "INVITED_BY")
+            .unwrap();
+        assert_eq!(child.subclass_of.as_deref(), Some("_aux:inv:INVITES"));
+    };
+    for ext in ["ttl", "nt", "owl", "jsonld", "owx", "ofn", "omn"] {
+        let (schema, warnings) = load_schema_with_warnings(&path(&format!("mol143/rules.{ext}")))
+            .unwrap_or_else(|e| panic!("{ext}: {e}"));
+        assert!(warnings.is_empty(), "{ext}: {warnings:?}");
+        assert_eq!(relation_rules(&schema)["constraints"], want, "{ext}");
+        assert_inverse(&schema);
+    }
+
+    let input = std::fs::read_to_string(path("mol143/rules.ttl")).unwrap()
+        + r#"
+        :Team rdfs:subClassOf :Person .
+        :Visitor a owl:Class .
+        [ a owl:Restriction ; owl:onProperty :knows ; owl:hasSelf true ] rdfs:subClassOf :Visitor .
+        :Excluded a owl:Class ;
+            owl:equivalentClass [ a owl:Restriction ; owl:onProperty :knows ; owl:hasSelf false ] .
+        :Complex a owl:Class ;
+            owl:equivalentClass [ owl:intersectionOf (:Person
+                [ a owl:Restriction ; owl:onProperty :knows ; owl:hasSelf true ]) ] .
+        :Unsupported a owl:ObjectProperty ; rdfs:subPropertyOf
+            [ owl:inverseOf [ owl:inverseOf :knows ] ] .
+    "#;
+    let (schema, warnings, _) = schema_from_text(&input, "ttl").unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("Excluded") && w.contains("false")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("intersectionOf") && w.contains("Complex")),
+        "{warnings:?}"
+    );
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("subPropertyOf") && w.contains("Unsupported")),
+        "{warnings:?}"
+    );
+    let mut expected = want.as_array().unwrap().clone();
+    expected.push(json!(["self_rev", "Visitor", {"relation": "KNOWS"}]));
+    assert_eq!(relation_rules(&schema)["constraints"], json!(expected));
+
+    let ir: OntologyIR = serde_json::from_value(json!({
+        "meta": {
+            "input_modality": "text", "schema_mode": "strict", "extraction_strategy": "deterministic",
+            "cache_hit": false, "provider": "none", "model_used": "none", "elapsed_ms": 0
+        },
+        "schema": schema,
+        "entities": [{"id": "person", "type": "Person", "properties": {"name": "Ari"}}],
+        "relations": []
+    })).unwrap();
+    let (graph, _) = serialize_with_loss_report(&ir, OutputFormat::PropertyGraph, None);
+    assert_eq!(graph["meta"]["contract_version"], "1.5");
+    assert_eq!(graph["relations"], json!([]));
+    assert!(graph["schema"]["constraints"].as_array().unwrap().contains(
+        &json!({"kind": "self_rev", "target": "Visitor", "params": {"relation": "KNOWS"}})
+    ));
+
+    for (format, ext) in [
+        (OutputFormat::Turtle, "ttl"),
+        (OutputFormat::JsonLd, "jsonld"),
+    ] {
+        let (output, report) = serialize_with_loss_report(&ir, format, None);
+        for feature in ["reflexive", "self", "self_rev", "inverse_of"] {
+            assert!(
+                report.preserved_features.iter().any(|f| f == feature),
+                "{ext}: {report:?}"
+            );
+        }
+        assert!(report.preserves_inheritance, "{ext}: {report:?}");
+        let text = if format == OutputFormat::Turtle {
+            output["content"].as_str().unwrap().to_string()
+        } else {
+            output.to_string()
+        };
+        let (reread, warnings, _) = schema_from_text(&text, ext).unwrap();
+        assert!(warnings.is_empty(), "{ext}: {warnings:?}");
+        assert_eq!(
+            relation_rules(&reread)["constraints"],
+            json!(expected),
+            "{ext}"
+        );
+        assert_inverse(&reread);
+        if format == OutputFormat::Turtle {
+            assert!(
+                !text.contains(" oa:knows ent:") && !text.contains("rdf:Statement"),
+                "{text}"
+            );
+        } else {
+            let nodes = output["@graph"].as_array().unwrap();
+            assert!(nodes
+                .iter()
+                .all(|n| n.get("knows").is_none() && n.get("rdf:predicate").is_none()));
+        }
+    }
+}

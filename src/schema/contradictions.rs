@@ -9,8 +9,9 @@
 //! with counter-models; nothing is proved here.
 //!
 //! Compared: `relation_count` and `cardinality` along both hierarchies, relation ends,
-//! `range`, `enum` and `pattern` on one property, and types that need a partner of a type
-//! that is itself empty. Two patterns, or a pattern and a range, are not compared (one
+//! `range`, `enum` and `pattern` on one property, types that need a partner of a type
+//! that is itself empty, and self edges required by `self` or `reflexive` and forbidden
+//! by `irreflexive` on the same relation or a super-property. Two patterns, or a pattern and a range, are not compared (one
 //! `debug` line), nor are `less_than`, `inverse_of`, `property_chain`, `symmetric`,
 //! `disjoint_with` or the summed minimums of several relations.
 
@@ -54,7 +55,8 @@ const MAX_EXPLAINED: usize = 100;
 pub fn find(schema: &OntologySchema) -> Contradictions {
     let started = std::time::Instant::now();
     let solver = Solver::new(schema);
-    let found = solver.explain();
+    let mut found = solver.explain();
+    self_clashes(schema, &solver.trees[RELATION], &mut found);
     if !found.items.is_empty() {
         info!(
             count = found.items.len(),
@@ -64,6 +66,66 @@ pub fn find(schema: &OntologySchema) -> Contradictions {
         );
     }
     found
+}
+
+/// A required self edge also belongs to every super-property of its relation.
+fn self_clashes(schema: &OntologySchema, relations: &Tree<'_>, out: &mut Contradictions) {
+    let mut irreflexive = HashMap::new();
+    for c in &schema.constraints {
+        if ConstraintKind::parse(&c.kind) == Some(ConstraintKind::Irreflexive) {
+            if let Some(&r) = relations.index.get(c.target.trim()) {
+                irreflexive.entry(r).or_insert(c);
+            }
+        }
+    }
+    if irreflexive.is_empty() {
+        return;
+    }
+    let mut reported = HashSet::new();
+    let mut left = 0;
+    for c in &schema.constraints {
+        let name = c.target.trim();
+        let (relation, what, item) = match ConstraintKind::parse(&c.kind) {
+            Some(ConstraintKind::SelfRelation) => {
+                let Some(relation) = c.self_relation() else {
+                    continue;
+                };
+                (relation, "type", "entity")
+            }
+            Some(ConstraintKind::Reflexive) => (name, "relation type", "relation"),
+            _ => continue,
+        };
+        let Some(&r) = relations.index.get(relation) else {
+            continue;
+        };
+        let Some(forbidden) = relations.up(r).find_map(|a| irreflexive.get(&a)) else {
+            continue;
+        };
+        if what == "relation type" && forbidden.target.trim() == name {
+            // Validation refuses a direct reflexive/irreflexive declaration.
+            continue;
+        }
+        if !reported.insert((what, name, relation, forbidden.target.trim())) {
+            continue;
+        }
+        if out.items.len() >= MAX_EXPLAINED {
+            left += 1;
+            continue;
+        }
+        out.items.push(SchemaContradiction {
+            type_name: name.into(),
+            property: None,
+            rules: vec![json!(c), json!(forbidden)],
+        });
+        out.warnings.push(format!(
+            "{what} '{name}' can have no valid {item}: {} requires a self edge in '{relation}', and '{}' is irreflexive; remove or change one of these rules",
+            c.kind, forbidden.target.trim()
+        ));
+    }
+    if left > 0 {
+        out.warnings
+            .push(format!("{left} more self-edge contradictions were found"));
+    }
 }
 
 /// A `subclass_of` forest. `order` lists a type before its subtypes, and the types below

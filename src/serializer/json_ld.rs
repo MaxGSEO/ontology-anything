@@ -154,14 +154,14 @@ pub(crate) fn write(
     }
     // The run's own terms, where the schema's rules are stated.
     let own_class = |name: &str| format!("{}{name}", ns.vocab);
-    let own_verb = |rel: &str| format!("{}{}", ns.vocab, to_snake_case(rel));
+    let own_verb = |rel: &str| format!("{}{}", ns.vocab, super::relation_local(rel));
     let verb_iri = |rel: &str| -> String {
         ir.schema
             .relation_types
             .iter()
             .find(|r| r.name == rel)
             .and_then(|r| r.iri.clone())
-            .unwrap_or_else(|| format!("{}{}", ns.vocab, to_snake_case(rel)))
+            .unwrap_or_else(|| format!("{}{}", ns.vocab, super::relation_local(rel)))
     };
     for rt in &ir.schema.relation_types {
         context.insert(
@@ -301,6 +301,7 @@ pub(crate) fn write(
     let mut graph: Vec<Value> = Vec::new();
 
     // The schema as RDFS / OWL declarations.
+    let self_rules = super::self_restrictions(&ir.schema);
     for et in &ir.schema.entity_types {
         let mut c = Map::new();
         c.insert("@id".into(), json!(own_class(&et.name)));
@@ -315,9 +316,11 @@ pub(crate) fn write(
         if let Some(d) = &et.description {
             c.insert("rdfs:comment".into(), json!(d));
         }
-        if let Some(p) = &et.subclass_of {
-            c.insert("rdfs:subClassOf".into(), json!({"@id": own_class(p)}));
-        }
+        let mut parents: Vec<_> = et
+            .subclass_of
+            .iter()
+            .map(|p| json!({"@id": own_class(p)}))
+            .collect();
         if !et.disjoint_with.is_empty() {
             let disjoints: Vec<Value> = et
                 .disjoint_with
@@ -340,6 +343,32 @@ pub(crate) fn write(
             eq.push(json!({"@id": i}));
         }
         eq.extend(et.same_as.iter().map(|s| json!({"@id": s})));
+        if let Some(rules) = self_rules.get(et.name.as_str()) {
+            for (relation, directions) in rules {
+                let mut restriction = json!({
+                    "@type": "owl:Restriction",
+                    "owl:onProperty": {"@id": own_verb(relation)},
+                    "owl:hasSelf": true,
+                });
+                if directions.forward && directions.reverse {
+                    eq.push(restriction);
+                } else if directions.forward {
+                    parents.push(restriction);
+                } else {
+                    restriction["rdfs:subClassOf"] = json!({"@id": own_class(&et.name)});
+                    graph.push(restriction);
+                }
+            }
+        }
+        match parents.len() {
+            0 => {}
+            1 => {
+                c.insert("rdfs:subClassOf".into(), parents.pop().unwrap());
+            }
+            _ => {
+                c.insert("rdfs:subClassOf".into(), Value::Array(parents));
+            }
+        }
         if !eq.is_empty() {
             c.insert("owl:equivalentClass".into(), Value::Array(eq));
         }
@@ -459,6 +488,9 @@ pub(crate) fn write(
                 && c.target == rt.name
         }) {
             types.push(json!("owl:AsymmetricProperty"));
+        }
+        if ir.schema.relation_is(&rt.name, ConstraintKind::Reflexive) {
+            types.push(json!("owl:ReflexiveProperty"));
         }
         if ir.schema.relation_is(&rt.name, ConstraintKind::Symmetric) {
             types.push(json!("owl:SymmetricProperty"));

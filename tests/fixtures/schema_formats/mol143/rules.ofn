@@ -1,0 +1,13 @@
+Prefix(:=<urn:test:>)
+Ontology(
+    Declaration(Class(:Person))
+    Declaration(Class(:Team))
+    Declaration(ObjectProperty(:invites))
+    Declaration(ObjectProperty(:invitedBy))
+    EquivalentClasses(:Person ObjectHasSelf(:knows))
+    SubClassOf(:Team ObjectHasSelf(:knows))
+    ReflexiveObjectProperty(:knows)
+    ObjectPropertyDomain(:invites :Person)
+    ObjectPropertyRange(:invites :Team)
+    SubObjectPropertyOf(:invitedBy ObjectInverseOf(:invites))
+)

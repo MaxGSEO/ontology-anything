@@ -1814,12 +1814,22 @@ impl OntologySchema {
             }
         }
 
+        for c in &self.constraints {
+            let r = c.target.trim();
+            if ConstraintKind::parse(&c.kind) == Some(ConstraintKind::Reflexive)
+                && self.relation_is(r, ConstraintKind::Irreflexive)
+            {
+                return Err(EngineError::InvalidSchema(format!(
+                    "relation type '{r}' cannot be both reflexive and irreflexive"
+                )));
+            }
+        }
+
         Ok(())
     }
 
-    /// True when relation `rel` itself is declared `symmetric` or `transitive`. Unlike
-    /// [`Self::relation_has_constraint`], a parent's characteristic is not passed down: a
-    /// sub-relation of a symmetric or transitive relation need not be either (OWL 2).
+    /// True when relation `rel` itself declares the characteristic. Unlike
+    /// [`Self::relation_has_constraint`], a parent's characteristic is not passed down.
     pub fn relation_is(&self, rel: &str, kind: ConstraintKind) -> bool {
         self.constraints
             .iter()
@@ -2031,6 +2041,19 @@ impl OntologySchema {
                 let raw = c.params.get("cardinality").and_then(Value::as_str);
                 if raw.and_then(Cardinality::parse).is_none() {
                     return bad("params.cardinality must be one_to_one, one_to_many, many_to_one or many_to_many".into());
+                }
+            }
+            ConstraintKind::Reflexive => {
+                if !is_rel || prop.is_some() {
+                    return bad("target must be a relation type".into());
+                }
+            }
+            ConstraintKind::SelfRelation | ConstraintKind::SelfRev => {
+                if !is_entity || prop.is_some() {
+                    return bad("target must be an entity type".into());
+                }
+                if !c.self_relation().is_some_and(|r| rel_names.contains(r)) {
+                    return bad("params.relation must name a relation type".into());
                 }
             }
             ConstraintKind::Irreflexive
@@ -2374,6 +2397,12 @@ pub enum ConstraintKind {
     Cardinality,
     /// Relation `target` never links an entity to itself.
     Irreflexive,
+    /// Every entity is related to itself by relation `target`.
+    Reflexive,
+    /// Every member of class `target` has a self edge in `params.relation`.
+    SelfRelation,
+    /// A self edge in `params.relation` implies membership in class `target`.
+    SelfRev,
     /// Entities of type `target` have `params.min..=params.max` edges of `params.relation`
     /// (`params.direction`: `out` (default) or `in`).
     RelationCount,
@@ -2407,7 +2436,7 @@ pub enum ConstraintKind {
 }
 
 impl ConstraintKind {
-    pub const NAMES: [&'static str; 15] = [
+    pub const NAMES: [&'static str; 18] = [
         "unique",
         "required",
         "enum",
@@ -2415,6 +2444,9 @@ impl ConstraintKind {
         "pattern",
         "cardinality",
         "irreflexive",
+        "reflexive",
+        "self",
+        "self_rev",
         "relation_count",
         "different_from",
         "property_chain",
@@ -2434,6 +2466,9 @@ impl ConstraintKind {
             "pattern" | "regex" => Self::Pattern,
             "cardinality" => Self::Cardinality,
             "irreflexive" | "no_self_loop" => Self::Irreflexive,
+            "reflexive" => Self::Reflexive,
+            "self" => Self::SelfRelation,
+            "self_rev" => Self::SelfRev,
             "relation_count" | "min_relations" | "max_relations" => Self::RelationCount,
             "different_from" | "all_different" => Self::DifferentFrom,
             "property_chain" | "chain" => Self::PropertyChain,
@@ -2480,6 +2515,14 @@ impl SchemaConstraint {
             .get("property")
             .and_then(Value::as_str)
             .or_else(|| self.split_target().1)
+    }
+
+    /// The relation of a `self` or `self_rev` constraint.
+    pub(crate) fn self_relation(&self) -> Option<&str> {
+        self.params
+            .get("relation")
+            .and_then(Value::as_str)
+            .map(str::trim)
     }
 
     /// The other relation type of an `inverse_of` constraint (`params.relation`, or a bare

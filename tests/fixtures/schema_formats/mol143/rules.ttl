@@ -1,0 +1,11 @@
+@prefix : <urn:test:> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Person a owl:Class ;
+    owl:equivalentClass [ a owl:Restriction ; owl:onProperty :knows ; owl:hasSelf true ] .
+:Team a owl:Class ;
+    rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :knows ; owl:hasSelf true ] .
+:knows a owl:ReflexiveProperty .
+:invites a owl:ObjectProperty ; rdfs:domain :Person ; rdfs:range :Team .
+:invitedBy a owl:ObjectProperty ; rdfs:subPropertyOf [ owl:inverseOf :invites ] .

@@ -31,7 +31,6 @@ use super::json_ld::{xsd_range, Ns};
 use super::stream::TextOut;
 use super::{fact_evidences, fact_locators, meta_pairs};
 use crate::ir::{stable_id_map, stable_relation_id, FactLineage, OntologyIR};
-use crate::pipeline::resolver::to_snake_case;
 use crate::schema::turtle::{OBO_IN_OWL, SKOS};
 use crate::schema::ConstraintKind;
 
@@ -106,6 +105,15 @@ fn term(prefix: &str, ns: &str, name: &str) -> String {
         format!("{prefix}:{name}")
     } else {
         iri(&format!("{ns}{}", local(name)))
+    }
+}
+
+fn relation_term(namespace: &str, name: &str) -> String {
+    let local = super::relation_local(name);
+    if local.starts_with(crate::schema::turtle::AUX_INVERSE_PREFIX) {
+        iri(&format!("{namespace}{local}"))
+    } else {
+        term("oa", namespace, &local)
     }
 }
 
@@ -286,7 +294,7 @@ pub(crate) fn write(
             .and_then(|r| r.iri.as_deref())
         {
             Some(i) => iri(i),
-            None => term("oa", &ns.vocab, &to_snake_case(rel)),
+            None => relation_term(&ns.vocab, rel),
         }
     };
     let ranges: HashMap<&str, &'static str> = ir
@@ -423,14 +431,15 @@ pub(crate) fn write(
     // `owl:equivalentProperty` only and never receive schema rules directly.
     let own_class = |name: &str| term("oa", &ns.vocab, name);
     let own_class_iri = |name: &str| format!("{}{name}", ns.vocab);
-    let own_verb = |rel: &str| term("oa", &ns.vocab, &to_snake_case(rel));
-    let own_verb_iri = |rel: &str| format!("{}{}", ns.vocab, to_snake_case(rel));
+    let own_verb = |rel: &str| relation_term(&ns.vocab, rel);
+    let own_verb_iri = |rel: &str| format!("{}{}", ns.vocab, super::relation_local(rel));
     let own_prop = |prop: &str| term("oa", &ns.vocab, prop);
 
     if !ir.schema.entity_types.is_empty() || !ir.schema.relation_types.is_empty() {
         out.push('\n');
     }
 
+    let self_rules = super::self_restrictions(&ir.schema);
     for et in &ir.schema.entity_types {
         let mut pos: Vec<(String, Vec<String>)> = vec![
             ("a".into(), vec!["rdfs:Class".into(), "owl:Class".into()]),
@@ -444,9 +453,8 @@ pub(crate) fn write(
         if let Some(d) = &et.description {
             pos.push(("rdfs:comment".into(), vec![literal(d)]));
         }
-        if let Some(p) = &et.subclass_of {
-            pos.push(("rdfs:subClassOf".into(), vec![own_class(p)]));
-        }
+        let parent_position = pos.len();
+        let mut parents: Vec<_> = et.subclass_of.iter().map(|p| own_class(p)).collect();
         if !et.disjoint_with.is_empty() {
             pos.push((
                 "owl:disjointWith".into(),
@@ -467,10 +475,38 @@ pub(crate) fn write(
             eq.push(iri(i));
         }
         eq.extend(et.same_as.iter().map(|s| iri(s)));
+        let subject = own_class(&et.name);
+        let mut reverse = Vec::new();
+        if let Some(rules) = self_rules.get(et.name.as_str()) {
+            for (relation, directions) in rules {
+                let restriction = format!(
+                    "[ a owl:Restriction ; owl:onProperty {} ; owl:hasSelf true ]",
+                    own_verb(relation)
+                );
+                if directions.forward && directions.reverse {
+                    eq.push(restriction);
+                } else if directions.forward {
+                    parents.push(restriction);
+                } else {
+                    reverse.push(restriction);
+                }
+            }
+        }
+        // Keep the original declaration order for classes without self restrictions.
+        if !parents.is_empty() {
+            pos.insert(parent_position, ("rdfs:subClassOf".into(), parents));
+        }
         if !eq.is_empty() {
             pos.push(("owl:equivalentClass".into(), eq));
         }
-        block(out, &own_class(&et.name), &pos);
+        block(out, &subject, &pos);
+        for restriction in reverse {
+            block(
+                out,
+                &restriction,
+                &[("rdfs:subClassOf".into(), vec![subject.clone()])],
+            );
+        }
     }
 
     // One declaration per datatype property name. Multiple domains use `owl:unionOf`,
@@ -595,6 +631,9 @@ pub(crate) fn write(
                 && c.target == rt.name
         }) {
             types.push("owl:AsymmetricProperty".into());
+        }
+        if ir.schema.relation_is(&rt.name, ConstraintKind::Reflexive) {
+            types.push("owl:ReflexiveProperty".into());
         }
         if ir.schema.relation_is(&rt.name, ConstraintKind::Symmetric) {
             types.push("owl:SymmetricProperty".into());

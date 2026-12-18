@@ -1,0 +1,14 @@
+Prefix: : <urn:test:>
+Ontology: <urn:test:rules>
+
+Class: Person
+    EquivalentTo: knows Self
+Class: Team
+    SubClassOf: knows Self
+ObjectProperty: knows
+    Characteristics: Reflexive
+ObjectProperty: invites
+    Domain: Person
+    Range: Team
+ObjectProperty: invitedBy
+    SubPropertyOf: inverse invites

@@ -120,6 +120,9 @@ The table below maps each MOL rule kind (`Conversion.ruleKind`) to the Ontology 
 | `rng` | property range | `relation_types[].target` | ✓ |
 | `key` | key property | `entity_types[].keys` (MOL writes `key_attributes`, `is_key`) and a `unique` constraint | ✓ |
 | `irrefl` | irreflexive property | `constraints[]` `kind: irreflexive` | ✓ |
+| `refl` | reflexive property | `constraints[]` `kind: reflexive` | |
+| `self` | class membership implies a self edge | `constraints[]` `kind: self`, `params.relation` | |
+| `selfRev` | a self edge implies class membership | `constraints[]` `kind: self_rev`, `params.relation` | |
 | `symm` | symmetric property | `constraints[]` `kind: symmetric` | ✓ |
 | `trans` | transitive property | `constraints[]` `kind: transitive` | ✓ |
 | `inv` | inverse properties | `constraints[]` `kind: inverse_of`, `params.relation` | ✓ |
@@ -134,7 +137,9 @@ The table below maps each MOL rule kind (`Conversion.ruleKind`) to the Ontology 
 | `func` | functional property | `relation_types[].cardinality: many_to_one` (inverse functional: `one_to_many`) | |
 | `enum` | value list | `properties.<name>.enum_values` | |
 
-The other kinds MOL counts under `not_carried` (`isA`, `edge` and `attr` facts, `domAny` and `rngAny` unions, `someVal`, `allVal`, `hasVal`, `union`, `inter`, `comp`, `oneOf`, `defn`, `unit`, `internal` and the `*Rev` forms) have no schema key here. They are facts, or class expressions that a schema of named types cannot hold. They stay in `not_exported`.
+At `1f5e1db2c469`, MOL's `MetaOntology/Read/PropertyGraph.lean` lists `reflexive`, `self`, and `self_rev` as unread rules (for example, `{target}: constraint reflexive`), and already reads inverse super-properties through `inverse_of` and `relation_types[].subclass_of`.
+
+The other kinds MOL counts under `not_carried` (`isA`, `edge` and `attr` facts, `domAny` and `rngAny` unions, `someVal`, `allVal`, `hasVal`, `union`, `inter`, `comp`, `oneOf`, `defn`, `unit`, `internal` and the other `*Rev` forms) have no schema key here. They are facts, or class expressions that a schema of named types cannot hold. They stay in `not_exported`.
 
 ## Scope
 
