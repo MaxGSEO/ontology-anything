@@ -1,0 +1,16 @@
+{
+  "schema": {
+    "entity_types": [{"name": "Person"}],
+    "relation_types": [
+      {"name": "KNOWS", "source": "Person", "target": "Person"},
+      {"name": "MENTORS", "source": "Person", "target": "Person", "subclass_of": "KNOWS"}
+    ],
+    "constraints": [
+      {"kind": "reflexive", "target": "KNOWS"},
+      {"kind": "self", "target": "Person", "params": {"relation": "KNOWS"}},
+      {"kind": "self_rev", "target": "Person", "params": {"relation": "KNOWS"}}
+    ]
+  },
+  "entities": [],
+  "relations": []
+}
