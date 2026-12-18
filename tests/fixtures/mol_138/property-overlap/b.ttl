@@ -1,0 +1,12 @@
+# Source: meta-ontology-lean fb8e559afae6e9fe05992189076cd1c47ee74a74
+@prefix : <http://b.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Human a owl:Class .
+:Employee a owl:Class ; rdfs:subClassOf :Human .
+:Article a owl:Class .
+:authors a owl:ObjectProperty ; rdfs:domain :Employee ; rdfs:range :Article .
+:evaluates a owl:ObjectProperty ; rdfs:subPropertyOf :authors .
+:acquaintedWith a owl:ObjectProperty , owl:FunctionalProperty , owl:SymmetricProperty .
+:Human owl:disjointWith :Article .

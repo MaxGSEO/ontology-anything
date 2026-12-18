@@ -349,7 +349,7 @@ auto-ontology-mcp trilogy ingest review.json
 
 Pass what the store already knows back with `--known-entities` and `--schema`, and the next document reuses the same names and keys.
 
-**Connect two groups that name things differently.** [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) reads the default `property_graph` output of each group as it is and checks the mappings between them with the Lean prover. A pinned contract and a test on each side keep the formats from drifting apart.
+**Connect two groups that name things differently.** [Meta Ontology Lean](https://github.com/gogoymh/meta-ontology-lean) reads the default `property_graph` output of each group as it is and checks the mappings between them with the Lean prover. A pinned contract and a test on each side keep the formats from drifting apart. A property mapping that adds a domain, range, subproperty, functionality or symmetry one side did not have does not stay same, and a relation that can have no pair is refuted; see [docs/integrations.md](docs/integrations.md).
 
 Contracts, Obsidian vaults, conflict policy and what stays out of scope: [docs/integrations.md](docs/integrations.md).
 
