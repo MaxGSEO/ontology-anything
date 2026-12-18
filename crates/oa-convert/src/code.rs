@@ -245,6 +245,7 @@ struct Def {
 
 #[derive(Debug, Clone)]
 struct Call {
+    python_scopes: Vec<String>,
     /// Local name of the calling function; `None` at module level.
     from: Option<String>,
     /// Class whose method holds the call.
@@ -259,6 +260,7 @@ struct Call {
 
 #[derive(Debug, Clone)]
 struct Import {
+    scope: String,
     target: String,
     /// Names the import binds to `target` itself (`np` for `import numpy as np`).
     aliases: Vec<String>,
@@ -277,6 +279,7 @@ struct Inherit {
 
 #[derive(Default)]
 struct Parsed {
+    python_locals: HashMap<String, HashSet<String>>,
     defs: Vec<Def>,
     calls: Vec<Call>,
     imports: Vec<Import>,
@@ -459,9 +462,37 @@ fn qualifier(t: &[T], i: usize) -> Option<String> {
     Some(parts.join("."))
 }
 
-fn record_call(p: &mut Parsed, t: &[T], i: usize, stack: &[Frame]) {
+fn record_call(p: &mut Parsed, t: &[T], i: usize, stack: &[Frame], lang: Lang) {
     let Some(name) = t[i].id() else { return };
-    if CALL_KEYWORDS.contains(&name) {
+    let keyword = if lang == Lang::Python {
+        matches!(
+            name,
+            "if" | "while"
+                | "for"
+                | "return"
+                | "and"
+                | "or"
+                | "not"
+                | "in"
+                | "is"
+                | "await"
+                | "yield"
+                | "with"
+                | "assert"
+                | "except"
+                | "elif"
+                | "lambda"
+                | "as"
+                | "from"
+                | "import"
+                | "else"
+                | "del"
+                | "raise"
+        )
+    } else {
+        CALL_KEYWORDS.contains(&name)
+    };
+    if keyword {
         return;
     }
     if i > 0
@@ -474,6 +505,11 @@ fn record_call(p: &mut Parsed, t: &[T], i: usize, stack: &[Frame]) {
     }
     let (from, class, recv) = enclosing(stack);
     p.calls.push(Call {
+        python_scopes: if lang == Lang::Python {
+            python_scopes(stack).map(str::to_owned).collect()
+        } else {
+            Vec::new()
+        },
         from,
         class,
         recv,
@@ -537,6 +573,48 @@ fn dotted(t: &[T], mut i: usize, sep_colons: bool) -> (String, usize) {
 // Python
 // ---------------------------------------------------------------------------------------
 
+// A method closes over enclosing functions, skipping the containing class namespace.
+fn python_scopes(stack: &[Frame]) -> impl Iterator<Item = &str> {
+    stack
+        .iter()
+        .rev()
+        .enumerate()
+        .filter_map(|(depth, f)| match &f.scope {
+            Scope::Func { local, .. } => Some(local.as_str()),
+            Scope::Class(c) if depth == 0 => Some(c.as_str()),
+            _ => None,
+        })
+        .chain(std::iter::once(""))
+}
+
+fn python_parameters(t: &[T], open: usize) -> HashSet<String> {
+    let mut names = HashSet::new();
+    if !t.get(open).is_some_and(|x| x.is('(')) {
+        return names;
+    }
+    let mut i = open + 1;
+    let mut start = true;
+    while let Some(token) = t.get(i) {
+        if token.is(')') {
+            break;
+        }
+        if start {
+            if let Some(name) = token.id() {
+                names.insert(name.to_owned());
+            }
+        }
+        if !token.is('*') {
+            start = token.is(',');
+        }
+        i = if token.is('(') || token.is('[') || token.is('{') {
+            skip_group(t, i)
+        } else {
+            i + 1
+        };
+    }
+    names
+}
+
 fn parse_python(t: &[T]) -> Parsed {
     let mut p = Parsed::default();
     let mut stack: Vec<Frame> = Vec::new();
@@ -559,6 +637,8 @@ fn parse_python(t: &[T]) -> Parsed {
             Some("def") if t.get(i + 1).and_then(T::id).is_some() => {
                 let name = t[i + 1].id().unwrap().to_string();
                 let (local, kind, parent) = placement(&stack, &name);
+                p.python_locals
+                    .insert(local.clone(), python_parameters(t, i + 2));
                 let class = match kind {
                     "Method" => parent.clone(),
                     _ => None,
@@ -634,6 +714,7 @@ fn parse_python(t: &[T]) -> Parsed {
                         }
                     }
                     p.imports.push(Import {
+                        scope: python_scopes(&stack).next().unwrap_or("").to_owned(),
                         target,
                         aliases,
                         names: Vec::new(),
@@ -688,6 +769,7 @@ fn parse_python(t: &[T]) -> Parsed {
                     j += 1;
                 }
                 p.imports.push(Import {
+                    scope: python_scopes(&stack).next().unwrap_or("").to_owned(),
                     target,
                     aliases: Vec::new(),
                     names,
@@ -696,7 +778,16 @@ fn parse_python(t: &[T]) -> Parsed {
                 i = j;
                 continue;
             }
-            Some(_) if t.get(i + 1).is_some_and(|x| x.is('(')) => record_call(&mut p, t, i, &stack),
+            Some(name) if stmt_start && t.get(i + 1).is_some_and(|x| x.is('=')) => {
+                let scope = python_scopes(&stack).next().unwrap_or("");
+                p.python_locals
+                    .entry(scope.to_owned())
+                    .or_default()
+                    .insert(name.to_owned());
+            }
+            Some(_) if t.get(i + 1).is_some_and(|x| x.is('(')) => {
+                record_call(&mut p, t, i, &stack, Lang::Python)
+            }
             _ => {}
         }
         i += 1;
@@ -792,6 +883,7 @@ impl Brace<'_> {
             return;
         }
         self.p.imports.push(Import {
+            scope: String::new(),
             target,
             aliases,
             names,
@@ -853,7 +945,7 @@ impl Brace<'_> {
                 && !self.def_names.contains(&i)
                 && t.get(next).is_some_and(|x| x.is('('))
             {
-                record_call(&mut self.p, t, i, &self.stack);
+                record_call(&mut self.p, t, i, &self.stack, self.lang);
             }
             i += 1;
         }
@@ -1844,6 +1936,7 @@ pub(crate) fn parse_into(
 
     // Imports, and the names they bind.
     let mut bound: HashMap<String, String> = HashMap::new();
+    let mut python_imports = HashMap::<(&str, &str), Option<(u32, String)>>::new();
     for im in &parsed.imports {
         let at = locate(im.line);
         let k = g.node(
@@ -1859,12 +1952,25 @@ pub(crate) fn parse_into(
                 g.edge_prop(e, "names", names.join(", "));
             }
         }
-        for a in &im.aliases {
-            bound.insert(a.clone(), im.target.clone());
-        }
         let s = if lang == Lang::Rust { "::" } else { "." };
-        for (n, a) in &im.names {
-            bound.insert(a.clone(), format!("{}{s}{n}", im.target));
+        for (alias, full) in im.aliases.iter().map(|a| (a, im.target.clone())).chain(
+            im.names
+                .iter()
+                .map(|(n, a)| (a, format!("{}{s}{n}", im.target))),
+        ) {
+            if lang != Lang::Python || im.scope.is_empty() {
+                bound.insert(alias.clone(), full.clone());
+            }
+            if lang == Lang::Python {
+                python_imports
+                    .entry((&im.scope, alias))
+                    .and_modify(|prev| {
+                        if prev.as_ref().is_some_and(|(_, target)| target != &full) {
+                            *prev = None;
+                        }
+                    })
+                    .or_insert(Some((im.line, full)));
+            }
         }
     }
 
@@ -1932,8 +2038,62 @@ pub(crate) fn parse_into(
 
     // Calls.
     let mut resolved = 0usize;
-    for c in &parsed.calls {
-        let Some(target) = resolve_call(c, &keys, &methods, &bound, lang) else {
+    let no_imports = HashMap::new();
+    'calls: for c in &parsed.calls {
+        let mut scoped_target = None;
+        let receiver = c.qual.as_deref().unwrap_or(&c.name);
+        let head = receiver.split('.').next().unwrap_or(receiver);
+        for (depth, scope) in c.python_scopes.iter().enumerate() {
+            if parsed
+                .python_locals
+                .get(scope)
+                .is_some_and(|params| params.contains(head))
+            {
+                // The receiver is local. Existing local method resolution still applies.
+                if c.qual.is_some() {
+                    break;
+                }
+                continue 'calls;
+            }
+            let definition = if scope.is_empty() {
+                head.to_owned()
+            } else {
+                format!("{scope}.{head}")
+            };
+            if let Some(key) = keys.get(&format!("Function:{definition}")) {
+                if c.qual.is_some() {
+                    continue 'calls;
+                }
+                scoped_target = Some(Target::Local(key.clone()));
+                break;
+            }
+            if keys.contains_key(&format!("Class:{definition}")) {
+                break;
+            }
+            if let Some(binding) = python_imports.get(&(scope, head)) {
+                let Some((line, full)) = binding else {
+                    continue 'calls;
+                };
+                if depth == 0 && *line > c.line {
+                    continue 'calls;
+                }
+                let name = if c.qual.is_some() {
+                    format!("{full}{}.{}", &receiver[head.len()..], c.name)
+                } else {
+                    full.clone()
+                };
+                scoped_target = Some(Target::External(name));
+                break;
+            }
+        }
+        let fallback = if lang == Lang::Python {
+            &no_imports
+        } else {
+            &bound
+        };
+        let Some(target) =
+            scoped_target.or_else(|| resolve_call(c, &keys, &methods, fallback, lang))
+        else {
             continue;
         };
         let at = locate(c.line);
