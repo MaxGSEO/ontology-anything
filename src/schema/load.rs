@@ -362,6 +362,7 @@ pub fn schema_origin(v: &Value) -> SchemaOrigin {
     SchemaOrigin {
         derived_from: schema_lineage(v),
         not_exported: schema_not_exported(v),
+        contradictions: Vec::new(),
     }
 }
 

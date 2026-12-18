@@ -603,6 +603,10 @@ pub struct ExtractionMeta {
     /// Present only when the schema had it and it states a loss.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub schema_not_exported: Option<serde_json::Value>,
+    /// Types and properties of the schema that no data can fill, each with a minimal set of
+    /// rules that cannot be kept together. Present only when the schema has one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schema_contradictions: Vec<crate::schema::contradictions::SchemaContradiction>,
     /// The encoding a non-UTF-8 input was read with, by its WHATWG name
     /// (`windows-1251`, `Shift_JIS`, `UTF-16LE`). Absent for UTF-8 input.
     #[serde(default, skip_serializing_if = "Option::is_none")]

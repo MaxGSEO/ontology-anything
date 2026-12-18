@@ -207,6 +207,7 @@ impl ExtractionStrategy for ComposableStrategy {
                 entity_typing: None,
                 schema_derived_from: None,
                 schema_not_exported: None,
+                schema_contradictions: Vec::new(),
                 input_modality: input.modality,
                 schema_mode: options.schema_mode,
                 extraction_strategy: self.name.clone(),

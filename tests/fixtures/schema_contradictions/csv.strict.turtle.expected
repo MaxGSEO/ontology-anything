@@ -1,0 +1,164 @@
+# ontology-anything Turtle export
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix oboInOwl: <http://www.geneontology.org/formats/oboInOwl#> .
+@prefix oa: <urn:ontology-anything:vocab:> .
+@prefix ent: <urn:ontology-anything:entity:> .
+@prefix rel: <urn:ontology-anything:relation:> .
+
+[] a oa:ExtractionRun ;
+    oa:ai_calls "0"^^xsd:integer ;
+    oa:cost_usd "0.0"^^xsd:double ;
+    oa:elapsed_ms "0"^^xsd:integer ;
+    oa:extraction_strategy "grounded_v17" ;
+    oa:input_modality "text" ;
+    oa:model_used "offline/none" ;
+    oa:provider "offline" ;
+    oa:route "deterministic" ;
+    oa:schema_mode "strict" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:tokens_in "0"^^xsd:integer ;
+    oa:tokens_out "0"^^xsd:integer ;
+    oa:verifier "exact" .
+
+ent:employee_9414e9965524 a oa:Employee ;
+    rdfs:label "Ann" ;
+    oa:age "31"^^xsd:integer ;
+    oa:employee_id "1" ;
+    oa:name "Ann" ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "1,Ann,31" ;
+    oa:locator "chars 31-34" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" ;
+    oa:has_team ent:team_17127865262e .
+ent:team_17127865262e a oa:Team ;
+    rdfs:label "T1" ;
+    oa:name "T1" ;
+    oa:team_id "T1" ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "T1" ;
+    oa:locator "chars 38-40" , "chars 62-64" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" .
+ent:employee_558875028f29 a oa:Employee ;
+    rdfs:label "Bob" ;
+    oa:age "44"^^xsd:integer ;
+    oa:employee_id "2" ;
+    oa:name "Bob" ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "2,Bob,44" ;
+    oa:locator "chars 43-46" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" ;
+    oa:has_team ent:team_781fc8c715ba .
+ent:team_781fc8c715ba a oa:Team ;
+    rdfs:label "T2" ;
+    oa:name "T2" ;
+    oa:team_id "T2" ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "T2" ;
+    oa:locator "chars 50-52" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" .
+ent:employee_817b51d36998 a oa:Employee ;
+    rdfs:label "Cid" ;
+    oa:age "27"^^xsd:integer ;
+    oa:employee_id "3" ;
+    oa:name "Cid" ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "3,Cid,27" ;
+    oa:locator "chars 55-58" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" ;
+    oa:has_team ent:team_17127865262e .
+rel:rel_78ddaa19fe93 a rdf:Statement ;
+    rdf:subject ent:employee_9414e9965524 ;
+    rdf:predicate oa:has_team ;
+    rdf:object ent:team_17127865262e ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "Ann,31,T1" ;
+    oa:locator "chars 31-40" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" .
+rel:rel_c29310048b86 a rdf:Statement ;
+    rdf:subject ent:employee_558875028f29 ;
+    rdf:predicate oa:has_team ;
+    rdf:object ent:team_781fc8c715ba ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "Bob,44,T2" ;
+    oa:locator "chars 43-52" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" .
+rel:rel_3e4a835b613e a rdf:Statement ;
+    rdf:subject ent:employee_817b51d36998 ;
+    rdf:predicate oa:has_team ;
+    rdf:object ent:team_17127865262e ;
+    oa:confidence "1"^^xsd:decimal ;
+    oa:evidence "Cid,27,T1" ;
+    oa:locator "chars 55-64" ;
+    oa:source_blake3 "47a0edc62b71ed7835f60431170e0192f45d1a7c265f3e45482e5e3e26ff1c9c" ;
+    oa:strategy "grounded_v17" ;
+    oa:model "offline/none" ;
+    oa:accepted_by "symbolic_parser" .
+
+oa:Person a rdfs:Class , owl:Class ;
+    rdfs:label "Person" ;
+    owl:equivalentClass <https://schema.org/Person> .
+oa:Employee a rdfs:Class , owl:Class ;
+    rdfs:label "Employee" ;
+    rdfs:subClassOf oa:Person ;
+    owl:hasKey ( oa:employee_id ) .
+oa:Team a rdfs:Class , owl:Class ;
+    rdfs:label "Team" ;
+    owl:disjointWith oa:Person ;
+    owl:hasKey ( oa:team_id ) .
+oa:age a rdf:Property , owl:DatatypeProperty ;
+    rdfs:label "age" ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( oa:Person oa:Employee ) ] ;
+    rdfs:range xsd:integer .
+oa:name a rdf:Property , owl:DatatypeProperty ;
+    rdfs:label "name" ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( oa:Person oa:Employee ) ] ;
+    rdfs:range xsd:string .
+oa:employee_id a rdf:Property , owl:DatatypeProperty ;
+    rdfs:label "employee_id" ;
+    rdfs:domain oa:Employee ;
+    rdfs:range xsd:string .
+oa:team_id a rdf:Property , owl:DatatypeProperty ;
+    rdfs:label "team_id" ;
+    rdfs:domain oa:Team ;
+    rdfs:range xsd:string .
+oa:has_team a rdf:Property , owl:ObjectProperty , owl:FunctionalProperty ;
+    rdfs:label "HAS_TEAM" ;
+    rdfs:domain oa:Employee ;
+    rdfs:range oa:Team .
+oa:PersonShape a sh:NodeShape ;
+    sh:targetClass oa:Person , <https://schema.org/Person> ;
+    sh:property [ sh:path oa:age ; sh:minInclusive "18"^^xsd:integer ] .
+oa:EmployeeShape a sh:NodeShape ;
+    sh:targetClass oa:Employee ;
+    sh:property [ sh:path oa:age ; sh:maxInclusive "70"^^xsd:integer ] ,
+        [ sh:path oa:employee_id ; sh:minCount 1 ] ,
+        [ sh:path oa:has_team ; sh:class oa:Team ; sh:minCount 1 ; sh:maxCount 1 ] .
+oa:TeamShape a sh:NodeShape ;
+    sh:targetClass oa:Team ;
+    sh:property [ sh:path oa:team_id ; sh:pattern "^T[0-9]+$" ] .

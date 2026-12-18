@@ -55,6 +55,7 @@ use crate::pipeline::backbone;
 use crate::pipeline::fact_status;
 use crate::pipeline::grounded_v3::structured_ext;
 use crate::pipeline::grounded_v5::borrow_full_text;
+use crate::pipeline::relation_counts;
 use crate::pipeline::validator::{
     find_asymmetric_pairs, find_disjoint_conflicts, find_disjoint_relation_pairs,
     find_less_than_breaks, find_unique_conflicts, in_range, validate_graph, DisjointConflict,
@@ -2867,17 +2868,12 @@ fn rel_label(entities: &[Entity], r: &Relation) -> String {
     )
 }
 
-fn rank(r: &Relation) -> (u32, usize) {
-    let verified = r.provenance.iter().any(|p| p.verified == Some(true));
-    (
-        (r.confidence.unwrap_or(0.0) * 1000.0) as u32 + if verified { 1 } else { 0 },
-        r.provenance.len(),
-    )
-}
-
 impl<'a> Run<'a> {
     /// Endpoint types, cardinality, `irreflexive` and `relation_count.max`.
-    fn enforce_relations(&mut self, ctx: &PipelineContext) {
+    /// A relation above a maximum is held as `schema_violation` when a model read the facts,
+    /// which may have misread one, and as `conflict` when none did (`model_calls` is 0): the
+    /// file then states more than the schema allows.
+    fn enforce_relations(&mut self, ctx: &PipelineContext, model_calls: u64) {
         let type_of: HashMap<String, String> = self
             .entities
             .iter()
@@ -3068,78 +3064,24 @@ impl<'a> Run<'a> {
         }
 
         // `relation_count.max`: keep the best edges up to the limit (including sub-relations
-        // and optional qualified `class` filter).
-        let mut order: Vec<usize> = (0..kept.len())
-            .filter(|i| !conflicted.contains_key(i))
-            .collect();
-        order.sort_by(|&a, &b| rank(&kept[b]).cmp(&rank(&kept[a])).then(a.cmp(&b)));
-        let maxes: Vec<(String, String, bool, u64, Option<String>)> = self
-            .idx
-            .schema
-            .constraints
-            .iter()
-            .filter(|c| ConstraintKind::parse(&c.kind) == Some(ConstraintKind::RelationCount))
-            .filter_map(|c| {
-                Some((
-                    c.target.clone(),
-                    c.params.get("relation")?.as_str()?.to_string(),
-                    c.params.get("direction").and_then(Value::as_str) == Some("in"),
-                    c.params.get("max")?.as_u64()?,
-                    c.params
-                        .get("class")
-                        .and_then(Value::as_str)
-                        .map(str::to_string),
-                ))
-            })
-            .collect();
-        let mut counts: HashMap<(usize, String), u64> = HashMap::new();
-        let mut keep = vec![false; kept.len()];
-        for i in order {
-            let r = &kept[i];
-            let mut matched_constraints: Vec<(usize, String)> = Vec::new();
-            let mut ok = true;
-            for (ci, (ety, rel, incoming, max, class_filter)) in maxes.iter().enumerate() {
-                if !self.idx.schema.is_sub_relation(&r.relation_type, rel) {
-                    continue;
-                }
-                let (end, other) = if *incoming {
-                    (&r.target_id, &r.source_id)
-                } else {
-                    (&r.source_id, &r.target_id)
-                };
-                if !type_of
-                    .get(end)
-                    .is_some_and(|t| self.idx.schema.is_a(t, ety))
-                {
-                    continue;
-                }
-                if let Some(req_class) = class_filter {
-                    if !type_of
-                        .get(other)
-                        .is_some_and(|ot| self.idx.schema.is_a(ot, req_class))
-                    {
-                        continue;
-                    }
-                }
-                if counts.get(&(ci, end.clone())).copied().unwrap_or(0) >= *max {
-                    ok = false;
-                }
-                matched_constraints.push((ci, end.clone()));
-            }
-            if !ok {
-                continue;
-            }
-            keep[i] = true;
-            for key in matched_constraints {
-                *counts.entry(key).or_default() += 1;
-            }
-        }
+        // and optional qualified `class` filter). Superseded and retracted ones take no slot.
+        let over = {
+            let types: HashMap<&str, &str> = type_of
+                .iter()
+                .map(|(id, t)| (id.as_str(), t.as_str()))
+                .collect();
+            let candidates = (0..kept.len())
+                .filter(|i| !conflicted.contains_key(i) && kept[*i].status.is_none())
+                .collect();
+            relation_counts::above_max(self.idx.schema, &types, &kept, candidates)
+        };
+        let mut over_held: Vec<(Relation, Value)> = Vec::new();
         let mut final_rels = Vec::with_capacity(kept.len());
-        for (i, (r, k)) in kept.into_iter().zip(keep).enumerate() {
-            if k {
-                final_rels.push(r);
+        for (i, r) in kept.into_iter().enumerate() {
+            if let Some(message) = over.get(&i) {
+                over_held.push((r, relation_counts::held_detail(message)));
             } else if !conflicted.contains_key(&i) {
-                dropped.push(r);
+                final_rels.push(r);
             }
         }
         for r in dropped {
@@ -3153,13 +3095,21 @@ impl<'a> Run<'a> {
                 ctx,
             );
         }
-        for (r, detail) in logic_held.into_iter().chain(conflict_held) {
+        let over_reason = match model_calls {
+            0 => HeldReason::Conflict,
+            _ => HeldReason::SchemaViolation,
+        };
+        let conflicts = logic_held.into_iter().chain(conflict_held);
+        for (reason, (r, detail)) in conflicts
+            .map(|h| (HeldReason::Conflict, h))
+            .chain(over_held.into_iter().map(|h| (over_reason, h)))
+        {
             let label = rel_label(&self.entities, &r);
             self.hold_with(
                 "relation",
                 &r.relation_type,
                 label,
-                HeldReason::Conflict,
+                reason,
                 r.provenance.first().cloned(),
                 Some(detail),
                 ctx,
@@ -3795,7 +3745,7 @@ pub async fn extract(
     if input.modality == Modality::Text {
         verify_relations(&mut run, &source, ctx, &mut usage).await;
     }
-    run.enforce_relations(ctx);
+    run.enforce_relations(ctx, usage.ai_calls);
     repair_required(&mut run, &source, ctx, &mut usage).await;
 
     if input.modality == Modality::Text
@@ -3823,7 +3773,7 @@ pub async fn extract(
                 recovered,
                 "post-decision deterministic relation recovery added relations"
             );
-            run.enforce_relations(ctx);
+            run.enforce_relations(ctx, usage.ai_calls);
         }
     }
 
@@ -4154,6 +4104,7 @@ pub async fn extract(
             entity_typing: None,
             schema_derived_from: None,
             schema_not_exported: None,
+            schema_contradictions: Vec::new(),
             source_blake3: Default::default(),
             source_tags: Default::default(),
             verifier: Default::default(),
@@ -4720,7 +4671,7 @@ mod tests {
             next_id: 100,
         };
 
-        run.enforce_relations(&ctx);
+        run.enforce_relations(&ctx, 1);
 
         let kept_ids: Vec<&str> = run.relations.iter().map(|r| r.id.as_str()).collect();
         // Kept: one of r_rep1/r_rep2, plus both non-overlapping CEO_OF c2 edges.
@@ -4864,7 +4815,7 @@ mod tests {
             discovered_relations: BTreeMap::new(),
             next_id: 100,
         };
-        run.enforce_relations(&ctx);
+        run.enforce_relations(&ctx, 1);
 
         let mut kept: Vec<&str> = run.relations.iter().map(|r| r.id.as_str()).collect();
         kept.sort_unstable();

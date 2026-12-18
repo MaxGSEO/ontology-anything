@@ -58,6 +58,18 @@ constraints:                        # unique | required | enum | range | pattern
   - { kind: relation_count, target: Order, params: { relation: CONTAINS, min: 1 } }
 ```
 
+### Rules that cannot all be kept
+
+Each rule can be fine alone while two of them leave a type with no possible entity. With `RUNS` at most 1 on `Person` and at least 2 on its subtype `Lead`, the schema still loads, and a warning names the rules to look at:
+
+```text
+warning: type 'Lead' can have no valid entity: RUNS needs at least 2 (constraint on Lead) but at most 1 (constraint on Person); remove or change one of these rules
+```
+
+Only rules that are needed for the clash are named. When just an optional property cannot be filled, the line says `property 'age' of type 'Lead' can hold no value`. `ontology-anything schema team.yaml` prints the same lines without extracting, and `meta.schema_contradictions` in the result lists the rules as the schema writes them.
+
+On data, `relation_count` works like this: relations above `max` go to `held` (as `conflict` with the rule's message when no model read the file), and entities below `min` stay, with one line in `meta.warnings` such as `2 Employee entities have fewer HAS_TEAM relations than the schema's minimum of 1: Bob, Cid; kept as read`.
+
 ### Describe the schema in plain English
 
 No YAML needed. Write the schema as sentences in a `.txt` file and pass it to `--schema` (or as the `ontology_schema` string over HTTP and gRPC). Rust reads it with zero model calls:

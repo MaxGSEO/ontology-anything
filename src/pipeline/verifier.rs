@@ -676,6 +676,7 @@ mod tests {
                 entity_typing: None,
                 schema_derived_from: None,
                 schema_not_exported: None,
+                schema_contradictions: Vec::new(),
                 input_modality: Modality::Text,
                 schema_mode: SchemaMode::Auto,
                 extraction_strategy: "t".into(),
