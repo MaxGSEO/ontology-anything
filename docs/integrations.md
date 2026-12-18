@@ -90,6 +90,48 @@ curl -X POST localhost:8080/v1/ontology/extract \
 
 Once ingested, `auto-ontology-mcp` can run `audit_rules` against column constraints (including Rust Unicode category patterns), trace downstream changes with `analyze_impact`, and selectively refresh affected records with `revalidate_impacted`. Every row keeps the locator and quote it came from, so later answers cite the original. [Full example](output-formats.md)
 
+### Apply checked Term relations and joins
+
+Run these commands from the Meta Ontology Lean checkout. Set `WORK` to the absolute path of your workspace, with inputs under `ontologies/<name>/`.
+
+```bash
+lake exe meta-ontology roundtrip "$WORK" -o "$WORK/roundtrip.json"
+lake exe meta-ontology check "$WORK" --out "$WORK/report"
+lake exe meta-ontology export --to auto-ontology-mcp \
+  --report "$WORK/report/report.json" -o "$WORK/lean-mappings.json"
+```
+
+The Auto Ontology MCP result in `roundtrip.json` compares the exported Term relations with the proved mappings. After checking it, pass the export unchanged to `apply_lean_mappings(mappings=<file text>)`. An export with only Term relations and diagnostic entries can be applied without a registered datasource. If the export has joins to apply, register and scan the datasource first (or ingest the Ontology Anything data into the knowledge store) and name it in the call. From the Auto Ontology MCP checkout, the CLI equivalents are:
+
+```bash
+# Term relations and diagnostics when the export has no joins to apply
+uv run auto-ontology-mcp trilogy apply-lean "$WORK/lean-mappings.json"
+# An export with joins for the registered warehouse datasource
+uv run auto-ontology-mcp trilogy apply-lean "$WORK/lean-mappings.json" --datasource warehouse
+```
+
+Read the response in this order:
+
+1. Review `joins_skipped` for source and target columns and the reason each join was skipped. Review `fact_conflicts` for disagreeing facts in the inputs. These diagnostics appear when the export carries them.
+2. Check `derived_from` for the originating report and source fingerprints. Read any count mismatch in `warnings` before relying on the export.
+3. Read `mapping_verification` for the applied Term relations and joins with their Lean proof IDs. Then read `data_verification.checked_joins` for live containment. A proved mapping can have zero containment or no runtime measurement. A Term-only run has no joins to check.
+
+### Refresh a datasource schema
+
+After a database schema change, call `scan_datasource(datasource="warehouse")`. Review `schema_diff` for added and removed tables and columns, plus before-and-after values for table kinds, primary keys, types, and nullability. Match the returned `change_event_id` in `list_change_events(kind="schema_change")` to see the recorded diff and potential impact on saved queries and reports. An unchanged rescan creates no event.
+
+If the change requires new or updated Term mappings, review `get_modeling_worklist` and save the mappings with `save_table_terms` before exporting. A scan alone populates the catalog. Ontology Anything’s schema loader needs an export with at least one modeled entity and its columns.
+
+After reviewing the change, call `export_ontology(datasource="warehouse", format="json")` again. From the Auto Ontology MCP checkout, you can scan and export with these commands:
+
+```bash
+uv run auto-ontology-mcp scan warehouse
+# Review schema_diff and list_change_events before exporting.
+uv run auto-ontology-mcp export warehouse --format json -o "$WORK/store-schema.json"
+```
+
+Give the new document to `ontology-anything extract data.csv --offline --mode strict --schema "$WORK/store-schema.json"`. For HTTP or gRPC, pass the exported document as `ontology_schema` in the options. The loader also accepts the complete tool reply containing `format` and `document`.
+
 ## Meta Ontology Lean
 
 [**Meta Ontology Lean**](https://github.com/gogoymh/meta-ontology-lean) reads the `property_graph` output of several groups and checks the mappings that connect their ontologies with Lean. It keeps [`tests/fixtures/property_graph/example.json`](../tests/fixtures/property_graph/example.json) as its copy of the contract, and [`tests/property_graph_contract.rs`](../tests/property_graph_contract.rs) fails here before the shape can drift from it. It reads each `different_from` constraint in `schema.constraints` as one `diffInd` rule per pair of members, and `meta-ontology export --to ontology-anything` writes `different_from`, `unique` and `irreflexive` constraints back, which `--schema` loads without warnings ([`different_from.json`](../tests/fixtures/property_graph/different_from.json) is the pinned copy). `ontology-anything` also reads `meta-ontology concepts` outputs directly: pass the exported shared schema (`schema.json` or `concepts.json`, including `relation_types`) to `--schema` or `ontology_schema`, and pass the canonical entity list (`known_entities.json` or `concepts.json`, including `member_types`) to `--known-entities` or `known_entities`. Since MOL-100 (`2e759b67`) Meta Ontology Lean's judge and KB search infer over symmetric, transitive and inverse properties, and the Turtle and JSON-LD outputs now declare them (`owl:SymmetricProperty`, `owl:TransitiveProperty`, `owl:inverseOf` from the `symmetric`, `transitive` and `inverse_of` constraints), so those rules reach MOL's reasoner. Since MOL-116 (`d78686c6`) MOL's `property_graph` reader also reads the `symmetric`, `transitive`, `inverse_of`, `asymmetric` and `property_chain` constraints and relation `disjoint_with` as rules, and gives a `one_to_one` or `one_to_many` relation an inverse with at most one value per target. `meta-ontology export --to ontology-anything` writes them all back, and `--schema` loads that export without a warning ([`relation_characteristics/`](../tests/fixtures/meta_ontology/relation_characteristics/) is the pinned export).
@@ -107,6 +149,24 @@ Since MOL-134 (meta-ontology-lean `2c08290a`) every rule MOL blames for a findin
 Since MOL-138 (meta-ontology-lean `fb8e559`, main `9fedd2e`) MOL drops a property `same` mapping when joining the two properties adds a rule one side did not state: domain, range, subproperty, functionality, inverse functionality, symmetry, transitivity, irreflexivity or property disjointness. When the join leaves no possible pair, MOL refutes the mapping (`no_pair`). An `overlaps` mapping states no rule, so it stays unconfirmed with reason `relation_states_no_rule` and MOL does not count it as a difference. The demo drops 6 `same` mappings and reports 5 matches, 14 differences, 28 unconfirmed and 0 new rules after selection. This engine carries the same rules on `property_graph` and, when a schema's `same_as` would add one of them or leave no possible pair, writes one line in `meta.warnings` and an entry in `meta.property_rule_added`. The key is omitted when it is empty, and `contract_version` stays 1.5. [`tests/trilogy_property_rules.rs`](../tests/trilogy_property_rules.rs) checks the pinned Turtle files and that warning.
 
 Since MOL-118 (`c0fdada9`) Meta Ontology Lean also checks real data, 540 ESWC 2023 things its `bench/realdata` typed into each OAEI Conference ontology with a one-off script; `extract entities.json --type-entities --schema conference.owl` makes those cases here, one `property_graph` entity per key and class, keyed by `key`. Answers that name an unknown class or two disjoint classes go back to the model once and are dropped if still wrong, with the counts in `meta.entity_typing` (HTTP and gRPC: `"entity_typing": {"batch_size": 45}`).
+
+### Query observed property graphs
+
+Place each dataset's `property_graph.json` under `$WORK/ontologies/<name>/` and use those folder names as `source_ontology` and `target_ontology` in the query spec. Each graph needs unique entity IDs, resolvable relation endpoints, and unambiguous string key values for the properties declared in `schema.entity_types[].keys`. IDs resolve edges within a graph. Declared key values establish correspondence across graphs. Keep `held` facts out of the query input's assertions. Meta Ontology Lean excludes them, facts marked `superseded` or `retracted`, and relations involving retired entities from its observations.
+
+From the Meta Ontology Lean checkout, run:
+
+```bash
+lake exe meta-ontology query "$WORK" --spec "$WORK/queries.json" -o "$WORK/answers.json"
+python3 bench/query_transfer.py facts
+python3 bench/query_transfer.py safety
+```
+
+Set `completeness` to `complete` in a query only when you can vouch for completeness in the queried scope. Unknown completeness produces `withheld` with a reason and null observations. A complete query with no matches can return an empty list, zero, or false. The Lean guarantee covers the exact finite result over the observed index. Parsing, mapping selection, and the caller's completeness assertion sit outside that guarantee. See the [query-transfer specification and reproduction steps](https://github.com/gogoymh/meta-ontology-lean/blob/bc57f0faae6c4c5bffa832edfca1219bc9a33a29/docs/query-transfer.md).
+
+### OWL keys and data enumerations
+
+OWL/XML, Functional, Manchester, and RDF schemas import data-property keys and literal enumerations. A type has one `keys` tuple. When several representable `HasKey` axioms compete, the loader compares their sorted property names lexicographically and retains the selected axiom's member order. The omitted axioms each get a warning naming the class and properties. A data `oneOf` keeps its literal values and the mapped datatype when the literals share one. An empty or nonliteral enumeration is omitted in full with a warning naming the property. Class enumerations of individuals still populate the class's name values. The CLI reports the warnings on stderr and in `property_graph` `meta.warnings`. HTTP and gRPC read the same warnings through their common extraction options.
 
 ### What the export leaves out (`not_exported`)
 

@@ -1174,6 +1174,8 @@ pub(crate) fn schema_from_triples(
     let idx = Index::new(&triples);
     // Triples turned into schema; whatever OWL / SHACL is left is reported as not read.
     let mut read: HashSet<Triple> = HashSet::new();
+    let mut warnings = Vec::new();
+    let mut data_properties = HashSet::new();
     let rdf_type = format!("{RDF}type");
     let iri_of = |t: &Term| match t {
         Term::Iri(i) => Some(i.clone()),
@@ -1486,6 +1488,7 @@ pub(crate) fn schema_from_triples(
                 .is_some_and(|r| xsd_type(r).is_some() || r == format!("{RDFS}Literal"));
         let local = local_name(s);
         if datatype {
+            data_properties.insert(s.as_str());
             let mut ty = range.as_deref().and_then(xsd_type);
             // `rdfs:domain [ a owl:Class ; owl:unionOf ( :A :B ) ]`: each member class.
             let mut domains: Vec<String> = domain.into_iter().collect();
@@ -1506,35 +1509,47 @@ pub(crate) fn schema_from_triples(
                 skipped += 1;
                 continue;
             }
+            // Read each range once, even if the property belongs to several classes.
+            let one_of = format!("{OWL}oneOf");
+            let mut enum_values = None;
+            for range in objects(s, &format!("{RDFS}range")) {
+                for t in idx.about(&range).filter(|(_, p, _)| *p == one_of) {
+                    read.insert(t.clone());
+                    let (items, complete) = walk_list(&idx, &t.2);
+                    if !complete
+                        || items.is_empty()
+                        || items
+                            .iter()
+                            .any(|item| !matches!(item, Term::Literal { .. }))
+                    {
+                        warnings.push(format!(
+                            "OWL schema: owl:oneOf not read for data property {local} (expected a nonempty list of literals)"
+                        ));
+                        continue;
+                    }
+                    if enum_values.is_none() {
+                        ty = ty.or_else(|| infer_one_of_xsd_type(&items));
+                        enum_values = Some(
+                            items
+                                .into_iter()
+                                .filter_map(|item| match item {
+                                    Term::Literal { value, .. } => Some(value),
+                                    _ => None,
+                                })
+                                .collect(),
+                        );
+                    } else {
+                        warnings.push(format!(
+                            "OWL schema: owl:oneOf not read for data property {local} (another enumeration was kept)"
+                        ));
+                    }
+                }
+            }
             for d in domains {
                 let Some(et) = class_at.get(&d).map(|&i| &mut entity_types[i]) else {
                     continue;
                 };
                 {
-                    // `rdfs:range [ a rdfs:Datatype ; owl:oneOf ("a" "b") ]`: the allowed values.
-                    let one_of = format!("{OWL}oneOf");
-                    let one_of_items = objects(s, &format!("{RDFS}range"))
-                        .into_iter()
-                        .filter(|r| matches!(r, Term::Blank(_)))
-                        .find_map(|r| {
-                            let t = idx.first(&r, &one_of)?;
-                            read.insert(t.clone());
-                            Some(list_items_in(&idx, &t.2))
-                        });
-                    if ty.is_none() {
-                        if let Some(ref items) = one_of_items {
-                            ty = infer_one_of_xsd_type(items);
-                        }
-                    }
-                    let enum_values = one_of_items.map(|items| {
-                        items
-                            .into_iter()
-                            .map(|i| match i {
-                                Term::Literal { value, .. } | Term::Iri(value) => value,
-                                Term::Blank(b) => b,
-                            })
-                            .collect::<Vec<_>>()
-                    });
                     let property = to_snake(&local);
                     et.implied_name &= property != "name";
                     // Every `rdfs:label` and `skos:altLabel` text other than the property's own
@@ -1565,7 +1580,7 @@ pub(crate) fn schema_from_triples(
                             prop_type: ty.unwrap_or("string").to_string(),
                             required: false,
                             description: text_of(s),
-                            enum_values,
+                            enum_values: enum_values.clone(),
                             unit: unit_of(&idx, s),
                             aliases,
                         },
@@ -1664,6 +1679,13 @@ pub(crate) fn schema_from_triples(
             "the {format} file declares no owl:Class, rdfs:Class or sh:NodeShape target"
         ));
     }
+    read_owl_keys(
+        &idx,
+        &mut entity_types,
+        &data_properties,
+        &mut read,
+        &mut warnings,
+    );
     let mut constraints = Vec::new();
     read_owl_rules(
         &idx,
@@ -1673,7 +1695,8 @@ pub(crate) fn schema_from_triples(
         &mut read,
     );
     read_inverse_superproperties(&idx, &mut relation_types, &mut constraints, &mut read);
-    let mut warnings = unread_owl_rules(&triples, &idx, &read);
+    warnings.sort_unstable();
+    warnings.extend(unread_owl_rules(&triples, &idx, &read));
     let owl_not_read = warnings.len();
     let shacl = super::shacl::read_shapes(
         &triples,
@@ -1863,6 +1886,11 @@ pub(crate) fn list_items(triples: &[Triple], head: &Term) -> Vec<Term> {
 
 /// [`list_items`] over an index built once for many lists.
 fn list_items_in(idx: &Index, head: &Term) -> Vec<Term> {
+    walk_list(idx, head).0
+}
+
+/// Also reports whether traversal reached rdf:nil, so callers can reject a partial list.
+fn walk_list(idx: &Index, head: &Term) -> (Vec<Term>, bool) {
     let (first, rest, nil) = (
         format!("{RDF}first"),
         format!("{RDF}rest"),
@@ -1884,7 +1912,7 @@ fn list_items_in(idx: &Index, head: &Term) -> Vec<Term> {
             None => break,
         }
     }
-    out
+    (out, cur == nil)
 }
 
 /// Predicates (by local name) that give a datatype property's unit of measure:
@@ -2069,6 +2097,66 @@ fn read_inverse_superproperties(
     }
 }
 
+/// An entity type can hold one key tuple. Choose the lexicographically first
+/// tuple by sorted property name, while preserving the chosen axiom's member order.
+fn read_owl_keys(
+    idx: &Index,
+    entity_types: &mut [EntityTypeDef],
+    data_properties: &HashSet<&str>,
+    read: &mut HashSet<Triple>,
+    warnings: &mut Vec<String>,
+) {
+    let predicate = format!("{OWL}hasKey");
+    for entity in entity_types {
+        let Some(iri) = &entity.iri else { continue };
+        let mut candidates = Vec::new();
+        for triple in idx.about_iri(iri).filter(|(_, p, _)| *p == predicate) {
+            read.insert(triple.clone());
+            let (items, complete) = walk_list(idx, &triple.2);
+            let keys: Vec<_> = items
+                .iter()
+                .filter_map(|item| match item {
+                    Term::Iri(iri) if data_properties.contains(iri.as_str()) => {
+                        Some(to_snake(&local_name(iri)))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if !complete || keys.is_empty() || keys.len() != items.len() {
+                let names: Vec<_> = items
+                    .iter()
+                    .map(|item| match item {
+                        Term::Iri(iri) => local_name(iri),
+                        Term::Blank(_) => "anonymous property expression".into(),
+                        Term::Literal { value, .. } => format!("{value:?}"),
+                    })
+                    .collect();
+                warnings.push(format!(
+                    "OWL schema: owl:hasKey not read for {} ({}): expected a nonempty list of data properties",
+                    entity.name, names.join(", ")
+                ));
+                continue;
+            }
+            let mut sorted = keys.clone();
+            sorted.sort_unstable();
+            candidates.push((sorted, keys));
+        }
+        candidates.sort_unstable();
+        let mut candidates = candidates.into_iter();
+        if let Some((_, keys)) = candidates.next() {
+            entity.keys = keys;
+        }
+        for (_, keys) in candidates {
+            warnings.push(format!(
+                "OWL schema: owl:hasKey not read for {} ({}): kept ({})",
+                entity.name,
+                keys.join(", "),
+                entity.keys.join(", ")
+            ));
+        }
+    }
+}
+
 /// Reads the OWL rules the schema can hold and marks their triples in `read`:
 /// `owl:disjointWith` and `owl:AllDisjointClasses` -> `disjoint_with`;
 /// `owl:equivalentClass` / `owl:sameAs` / `owl:equivalentProperty` to a named term ->
@@ -2218,18 +2306,6 @@ fn read_owl_rules(
                     push_unique(&mut relation_types[a].same_as, name);
                 }
                 read.insert(t.clone());
-            }
-        } else if *p == owl("hasKey") {
-            if let Some(a) = class_at(&si, entity_types) {
-                let keys: Vec<String> = list_items_in(idx, o)
-                    .iter()
-                    .filter_map(iri)
-                    .map(|k| to_snake(&local_name(&k)))
-                    .collect();
-                if !keys.is_empty() {
-                    entity_types[a].keys = keys;
-                    read.insert(t.clone());
-                }
             }
         } else if *p == rdf_type {
             let Some(a) = rel_at(&si, relation_types) else {
