@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use crate::error::{EngineError, Result};
 
 pub mod aom;
+pub mod contradictions;
 pub mod doc_tables;
 pub mod graphql;
 pub mod inline;
@@ -452,6 +453,11 @@ pub struct ExtractionOptions {
     /// `meta.schema_not_exported`. Read from the schema, never from a request key.
     #[serde(skip)]
     pub schema_not_exported: Option<Value>,
+    /// Types and properties of the schema no data can fill ([`contradictions::find`]),
+    /// copied to `meta.schema_contradictions`. Read from the schema, never from a request
+    /// key.
+    #[serde(skip)]
+    pub schema_contradictions: Vec<contradictions::SchemaContradiction>,
     /// Strict mode only: read the input a second time with every relation type's
     /// `source` and `target` hidden (`*`), and hold each relation that read states in the
     /// direction opposite to the schema as `schema_violation`, so a schema with swapped
@@ -563,6 +569,7 @@ impl Default for ExtractionOptions {
             schema_warnings: Vec::new(),
             schema_derived_from: None,
             schema_not_exported: None,
+            schema_contradictions: Vec::new(),
             check_direction: false,
             execution_mode: None,
             verification_level: None,
@@ -657,8 +664,8 @@ impl ExtractionOptions {
     /// `ontology_schema` (its canonical hash is keyed), `provider`, `extraction_strategy`
     /// and `verifier` (the resolved provider, model, strategy and verifier are keyed),
     /// `loss_report` (kept beside the result under its own key) and `vault` (its digest
-    /// is keyed). `schema_derived_from` and `schema_not_exported` are not serialized, so
-    /// they are added here.
+    /// is keyed). `schema_derived_from`, `schema_not_exported` and `schema_contradictions`
+    /// are not serialized, so they are added here.
     pub fn cache_digest(&self) -> String {
         // Exhaustive on purpose: a new field fails to compile here until it is placed.
         let Self {
@@ -678,6 +685,7 @@ impl ExtractionOptions {
             schema_warnings: _,
             schema_derived_from,
             schema_not_exported,
+            schema_contradictions,
             check_direction: _,
             execution_mode: _,
             verification_level: _,
@@ -715,6 +723,9 @@ impl ExtractionOptions {
             }
             if let Some(n) = schema_not_exported {
                 map.insert("schema_not_exported".into(), n.clone());
+            }
+            if !schema_contradictions.is_empty() {
+                map.insert("schema_contradictions".into(), json!(schema_contradictions));
             }
         }
         let mut out = String::new();
@@ -773,8 +784,12 @@ impl ExtractionOptions {
         })?;
         let mut parsed = parsed;
         if let Some(s) = parsed.ontology_schema.as_mut() {
+            // Before subtypes copy inherited rules: a rule is named where it is written.
+            let found = contradictions::find(s);
             s.expand_inheritance();
             parsed.schema_warnings.extend(s.relation_rule_warnings());
+            parsed.schema_warnings.extend(found.warnings);
+            parsed.schema_contradictions = found.items;
             parsed.schema_warnings.extend(s.unit_warnings());
             // Say what the schema (an export, an OWL file, SQL DDL...) held that it did not read.
             let raw: Option<Value> = serde_json::from_str(t)
@@ -873,6 +888,9 @@ pub struct SchemaOrigin {
     /// `written_as_any`, `without_relation_type`, `domain_or_range_only`), for
     /// `meta.schema_not_exported`. Only when it states a loss.
     pub not_exported: Option<Value>,
+    /// What of the schema no data can fill, for `meta.schema_contradictions`. Filled by
+    /// [`crate::cli::load_schema_with_lineage`].
+    pub contradictions: Vec<contradictions::SchemaContradiction>,
 }
 
 /// Unknown keys are rejected (`cardinalty` would silently turn a constraint off);

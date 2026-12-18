@@ -676,6 +676,7 @@ async fn extract(args: ExtractArgs) -> AnyResult<ExitCode> {
         schema_warnings,
         schema_derived_from: origin.derived_from,
         schema_not_exported: origin.not_exported,
+        schema_contradictions: origin.contradictions,
         check_direction: args.check_direction,
         execution_mode: args.execution_mode.map(CliExecutionMode::into_mode),
         verification_level: args
@@ -1795,6 +1796,7 @@ async fn extract_dir_merged(
     let schema_warnings = options.schema_warnings.clone();
     let schema_derived_from = options.schema_derived_from.clone();
     let schema_not_exported = options.schema_not_exported.clone();
+    let schema_contradictions = options.schema_contradictions.clone();
     let verification_level = options.verification_level.take();
     let verification_policy = options.verification_policy;
     let user_schema = options.ontology_schema.clone();
@@ -2033,6 +2035,10 @@ async fn extract_dir_merged(
         )
         .into());
     };
+    // Each file was counted alone; a relation another file states counts too.
+    if let (Some(schema), None) = (&user_schema, &options.entity_typing) {
+        ontology_engine::pipeline::relation_counts::settle(&mut merged, schema);
+    }
     if let Some(level) = verification_level {
         let policy = verification_policy.unwrap_or(VerificationPolicy::Hold);
         let joined_source = source_texts.join("\n");
@@ -2070,6 +2076,9 @@ async fn extract_dir_merged(
     }
     if schema_not_exported.is_some() {
         merged.meta.schema_not_exported = schema_not_exported.clone();
+    }
+    if !schema_contradictions.is_empty() {
+        merged.meta.schema_contradictions = schema_contradictions.clone();
     }
     if !source_tags.is_empty() {
         merged.meta.source_tags = source_tags.clone();
