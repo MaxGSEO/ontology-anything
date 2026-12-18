@@ -25,22 +25,22 @@
       "suite": "domain-bench",
       "verifier": "exact",
       "mean_entity_f1": 0.910569,
-      "mean_relation_f1": 0.754261,
-      "ufr": 0.003106
+      "mean_relation_f1": 0.760083,
+      "ufr": 0.003091
     },
     {
       "suite": "domain-bench",
       "verifier": "fuzzy",
       "mean_entity_f1": 0.909209,
-      "mean_relation_f1": 0.765723,
-      "ufr": 0.027496
+      "mean_relation_f1": 0.77076,
+      "ufr": 0.027378
     },
     {
       "suite": "domain-bench",
       "verifier": "off",
       "mean_entity_f1": 0.909209,
-      "mean_relation_f1": 0.764721,
-      "ufr": 0.028571
+      "mean_relation_f1": 0.769689,
+      "ufr": 0.02845
     }
   ]
 }

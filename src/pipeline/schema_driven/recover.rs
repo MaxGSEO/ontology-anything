@@ -729,6 +729,524 @@ pub fn recover_relations(
     added
 }
 
+const CUE_STOPWORDS: &[&str] = &[
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "be",
+    "brand",
+    "by",
+    "clinician",
+    "condition",
+    "disease",
+    "disorder",
+    "facility",
+    "for",
+    "generic",
+    "given",
+    "had",
+    "has",
+    "have",
+    "hospital",
+    "in",
+    "injury",
+    "is",
+    "medication",
+    "named",
+    "of",
+    "on",
+    "or",
+    "other",
+    "patient",
+    "procedure",
+    "record",
+    "states",
+    "text",
+    "the",
+    "to",
+    "was",
+    "were",
+    "with",
+    "written",
+];
+
+/// Words of a schema label: lowercased, with camelCase and punctuation split apart.
+fn cue_words(raw: &str) -> Vec<String> {
+    normalize_schema_label(raw)
+        .split_whitespace()
+        .filter(|w| !w.is_empty())
+        .map(|w| w.to_string())
+        .collect()
+}
+
+fn is_cue_stop(word: &str) -> bool {
+    CUE_STOPWORDS.binary_search(&word).is_ok()
+}
+
+/// Cues for one relation `infer_family` does not know.
+///
+/// Names, labels and aliases contribute a single word of 5 or more letters. A description
+/// contributes a single word of 6 or more, and every phrase of two or more words left
+/// once stopwords are gone. A schema type's own name is not a cue: it names an end.
+fn relation_cues(rt: &RelationTypeDef, type_names: &HashSet<String>) -> Vec<String> {
+    let banned = |w: &str| is_cue_stop(w) || type_names.contains(w);
+    let mut cues = Vec::new();
+    let mut push = |c: String| {
+        if !c.is_empty() && !cues.iter().any(|e| e == &c) {
+            cues.push(c);
+        }
+    };
+    for raw in std::iter::once(rt.name.as_str())
+        .chain(rt.label.as_deref())
+        .chain(rt.aliases.iter().map(String::as_str))
+    {
+        for w in cue_words(raw) {
+            if w.chars().count() >= 5 && !banned(&w) {
+                push(w);
+            }
+        }
+    }
+    let Some(desc) = rt.description.as_deref() else {
+        return cues;
+    };
+    let content: Vec<String> = cue_words(desc)
+        .into_iter()
+        .filter(|w| !banned(w) && w.chars().count() >= 4)
+        .collect();
+    for w in &content {
+        if w.chars().count() >= 6 {
+            push(w.clone());
+        }
+    }
+    for i in 0..content.len() {
+        for j in (i + 2)..=content.len() {
+            push(content[i..j].join(" "));
+        }
+    }
+    cues
+}
+
+fn type_name_tokens(schema: &OntologySchema) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for name in schema.entity_types.iter().map(|e| e.name.as_str()).chain(
+        schema
+            .relation_types
+            .iter()
+            .flat_map(|r| [r.source.as_str(), r.target.as_str()]),
+    ) {
+        for w in cue_words(name) {
+            out.insert(w);
+        }
+    }
+    out
+}
+
+fn same_letter(a: char, b: char) -> bool {
+    if a == b {
+        return true;
+    }
+    let mut ac = a.to_lowercase();
+    let mut bc = b.to_lowercase();
+    loop {
+        match (ac.next(), bc.next()) {
+            (None, None) => return true,
+            (Some(x), Some(y)) if x == y => {}
+            _ => return false,
+        }
+    }
+}
+
+/// First whole-word match of `needle` in `hay`, as char offsets. Case does not count.
+fn find_span(hay: &str, needle: &str) -> Option<(usize, usize)> {
+    let h: Vec<char> = hay.chars().collect();
+    let n: Vec<char> = needle.chars().collect();
+    if n.len() < 2 || n.len() > h.len() {
+        return None;
+    }
+    for i in 0..=h.len() - n.len() {
+        if !h[i..i + n.len()]
+            .iter()
+            .zip(&n)
+            .all(|(a, b)| same_letter(*a, *b))
+        {
+            continue;
+        }
+        let before = i == 0 || !h[i - 1].is_alphanumeric();
+        let after = i + n.len() == h.len() || !h[i + n.len()].is_alphanumeric();
+        if before && after {
+            return Some((i, i + n.len()));
+        }
+    }
+    None
+}
+
+fn is_title_abbrev(word: &str) -> bool {
+    matches!(
+        word,
+        "mr" | "mrs"
+            | "ms"
+            | "miss"
+            | "dr"
+            | "prof"
+            | "sr"
+            | "jr"
+            | "st"
+            | "mt"
+            | "ft"
+            | "no"
+            | "nos"
+            | "vs"
+            | "etc"
+            | "fig"
+            | "inc"
+            | "ltd"
+            | "corp"
+            | "co"
+            | "vol"
+            | "pp"
+            | "ed"
+            | "al"
+            | "gen"
+            | "rev"
+            | "hon"
+            | "dept"
+            | "univ"
+            | "assn"
+            | "bros"
+            | "approx"
+    )
+}
+
+/// Sentences for the cue pass. A period after `Mr.`, `Dr.`, `St.` or `No.` stays in the
+/// sentence, and so does a decimal point. A newline always ends one.
+fn cue_sentences(text: &str) -> Vec<(usize, usize, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        let prev = if i > 0 {
+            chars.get(i - 1).copied()
+        } else {
+            None
+        };
+        let boundary = next.is_none_or(char::is_whitespace);
+        let end_here = match c {
+            '\n' => true,
+            '!' | '?' | '。' | '！' | '？' => boundary,
+            '.' => {
+                let decimal = prev.is_some_and(|p| p.is_ascii_digit())
+                    && next.is_some_and(|n| n.is_ascii_digit());
+                let mut j = i;
+                while j > 0 && chars[j - 1].is_ascii_alphabetic() {
+                    j -= 1;
+                }
+                let word: String = chars[j..i]
+                    .iter()
+                    .flat_map(|ch| ch.to_lowercase())
+                    .collect();
+                boundary && !decimal && !is_title_abbrev(&word)
+            }
+            _ => false,
+        };
+        if end_here {
+            push_cue_sentence(&chars, start, i + 1, &mut out);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    push_cue_sentence(&chars, start, chars.len(), &mut out);
+    out
+}
+
+fn push_cue_sentence(
+    chars: &[char],
+    mut a: usize,
+    mut b: usize,
+    out: &mut Vec<(usize, usize, String)>,
+) {
+    while a < b && chars[a].is_whitespace() {
+        a += 1;
+    }
+    while b > a && chars[b - 1].is_whitespace() {
+        b -= 1;
+    }
+    if a < b && chars[a..b].iter().any(|c| c.is_alphanumeric()) {
+        out.push((a, b, chars[a..b].iter().collect()));
+    }
+}
+
+fn mention_forms(entity: &Entity) -> Vec<String> {
+    let mut forms = Vec::new();
+    let mut push = |s: String| {
+        let s = s.trim().to_string();
+        if s.chars().count() >= 2 && !forms.iter().any(|f: &String| f == &s) {
+            forms.push(s);
+        }
+    };
+    if let Some(name) = entity.display_name() {
+        for short in short_forms(&name) {
+            push(short);
+        }
+        push(name);
+    }
+    for alias in &entity.aliases {
+        for short in short_forms(alias) {
+            push(short);
+        }
+        push(alias.clone());
+    }
+    forms
+}
+
+struct Mention<'a> {
+    start: usize,
+    end: usize,
+    entity: &'a Entity,
+}
+
+/// Longest whole-word mention of each entity. A shorter name that lands on a longer one
+/// (`Cobalt` inside `Cobalt Bivy Bag`) is dropped.
+fn mentions_in<'a>(
+    sent: &str,
+    entities: &'a [Entity],
+    forms: &HashMap<String, Vec<String>>,
+) -> Vec<Mention<'a>> {
+    let mut raw = Vec::new();
+    for entity in entities {
+        let Some(list) = forms.get(&entity.id) else {
+            continue;
+        };
+        let mut best: Option<(usize, usize)> = None;
+        for form in list {
+            let Some((a, b)) = find_span(sent, form) else {
+                continue;
+            };
+            let longer = best.is_none_or(|(ba, bb)| b - a > bb - ba);
+            if longer {
+                best = Some((a, b));
+            }
+        }
+        if let Some((start, end)) = best {
+            raw.push(Mention { start, end, entity });
+        }
+    }
+    raw.sort_by(|x, y| {
+        (y.end - y.start)
+            .cmp(&(x.end - x.start))
+            .then(x.start.cmp(&y.start))
+    });
+    let mut kept: Vec<Mention<'a>> = Vec::new();
+    for mention in raw {
+        let overlaps = kept
+            .iter()
+            .any(|k| mention.start < k.end && k.start < mention.end);
+        if !overlaps {
+            kept.push(mention);
+        }
+    }
+    kept.sort_by_key(|m| m.start);
+    kept
+}
+
+fn endpoint_key(a: &str, b: &str) -> (String, String) {
+    if a <= b {
+        (a.to_string(), b.to_string())
+    } else {
+        (b.to_string(), a.to_string())
+    }
+}
+
+struct CueHit {
+    rel_name: String,
+    source_id: String,
+    target_id: String,
+    evidence: String,
+    start: usize,
+    end: usize,
+}
+
+/// Recovers relations `infer_family` does not know, from a cue between two names in one
+/// sentence. No model call. Semantic-family recovery is left to [`recover_relations`].
+pub fn recover_user_schema_cues(
+    schema: &OntologySchema,
+    source: &str,
+    entities: &[Entity],
+    relations: &mut Vec<Relation>,
+    held: &[HeldFact],
+    next_id: &mut usize,
+) -> usize {
+    if schema.relation_types.is_empty() || entities.len() < 2 || source.is_empty() {
+        return 0;
+    }
+    let type_names = type_name_tokens(schema);
+    let specs: Vec<(&RelationTypeDef, Vec<String>)> = schema
+        .relation_types
+        .iter()
+        .filter(|rt| infer_family(rt).is_none())
+        .filter_map(|rt| {
+            let cues = relation_cues(rt, &type_names);
+            if cues.is_empty() {
+                None
+            } else {
+                Some((rt, cues))
+            }
+        })
+        .collect();
+    if specs.is_empty() {
+        return 0;
+    }
+
+    let forms: HashMap<String, Vec<String>> = entities
+        .iter()
+        .map(|e| (e.id.clone(), mention_forms(e)))
+        .collect();
+    let mut taken: HashSet<(String, String)> = relations
+        .iter()
+        .map(|r| endpoint_key(&r.source_id, &r.target_id))
+        .collect();
+    // A held relation was already decided. Putting the same ends back would undo a
+    // low-agreement drop that ran before this pass.
+    for fact in held.iter().filter(|h| h.kind == "relation") {
+        if let (Some(s), Some(t)) = (&fact.ends.source_id, &fact.ends.target_id) {
+            taken.insert(endpoint_key(s, t));
+            continue;
+        }
+        let Some((left, right)) = fact.name.split_once(" -> ") else {
+            continue;
+        };
+        let named = |name: &str| -> Vec<String> {
+            entities
+                .iter()
+                .filter(|e| {
+                    e.display_name().as_deref() == Some(name) || e.aliases.iter().any(|a| a == name)
+                })
+                .map(|e| e.id.clone())
+                .collect()
+        };
+        for source_id in named(left) {
+            for target_id in named(right) {
+                taken.insert(endpoint_key(&source_id, &target_id));
+            }
+        }
+    }
+    let mut added = 0usize;
+
+    for (start, end, sent) in cue_sentences(source) {
+        if has_negation(&sent) {
+            continue;
+        }
+        let hits = mentions_in(&sent, entities, &forms);
+        if hits.len() < 2 {
+            continue;
+        }
+        let mut pending: Vec<CueHit> = Vec::new();
+        for i in 0..hits.len() {
+            for j in (i + 1)..hits.len() {
+                let left = &hits[i];
+                let right = &hits[j];
+                if left.entity.id == right.entity.id || right.start < left.end {
+                    continue;
+                }
+                let between = slice_chars(&sent, left.end, right.start);
+                if between.chars().count() > 60 {
+                    continue;
+                }
+                let blocked = hits.iter().any(|h| {
+                    h.entity.id != left.entity.id
+                        && h.entity.id != right.entity.id
+                        && h.start >= left.end
+                        && h.end <= right.start
+                });
+                if blocked {
+                    continue;
+                }
+                for (rt, cues) in &specs {
+                    let forward = schema.relation_endpoints_match(
+                        &rt.name,
+                        &left.entity.entity_type,
+                        &right.entity.entity_type,
+                    );
+                    let backward = schema.relation_endpoints_match(
+                        &rt.name,
+                        &right.entity.entity_type,
+                        &left.entity.entity_type,
+                    );
+                    if forward == backward {
+                        continue;
+                    }
+                    if !cues.iter().any(|c| find_span(&between, c).is_some()) {
+                        continue;
+                    }
+                    let (src, dst) = if forward {
+                        (left.entity, right.entity)
+                    } else {
+                        (right.entity, left.entity)
+                    };
+                    pending.push(CueHit {
+                        rel_name: rt.name.clone(),
+                        source_id: src.id.clone(),
+                        target_id: dst.id.clone(),
+                        evidence: sent.clone(),
+                        start,
+                        end,
+                    });
+                }
+            }
+        }
+        let mut by_pair: HashMap<(String, String), Vec<CueHit>> = HashMap::new();
+        for hit in pending {
+            by_pair
+                .entry(endpoint_key(&hit.source_id, &hit.target_id))
+                .or_default()
+                .push(hit);
+        }
+        for (pair, group) in by_pair {
+            if taken.contains(&pair) {
+                continue;
+            }
+            let mut names: Vec<&str> = group.iter().map(|h| h.rel_name.as_str()).collect();
+            names.sort_unstable();
+            names.dedup();
+            if names.len() != 1 {
+                continue;
+            }
+            let hit = &group[0];
+            let mut prov = Provenance::empty(Modality::Text);
+            prov.chunk_id = Some(0);
+            prov.char_start = Some(hit.start);
+            prov.char_end = Some(hit.end);
+            prov.verified = Some(true);
+            prov.evidence = Some(hit.evidence.clone());
+            let id = format!("rcue_{}", *next_id);
+            *next_id += 1;
+            taken.insert(pair);
+            relations.push(Relation {
+                roles: Default::default(),
+                id,
+                relation_type: hit.rel_name.clone(),
+                source_id: hit.source_id.clone(),
+                target_id: hit.target_id.clone(),
+                properties: BTreeMap::new(),
+                provenance: vec![prov],
+                confidence: Some(0.72),
+                lineage: Some(Box::new(FactLineage {
+                    accepted_by: "schema_cue".into(),
+                    ..Default::default()
+                })),
+                status: None,
+                retracted_reason: None,
+            });
+            added += 1;
+        }
+    }
+    added
+}
+
 fn match_candidate_pair<'a>(
     schema: &OntologySchema,
     rt: &RelationTypeDef,
@@ -1007,5 +1525,282 @@ mod tests {
                 "negated sentence missed: {negative:?}"
             );
         }
+    }
+
+    fn ent(id: &str, ty: &str, name: &str) -> Entity {
+        let mut properties = BTreeMap::new();
+        properties.insert("name".into(), Value::String(name.into()));
+        Entity {
+            id: id.into(),
+            entity_type: ty.into(),
+            properties,
+            aliases: Vec::new(),
+            provenance: Vec::new(),
+            confidence: None,
+            lineage: None,
+            status: None,
+            retracted_reason: None,
+            typed_by_source: false,
+        }
+    }
+
+    fn ent_alias(id: &str, ty: &str, name: &str, alias: &str) -> Entity {
+        let mut e = ent(id, ty, name);
+        e.aliases.push(alias.into());
+        e
+    }
+
+    fn medical_schema() -> OntologySchema {
+        serde_json::from_str(include_str!(
+            "../../../datasets/domains/medical/schema.json"
+        ))
+        .expect("medical schema")
+    }
+
+    fn tiny(json: &str) -> OntologySchema {
+        serde_json::from_str(json).expect("schema")
+    }
+
+    fn recover(schema: &OntologySchema, source: &str, entities: &[Entity]) -> Vec<Relation> {
+        let mut relations = Vec::new();
+        let mut next = 1usize;
+        super::recover_user_schema_cues(schema, source, entities, &mut relations, &[], &mut next);
+        relations
+    }
+
+    fn one<'a>(rels: &'a [Relation], ty: &str) -> &'a Relation {
+        let hits: Vec<_> = rels.iter().filter(|r| r.relation_type == ty).collect();
+        assert_eq!(hits.len(), 1, "{ty} in {rels:?}");
+        hits[0]
+    }
+
+    #[test]
+    fn recover_user_schema_cues() {
+        let medical = medical_schema();
+
+        let underwent = "Mr. Marsh underwent coronary angiography.";
+        let rels = recover(
+            &medical,
+            underwent,
+            &[
+                ent_alias("p", "Patient", "Elliot Marsh", "Mr. Marsh"),
+                ent("proc", "Procedure", "coronary angiography"),
+            ],
+        );
+        let r = one(&rels, "UNDERWENT");
+        assert_eq!(r.source_id, "p");
+        assert_eq!(r.target_id, "proc");
+        assert_eq!(r.provenance[0].evidence.as_deref(), Some(underwent));
+        assert_eq!(r.provenance[0].verified, Some(true));
+        assert_eq!(
+            r.lineage.as_ref().map(|l| l.accepted_by.as_str()),
+            Some("schema_cue")
+        );
+
+        // The surname alone is enough when the record says "Mr. Marsh".
+        let rels = recover(
+            &medical,
+            underwent,
+            &[
+                ent("p", "Patient", "Elliot Marsh"),
+                ent("proc", "Procedure", "coronary angiography"),
+            ],
+        );
+        assert_eq!(
+            one(&rels, "UNDERWENT").provenance[0].evidence.as_deref(),
+            Some(underwent)
+        );
+
+        let prescribed = "Dr. Naomi Castell started ticagrelor.";
+        let rels = recover(
+            &medical,
+            prescribed,
+            &[
+                ent("c", "Clinician", "Dr. Naomi Castell"),
+                ent("m", "Medication", "ticagrelor"),
+            ],
+        );
+        let r = one(&rels, "PRESCRIBED");
+        assert_eq!((r.source_id.as_str(), r.target_id.as_str()), ("c", "m"));
+        assert_eq!(r.provenance[0].evidence.as_deref(), Some(prescribed));
+        assert_eq!(
+            r.lineage.as_ref().map(|l| l.accepted_by.as_str()),
+            Some("schema_cue")
+        );
+
+        let diagnosed = "Elliot Marsh was diagnosed with type 2 diabetes.";
+        let rels = recover(
+            &medical,
+            diagnosed,
+            &[
+                ent("p", "Patient", "Elliot Marsh"),
+                ent("cond", "Condition", "type 2 diabetes"),
+            ],
+        );
+        let r = one(&rels, "DIAGNOSED_WITH");
+        assert_eq!((r.source_id.as_str(), r.target_id.as_str()), ("p", "cond"));
+        assert_eq!(r.provenance[0].evidence.as_deref(), Some(diagnosed));
+
+        let treats = "ticagrelor for the myocardial infarction.";
+        let rels = recover(
+            &medical,
+            treats,
+            &[
+                ent("m", "Medication", "ticagrelor"),
+                ent("cond", "Condition", "myocardial infarction"),
+            ],
+        );
+        assert!(rels.iter().all(|r| r.relation_type != "TREATS"), "{rels:?}");
+
+        let negated = "Dr. Naomi Castell did not start ticagrelor.";
+        let rels = recover(
+            &medical,
+            negated,
+            &[
+                ent("c", "Clinician", "Dr. Naomi Castell"),
+                ent("m", "Medication", "ticagrelor"),
+            ],
+        );
+        assert!(rels.is_empty(), "{rels:?}");
+
+        // A cue in the next sentence does not attach, and a gap over 60 characters does not either.
+        assert!(recover(
+            &medical,
+            "Mr. Marsh was resting. He underwent coronary angiography.",
+            &[
+                ent("p", "Patient", "Elliot Marsh"),
+                ent("proc", "Procedure", "coronary angiography"),
+            ],
+        )
+        .is_empty());
+        assert!(recover(
+            &medical,
+            "Mr. Marsh, after a long consultation about chest pain and family history today, underwent coronary angiography.",
+            &[
+                ent_alias("p", "Patient", "Elliot Marsh", "Mr. Marsh"),
+                ent("proc", "Procedure", "coronary angiography"),
+            ],
+        )
+        .is_empty());
+
+        // Ends already linked are not linked again.
+        let mut rels = recover(
+            &medical,
+            underwent,
+            &[
+                ent_alias("p", "Patient", "Elliot Marsh", "Mr. Marsh"),
+                ent("proc", "Procedure", "coronary angiography"),
+            ],
+        );
+        rels[0].relation_type = "OTHER".into();
+        let mut next = 9usize;
+        let added = super::recover_user_schema_cues(
+            &medical,
+            underwent,
+            &[
+                ent_alias("p", "Patient", "Elliot Marsh", "Mr. Marsh"),
+                ent("proc", "Procedure", "coronary angiography"),
+            ],
+            &mut rels,
+            &[],
+            &mut next,
+        );
+        assert_eq!(added, 0);
+        assert_eq!(rels.len(), 1);
+
+        // A pair the calibrated check already held is not put back.
+        let held_pair = super::HeldFact {
+            kind: "relation".into(),
+            fact_type: "UNDERWENT".into(),
+            name: "Elliot Marsh -> coronary angiography".into(),
+            reason: super::HeldReason::LowAgreement,
+            confidence: None,
+            provenance: None,
+            detail: None,
+            ends: Default::default(),
+        };
+        let people = [
+            ent_alias("p", "Patient", "Elliot Marsh", "Mr. Marsh"),
+            ent("proc", "Procedure", "coronary angiography"),
+        ];
+        let mut rels = Vec::new();
+        let mut next = 1usize;
+        let added = super::recover_user_schema_cues(
+            &medical,
+            underwent,
+            &people,
+            &mut rels,
+            &[held_pair],
+            &mut next,
+        );
+        assert_eq!(added, 0);
+        assert!(rels.is_empty());
+
+        let ambiguous = tiny(
+            r#"{"relation_types":[
+                {"name":"SUPERVISED","description":"Person supervised Organization","source":"Person","target":"Organization"},
+                {"name":"MANAGED","description":"Person managed Organization","source":"Person","target":"Organization"}
+            ]}"#,
+        );
+        let rels = recover(
+            &ambiguous,
+            "Ada Lovelace supervised and managed Acme Corp.",
+            &[
+                ent("a", "Person", "Ada Lovelace"),
+                ent("o", "Organization", "Acme Corp"),
+            ],
+        );
+        assert!(rels.is_empty(), "{rels:?}");
+
+        let replaces = tiny(
+            r#"{"relation_types":[
+                {"name":"REPLACES","description":"One product replaces another product","source":"Product","target":"Product"}
+            ]}"#,
+        );
+        assert!(recover(
+            &replaces,
+            "Widget replaces Gadget.",
+            &[ent("w", "Product", "Widget"), ent("g", "Product", "Gadget")],
+        )
+        .is_empty());
+
+        let born = tiny(
+            r#"{"relation_types":[
+                {"name":"BORN_IN","description":"Person was born in Place","source":"Person","target":"Place"}
+            ]}"#,
+        );
+        assert_eq!(
+            super::infer_family(&born.relation_types[0]),
+            Some(super::SemanticFamily::Birthplace)
+        );
+        assert!(recover(
+            &born,
+            "Ada Lovelace was born in Paris.",
+            &[
+                ent("a", "Person", "Ada Lovelace"),
+                ent("p", "Place", "Paris")
+            ],
+        )
+        .is_empty());
+
+        let works_at = medical
+            .relation_types
+            .iter()
+            .find(|r| r.name == "WORKS_AT")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            super::infer_family(&works_at),
+            Some(super::SemanticFamily::Employment)
+        );
+        assert!(recover(
+            &medical,
+            "Dr. Naomi Castell works at St. Brigid General Hospital.",
+            &[
+                ent("c", "Clinician", "Dr. Naomi Castell"),
+                ent("f", "Facility", "St. Brigid General Hospital"),
+            ],
+        )
+        .is_empty());
     }
 }
