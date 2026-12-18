@@ -1,0 +1,9 @@
+@prefix : <https://example.org/editorial#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+:Article a owl:Class .
+:CITES a owl:ObjectProperty ; rdfs:domain :Article ; rdfs:range :Article .
+:REVIEWS a owl:ObjectProperty ; rdfs:domain :Article ; rdfs:range :Article .
+:CRITIQUES a owl:ObjectProperty ; rdfs:domain :Article ; rdfs:range :Article ;
+    rdfs:subPropertyOf :CITES, :REVIEWS .
