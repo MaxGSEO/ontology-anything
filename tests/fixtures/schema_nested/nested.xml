@@ -1,0 +1,8 @@
+<customers>
+  <customer>
+    <email>a@x.com</email>
+    <name>Ann</name>
+    <order><order_no>O-1</order_no><total>12.50</total><placed_on>2026-01-05</placed_on></order>
+    <order><order_no>O-2</order_no><total>7</total><placed_on>2026-02-30</placed_on></order>
+  </customer>
+</customers>

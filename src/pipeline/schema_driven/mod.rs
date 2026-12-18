@@ -979,6 +979,83 @@ fn normalize_properties_in(
     (out, rejects)
 }
 
+/// Types the properties of entities read without a model (a nested JSON, YAML, XML or
+/// TOML document) by the caller's schema, as a record table's cells are: each declared
+/// property is coerced to its declared type (`"12.50"` -> 12.5), dates are read on the
+/// calendar, and a value that does not read is taken out of the entity and held as
+/// `schema_violation`. Undeclared properties stay as they are. Returns the
+/// `meta.warnings` lines (`Order.placed_on: 1 value(s) not read as date (invalid_date)`).
+pub(crate) fn type_prebuilt_entities(
+    schema: &OntologySchema,
+    entities: &mut [Entity],
+    held: &mut Vec<HeldFact>,
+) -> Vec<String> {
+    let idx = SchemaIndex::new(schema);
+    let already_held = held.len();
+    let mut other: BTreeMap<(String, String, String, &'static str), usize> = BTreeMap::new();
+    for e in entities.iter_mut() {
+        let Some(def) = idx.entity_type(&e.entity_type) else {
+            continue;
+        };
+        if def.properties.is_empty() {
+            continue;
+        }
+        let raw: Map<String, Value> = std::mem::take(&mut e.properties).into_iter().collect();
+        // Hybrid, in strict mode too: this types the declared properties and leaves the
+        // undeclared ones as the document reader gives them.
+        let (props, rejects) = normalize_properties_in(
+            &idx,
+            &def.name,
+            Some(&def.properties),
+            raw,
+            SchemaMode::Hybrid,
+            &ContextUnits::new(),
+        );
+        e.properties = props;
+        let name = e.display_name().unwrap_or_else(|| e.id.clone());
+        for r in rejects {
+            let prov = crate::pipeline::deterministic::value_evidence(e, &r.property, &r.value);
+            if r.rule != "type" || temporal_kind(&r.expected).is_none() {
+                *other
+                    .entry((
+                        def.name.clone(),
+                        r.property.clone(),
+                        r.expected.clone(),
+                        r.rule,
+                    ))
+                    .or_default() += 1;
+            }
+            held.push(HeldFact {
+                kind: "property".into(),
+                fact_type: def.name.clone(),
+                name: name.clone(),
+                reason: HeldReason::SchemaViolation,
+                confidence: None,
+                provenance: prov,
+                detail: Some(r.detail()),
+                ends: Default::default(),
+            });
+        }
+    }
+    let mut lines = idx.temporal_warnings();
+    lines.extend(idx.unit_warnings());
+    for ((ty, prop, expected, rule), n) in other {
+        if rule == "unit" {
+            continue; // counted by the unit lines
+        }
+        warn!(ty = %ty, property = %prop, expected = %expected, rule, count = n, "nested document values not let in by the schema; held");
+        lines.push(format!(
+            "{ty}.{prop}: {n} value(s) held as schema_violation ({rule}, declared {expected})"
+        ));
+    }
+    info!(
+        entities = entities.len(),
+        held = held.len() - already_held,
+        "nested document properties typed by the user schema"
+    );
+    lines
+}
+
 // ---------------------------------------------------------------------------------------
 // Grounding
 // ---------------------------------------------------------------------------------------
@@ -2544,6 +2621,22 @@ fn resolve(
     (out, relations, conflicts)
 }
 
+/// True when the entity's name is only the value of one of its type's keys (other than
+/// `name`): an entity made from a reference cell, which names it by the key it cites.
+fn name_is_key(schema: &OntologySchema, e: &Entity) -> bool {
+    let Some(name) = e.display_name().map(|n| norm_text(&n)) else {
+        return false;
+    };
+    let Some(def) = schema.entity_types.iter().find(|t| t.name == e.entity_type) else {
+        return false;
+    };
+    def.keys.iter().filter(|k| *k != "name").any(|k| {
+        e.properties.get(k).is_some_and(|v| {
+            norm_text(&v.as_str().map_or_else(|| v.to_string(), str::to_string)) == name
+        })
+    })
+}
+
 /// [`resolve`] for one group of entities: all current, or all retired. An id in
 /// `reserved` (a current fact's) gets the entity's status after it
 /// (`expense_rent_superseded`).
@@ -2643,9 +2736,15 @@ fn resolve_group(
             remap.insert(e.id.clone(), t.id.clone());
             let e_prov = e.provenance.first().cloned();
             // The longest name is the display name; the others become aliases.
+            // A name that only repeats the entity's key (a reference cell, `a@x.com` in
+            // `orders.customer`) yields to the name its own row gives (`Ann`).
             let (tn, en) = (t.display_name(), e.display_name());
             if let (Some(tn), Some(en)) = (&tn, &en) {
-                if tokens(en).len() > tokens(tn).len() && is_short_form(tn, en) {
+                let stub = name_is_key(schema, &t) && !name_is_key(schema, &e);
+                if stub || (tokens(en).len() > tokens(tn).len() && is_short_form(tn, en)) {
+                    if stub {
+                        debug!(entity_type = %t.entity_type, "a name that repeats the key yields to the row's own name");
+                    }
                     t.properties
                         .insert("name".into(), Value::String(en.clone()));
                 }

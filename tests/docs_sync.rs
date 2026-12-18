@@ -677,7 +677,7 @@ fn readme_sells_swappable_algorithms_and_formats() {
     let readme = read("README.md");
     assert!(readme.contains("(docs/extending.md)"));
     let swap = section(&read("docs/extending.md"), "\n## Swap Anything\n");
-    let algo_row = section(&readme, "\n## How It Works\n");
+    let readme_swap = section(&readme, "\n## Swap anything\n");
     let format_row = section(&readme, "\n## Outputs\n");
     let formats_doc = read("docs/output-formats.md");
 
@@ -685,15 +685,12 @@ fn readme_sells_swappable_algorithms_and_formats() {
     let builtin = StrategyRegistry::default().names().len();
     let count = format!("{builtin} built-in");
     assert!(
-        algo_row.contains(&count),
-        "README How It Works should say {count}"
+        readme_swap.contains(&count),
+        "README Swap anything should say {count}"
     );
     assert!(swap.contains(&count), "Swap Anything should say {count}");
     let d = default_strategy();
-    assert!(algo_row.contains(&format!("`{d}` by default")));
-    for flag in ["`--strategy`", "`--verifier`", "`-f`"] {
-        assert!(algo_row.contains(flag), "README How It Works misses {flag}");
-    }
+    assert!(readme_swap.contains(&format!("`{d}` by default")));
     assert!(swap.contains(&format!("{d} (default)")));
 
     for f in every_output_format() {
@@ -715,6 +712,71 @@ fn readme_sells_swappable_algorithms_and_formats() {
     assert!(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/swap_matrix.rs")).exists()
     );
+}
+
+/// The first screen shows that the input, the algorithm and the output format each swap,
+/// and the Swap anything table lists exactly the choices the code has and the flags and
+/// request keys that pick them.
+#[test]
+fn readme_shows_the_three_swappable_parts_and_only_real_choices() {
+    use ontology_engine::pipeline::verifier::VerifierRegistry;
+
+    let readme = read("README.md");
+    let hero = readme.split("\n## ").next().unwrap();
+    assert!(hero.contains("| 1 · Input | 2 · Algorithm | 3 · Output format |"));
+    let strategies = StrategyRegistry::default().names();
+    assert!(hero.contains(&format!("{} built in", strategies.len())));
+    assert!(hero.contains("| `--strategy` | `-f` |"));
+    assert!(hero.contains("[Swap](#swap-anything)"));
+
+    let swap = section(&readme, "\n## Swap anything\n");
+    let row = |part: &str| {
+        swap.lines()
+            .find(|l| l.starts_with(&format!("| **{part}** |")))
+            .unwrap_or_else(|| panic!("Swap anything has no {part} row"))
+            .to_string()
+    };
+    // Backticked names in the "What you can pick" column.
+    let picks = |row: &str| -> Vec<String> {
+        let cell = row.split('|').nth(2).unwrap();
+        cell.split('`')
+            .skip(1)
+            .step_by(2)
+            .map(String::from)
+            .collect()
+    };
+    assert!(row("Input").contains("(#inputs)"));
+
+    let algorithm = row("Algorithm");
+    for name in picks(&algorithm) {
+        assert!(strategies.contains(&name), "no built-in strategy {name}");
+    }
+    let mut formats = picks(&row("Output format"));
+    let mut want: Vec<String> = every_output_format()
+        .iter()
+        .map(|f| f.as_str().to_string())
+        .collect();
+    formats.sort();
+    want.sort();
+    assert_eq!(formats, want, "Swap anything lists other output formats");
+
+    for name in VerifierRegistry::default()
+        .list()
+        .into_iter()
+        .map(|v| v.name)
+    {
+        assert!(swap.contains(&format!("`{name}`")), "misses {name}");
+    }
+
+    // The request keys the table names are the ones a request is read with.
+    assert!(algorithm.contains("`\"extraction_strategy\"`"));
+    assert!(row("Output format").contains("`\"output_format\"`"));
+    let options: ExtractionOptions = serde_json::from_str(
+        r#"{"extraction_strategy": "grounded_v2", "output_format": "turtle"}"#,
+    )
+    .unwrap();
+    assert_eq!(options.extraction_strategy, "grounded_v2");
+    assert_eq!(options.output_format.as_str(), "turtle");
 }
 
 #[test]

@@ -1,0 +1,1 @@
+{"customers":[{"email":"a@x.com","name":"Ann","orders":[{"order_no":"O-1","customer":"a@x.com"}]},{"email":"b@x.com","name":"Bo","orders":[]}],"orders":[{"order_no":"O-2","customer":"Bo"},{"order_no":"O-3","approved_by":"Bo"}]}

@@ -10,16 +10,23 @@ Text, documents, images, audio, and video become schema-grounded entities and re
 with provenance for every fact, from one stateless Rust microservice.<br>
 Reads what it can with zero model calls, sends the rest to an LLM, and keeps only the facts it finds in the source.
 
+**Swap the input, the algorithm or the output format. The other two stay as they are.**
+
+| 1 · Input | 2 · Algorithm | 3 · Output format |
+|:-:|:-:|:-:|
+| PDF, Office, tables, code, chats,<br>images, audio, video | 17 built in, or your own script<br>in any language | JSON, JSON-LD, Turtle, Neo4j,<br>GraphML, Mermaid, MCP records |
+| pass another file, folder or URL | `--strategy` | `-f` |
+
 [![Rust](https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/) [![API](https://img.shields.io/badge/HTTP%20%2B%20gRPC-0ea5e9?style=for-the-badge)](docs/api.md) [![Modalities](https://img.shields.io/badge/Text%20%C2%B7%20Docs%20%C2%B7%20Image%20%C2%B7%20Audio%20%C2%B7%20Video-6366f1?style=for-the-badge)](#inputs) [![License](https://img.shields.io/badge/License-Apache%202.0-d22128?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
 [Trilogy](#the-ontology-trilogy) &nbsp;·&nbsp;
 [Start](#quick-start) &nbsp;·&nbsp;
 [Agents](#use-it-from-your-agent) &nbsp;·&nbsp;
+[Swap](#swap-anything) &nbsp;·&nbsp;
 [Inputs](#inputs) &nbsp;·&nbsp;
 [Schemas](#schemas) &nbsp;·&nbsp;
 [Outputs](#outputs) &nbsp;·&nbsp;
 [Pipeline](#how-it-works) &nbsp;·&nbsp;
-[Swap](#swap-anything) &nbsp;·&nbsp;
 [Benchmarks](#benchmarks) &nbsp;·&nbsp;
 [Docs](#documentation)
 
@@ -66,13 +73,13 @@ Ontology Anything is chapter I of the Ontology Trilogy: three open projects that
 
 | | |
 |---|---|
+| **Three parts you can swap** | The input, the algorithm and the output format change one at a time, each from one command or request. The model and the evidence check swap too. [Swap anything](#swap-anything) |
 | **One endpoint for documents and media** | PDF, Office, HWP, e-mail, spreadsheets, databases, code, chat exports, images, audio and video go to the same command, HTTP route or gRPC call. Magic bytes pick the reader for each file. |
 | **Zero model calls where none are needed** | Rust reads tables, nested JSON, YAML and XML, Parquet, SQL dumps, graphs, code, chats, logs, calendars and media tags itself. Without a schema it induces one from the columns or the tree: typed properties, foreign keys, parent and child records. |
 | **Proof before output** | A model's fact stays only if Rust finds its quote in the cited source. Anything else goes to `held` with a reason. |
 | **Grounded provenance** | Every entity and relation keeps its source: PDF page, slide, sheet cell, line, JSON Pointer, video frame or audio timestamp. |
 | **Your schema, any domain** | Types, keys, units, enums, cardinality and rules come from you, in this engine's YAML, LinkML, OWL, SHACL, SQL DDL, JSON Schema, GraphQL, Neo4j OGS or [plain English sentences](docs/schemas.md#describe-the-schema-in-plain-english). |
 | **Measured on public data** | Scored on 200 human-annotated documents in seven languages, with the cache off: Re-DocRED entity F1 `0.889`, KLUE-NER `0.880`, CrossRE `0.895`, and 0 of 2,757 output facts unsupported. [Benchmarks](#benchmarks) |
-| **Swappable parts** | The model, the algorithm, the evidence check and the output format are each one flag, and a script of yours can stand in for the algorithm or the check. [Swap anything](#swap-anything) |
 | **Runs on your machine** | Point `--base-url` at Ollama, vLLM, LM Studio or any OpenAI-compatible server and extract with no API key, with nothing leaving your machine. OpenRouter is built in for hosted models. |
 | **Built for bursts** | A BLAKE3 cache answers repeated requests without a model. Under load the server returns `429` instead of queuing forever, and large media streams to disk through async jobs. |
 
@@ -150,7 +157,7 @@ ontology-anything serve      # HTTP on :8080, gRPC on :50051 (configure with ONT
 
 curl -X POST http://localhost:8080/v1/ontology/extract \
   -F "file=@datasets/sample/files/architecture_meeting.txt;type=text/plain" \
-  -F 'options={"schema_mode": "hybrid", "output_format": "property_graph"}'
+  -F 'options={"extraction_strategy": "grounded_v17", "output_format": "property_graph"}'
 ```
 
 Tables and nested documents are read without a model here too; send `"read_tables_with_model": true` to have the model read them, or pick `"provider": {"name": "offline"}` to never call one. Async jobs for files up to 512 MB, the gRPC service and the config file: [docs/api.md](docs/api.md).
@@ -166,6 +173,29 @@ ontology-anything skill install --project          # writes .agents/skills in th
 ```
 
 It works with Claude Code, OpenAI Codex, Google Antigravity, xAI Grok, Meta Muse, Cursor, Gemini CLI, OpenCode, GitHub Copilot, Windsurf and any agent that reads the open [Agent Skills](https://agentskills.io) format. Paths per agent and the Claude Code plugin: [docs/agents.md](docs/agents.md).
+
+## Swap anything
+
+What you can pick for each of the three parts, and how:
+
+| Part | What you can pick | How to swap it |
+|---|---|---|
+| **Input** | A file, a folder, a URL or stdin, in any of the [formats below](#inputs) | Pass another path, or another `file` in a request. Rust picks the reader from the content |
+| **Algorithm** | 17 built-in strategies (`grounded_v17` by default, `grounded_v2` to `grounded_v16`, `map_reduce_v1`), or your own script | `--strategy`, `"extraction_strategy"` in a request, or `default_strategy` in the config |
+| **Output format** | `property_graph` by default, `json_ld`, `turtle`, `neo4j_csv`, `graphml`, `mermaid`, `auto_ontology_mcp` | `-f`, or `"output_format"` in a request |
+
+```bash
+ontology-anything extract datasets/sample/files/architecture_meeting.txt --strategy grounded_v16     # needs a model
+
+# Your own algorithm, then another input, then another output. This example script needs no API key
+ontology-anything extract datasets/sample/files/architecture_meeting.txt --strategy examples/plugins/cooccurrence.py
+ontology-anything extract datasets/sample/files/incident_postmortem.md --strategy examples/plugins/cooccurrence.py
+ontology-anything extract datasets/sample/files/incident_postmortem.md --strategy examples/plugins/cooccurrence.py -f turtle
+```
+
+The strategy decides how prose, images, audio and video are read. Without a schema, the tables, records, code and chats Rust reads itself come out the same under every built-in one. The evidence check (`--verifier` with `exact`, `fuzzy`, `off` or your own script) and the model (`--model`, or `--base-url` for a local server) swap the same way.
+
+Your own algorithm is a program in Python, JavaScript, Ruby, shell or anything that compiles. It reads JSON on stdin and prints entities and relations, and the engine keeps doing the rest: file detection, caching, evidence checks and all seven formats. Name it in the config and HTTP and gRPC requests can pick it too. A new output format is one serializer in Rust. Plugin protocol, config and Rust traits: [docs/extending.md](docs/extending.md).
 
 ## Inputs
 
@@ -253,7 +283,7 @@ Types, units, keys, rules and every format's mapping: [docs/schemas.md](docs/sch
 
 ## Outputs
 
-Pick one with `-f` on the CLI or `output_format` over HTTP and gRPC. Every algorithm fills every format, provenance included.
+Every algorithm fills every format, provenance included.
 
 | Format | Built for |
 |---|---|
@@ -296,31 +326,7 @@ Each part of the input takes the cheapest path that can prove it:
 5. **Evidence check.** Rust looks for each quote in the source. Duplicates merge by your keys, the schema's rules run, and what fails goes to `held`.
 6. **Output.** One internal graph is written in the format you asked for.
 
-The algorithm, the evidence check and the output format are three separate flags: `--strategy` (17 built-in strategies, `grounded_v17` by default, or your own script), `--verifier` (`exact`, `fuzzy`, `off` or your own) and `-f`. The stages of the default strategy: [docs/how-it-works.md](docs/how-it-works.md).
-
-## Swap anything
-
-```text
-any input                       any algorithm                any output
-text · PDF · HWP · tables  ──▶  grounded_v17 (default)  ──▶  property_graph     → graph APIs, RAG
-code · chats · ZIP · ICS        grounded_v16 … v2            json_ld · turtle   → RDF stores
-image · audio · video           map_reduce_v1                neo4j_csv          → Neo4j import
-                                ./my_algo.py · .js           graphml · mermaid  → Gephi, Markdown
-                                                             auto_ontology_mcp  → MCP store
-```
-
-```bash
-# Another algorithm, built in or your own
-ontology-anything extract datasets/sample/files/architecture_meeting.txt --strategy grounded_v16
-ontology-anything extract datasets/sample/files/architecture_meeting.txt --strategy examples/plugins/cooccurrence.py
-
-# Another evidence check, another model, another output
-ontology-anything extract datasets/sample/files/architecture_meeting.txt --verifier fuzzy
-ontology-anything extract datasets/sample/files/architecture_meeting.txt --model google/gemini-2.5-flash
-ontology-anything extract examples/team.csv --offline -f turtle
-```
-
-Your own algorithm is a program in Python, JavaScript, Ruby, shell or anything that compiles. It reads JSON on stdin and prints entities and relations, and the engine keeps doing the rest: file detection, caching, evidence checks and all seven formats. Plugin protocol, config and Rust traits: [docs/extending.md](docs/extending.md).
+The stages of the default strategy: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## Works with the trilogy
 
