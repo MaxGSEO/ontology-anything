@@ -507,7 +507,7 @@ mod tests {
 @string{acl = "Association for Computational Linguistics"}
 @inproceedings{park2026ontology,
   title = {{Grounded} Ontology Extraction},
-  author = {Park, Alice and Kim, Hana},
+  author = {Park, Alice and Sol, Naru},
   booktitle = {Proceedings of ACL},
   publisher = acl,
   year = {2026},
@@ -530,7 +530,7 @@ mod tests {
             .graph
             .nodes
             .iter()
-            .any(|n| n.kind == "Person" && n.name == "Hana Kim"));
+            .any(|n| n.kind == "Person" && n.name == "Naru Sol"));
         assert!(ex
             .graph
             .nodes

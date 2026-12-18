@@ -75,7 +75,7 @@ fn offline_extract_parses_a_table_with_zero_model_calls() {
         .collect();
     assert!(rels.contains(&("Alex Chen".into(), "LEADS".into(), "Ontology Engine".into())));
     assert!(rels.contains(&(
-        "Hana Kim".into(),
+        "Naru Sol".into(),
         "WORKS_AT".into(),
         "Developer Experience".into()
     )));
