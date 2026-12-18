@@ -152,6 +152,24 @@ impl CassetteProvider {
         h.finalize().to_hex().to_string()
     }
 
+    /// The key a `map_reduce_v1` extraction request had when the public benchmark's baseline was
+    /// recorded, before every entity was also asked for a top-level `name` (OA-127). Replay
+    /// falls back to it, so the baseline the README compares with still replays from
+    /// `datasets/open/cassettes` while live requests keep asking for the name.
+    fn before_name_key(model: &str, req: &CompletionRequest) -> Option<String> {
+        if !req.system_prompt.starts_with("CHUNK_EXTRACTION: ") {
+            return None;
+        }
+        let mut old = req.clone();
+        let item = old
+            .json_schema
+            .as_mut()?
+            .pointer_mut("/properties/entities/items")?;
+        item["properties"].as_object_mut()?.remove("name")?;
+        item["required"].as_array_mut()?.retain(|f| f != "name");
+        Some(Self::request_key(model, &old))
+    }
+
     /// Key of a request with media, made without the media bytes (their types and count
     /// stay in). Audio resampled or video frames grabbed by another ffmpeg build differ
     /// byte for byte from the recording; this key finds the recording anyway through a
@@ -411,6 +429,14 @@ impl ModelProvider for CassetteProvider {
             found = Self::load(&self.dir, &target);
             if found.is_some() {
                 info!(cassette = %target, request = %key, "cassette replay hit by media-free key (media bytes differ from the recording)");
+            }
+        }
+        if found.is_none() && matches!(self.mode, CassetteMode::Replay) {
+            if let Some(old) = Self::before_name_key(&model, &request) {
+                found = Self::load(&self.dir, &old);
+                if found.is_some() {
+                    info!(cassette = %old, request = %key, "cassette replay hit by the key from before entities were asked for a name");
+                }
             }
         }
         if let Some(c) = found {
@@ -785,6 +811,42 @@ mod tests {
     use crate::provider::mock::MockModelProvider;
     use image::codecs::png::{CompressionType, FilterType, PngEncoder};
     use image::ImageEncoder;
+
+    /// The README's baseline was recorded before entities were asked for a `name`. Replay must
+    /// still find those answers; a live run must ask again, with the name.
+    #[tokio::test]
+    async fn baseline_recorded_before_the_name_field_still_replays() {
+        let req = |fields: serde_json::Value, required: serde_json::Value, system: &str| {
+            let mut r = request(Vec::new(), None);
+            r.system_prompt = system.into();
+            r.json_schema = Some(serde_json::json!({"properties": {"entities": {"items":
+                {"required": required, "properties": fields}}}}));
+            r
+        };
+        let v1 = "CHUNK_EXTRACTION: extract";
+        let old = req(serde_json::json!({"id": {}}), serde_json::json!(["id"]), v1);
+        let now = |system| {
+            req(
+                serde_json::json!({"id": {}, "name": {}}),
+                serde_json::json!(["id", "name"]),
+                system,
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let model = Arc::new(MockModelProvider::new("rec").with_handler(|_, _| Ok("{}".into())));
+        let provider = |mode| CassetteProvider::new(dir.path(), mode, model.clone());
+        let record = CassetteMode::Record { budget_usd: 1.0 };
+        provider(record).complete(old).await.unwrap();
+
+        let replay = provider(CassetteMode::Replay);
+        replay
+            .complete(now(v1))
+            .await
+            .expect("found by the old key");
+        assert!(replay.complete(now("another prompt")).await.is_err());
+        provider(record).complete(now(v1)).await.unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
 
     /// A slide: white with a dark bar at `bar` (rows), as PNG at the given compression.
     fn slide(bar: u32, fast: bool) -> Vec<u8> {
