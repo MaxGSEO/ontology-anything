@@ -708,6 +708,11 @@ fn entity_row(ent: &Entity, keys: Option<&Vec<String>>) -> Map<String, Value> {
     if let Some(l) = &ent.lineage {
         row.insert("_note".to_string(), Value::String(lineage_note(l)));
     }
+    for key in ["recorded_at", "superseded_at"] {
+        if let Some(value) = ent.properties.get(key) {
+            row.insert(format!("_{key}"), value.clone());
+        }
+    }
     for (prop, _, norm) in temporal_props(&ent.properties) {
         if let Some(norm) = norm {
             row.insert(format!("_{prop}"), Value::String(norm));

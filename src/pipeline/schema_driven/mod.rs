@@ -2809,9 +2809,12 @@ fn resolve_group(
     identities.join(joins);
 
     // Merge each group in source order, so a later statement wins a property clash.
-    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    let mut groups = BTreeMap::new();
     for (i, r) in identities.roots.into_iter().enumerate() {
-        groups.entry(r).or_default().push(i);
+        let props = &entities[i].properties;
+        let version = (props.contains_key("recorded_at") || props.contains_key("superseded_at"))
+            .then(|| serde_json::to_string(props).expect("JSON properties"));
+        groups.entry((r, version)).or_insert_with(Vec::new).push(i);
     }
     let mut slots: Vec<Option<Entity>> = entities.into_iter().map(Some).collect();
     let mut remap: HashMap<String, String> = HashMap::new();

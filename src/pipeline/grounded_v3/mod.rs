@@ -547,7 +547,14 @@ impl DocArena {
     ) -> usize {
         ctx.metrics.record_evidence_verified();
         let ty_id = self.ent_types.intern(ty);
-        let key = (ty_id, verify::normalize(&name));
+        let mut identity = verify::normalize(&name);
+        if props
+            .iter()
+            .any(|(k, _)| k == "recorded_at" || k == "superseded_at")
+        {
+            identity.push_str(&serde_json::to_string(&props).expect("string properties"));
+        }
+        let key = (ty_id, identity);
         if let Some(&ci) = self.ent_index.get(&key) {
             let c = &mut self.ents[ci];
             let (cur, new) = (c.name.chars().count(), name.chars().count());

@@ -1722,16 +1722,35 @@ fn induce(sources: &[Source<'_>]) -> Prebuilt {
                 line_of(name_col, name_cell),
                 name_col,
             );
+            let versioned =
+                properties.contains_key("recorded_at") || properties.contains_key("superseded_at");
+            let identity = if versioned {
+                serde_json::to_string(&properties).expect("JSON properties")
+            } else {
+                name.clone()
+            };
+            let (start, end) = if versioned {
+                (
+                    first.char_start,
+                    row.iter()
+                        .flatten()
+                        .map(|c| c.char_end)
+                        .max()
+                        .unwrap_or(first.char_end),
+                )
+            } else {
+                (name_cell.char_start, name_cell.char_end)
+            };
             let row_id = facts.add_entity(Entity {
                 typed_by_source: false,
                 lineage: Default::default(),
                 status: None,
                 retracted_reason: None,
-                id: stable_entity_id(&plan.row_type, &name),
+                id: stable_entity_id(&plan.row_type, &identity),
                 entity_type: plan.row_type.clone(),
                 properties,
                 aliases: Vec::new(),
-                provenance: vec![src.prov(&idx, name_cell.char_start, name_cell.char_end, doc)],
+                provenance: vec![src.prov(&idx, start, end, doc)],
                 confidence: Some(1.0),
             });
             for &k in &plan.targeted {

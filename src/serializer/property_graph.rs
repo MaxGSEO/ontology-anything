@@ -102,6 +102,10 @@ fn meta<'a>(m: &'a ExtractionMeta, same: Vec<SameExtent>, typed: TypedByCount) -
 struct EntityOut<'a> {
     #[serde(flatten)]
     entity: &'a Entity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recorded_at: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    superseded_at: Option<&'a Value>,
     by: TypedBy<'a>,
 }
 
@@ -136,6 +140,8 @@ impl Serialize for EntitiesOut<'_> {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.collect_seq(self.entities.iter().map(|e| EntityOut {
             entity: e,
+            recorded_at: e.properties.get("recorded_at"),
+            superseded_at: e.properties.get("superseded_at"),
             by: self.by(e),
         }))
     }
@@ -721,6 +727,14 @@ fn write_stripped<W: std::io::Write + ?Sized>(
                 let stamped = e.lineage.as_deref().is_some_and(|l| !l.is_pending());
                 let by = TypedBy::of_entity(e, if stamped { meta_run } else { stamp_run });
                 typed.add(by);
+                for key in ["recorded_at", "superseded_at"] {
+                    if let Some(value) = e.properties.get(key) {
+                        out.write_all(b",")?;
+                        serde_json::to_writer(&mut *out, key)?;
+                        out.write_all(b":")?;
+                        serde_json::to_writer(&mut *out, value)?;
+                    }
+                }
                 out.write_all(b",\"by\":")?;
                 serde_json::to_writer(&mut *out, &by).map_err(Into::into)
             }),

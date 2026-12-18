@@ -966,6 +966,9 @@ pub fn stable_relation_id(relation_type: &str, source_id: &str, target_id: &str)
 
 /// Use the complete declared key, then a unique property, display name or local id.
 pub fn entity_identity(schema: &OntologySchema, e: &Entity) -> String {
+    if e.properties.contains_key("recorded_at") || e.properties.contains_key("superseded_at") {
+        return serde_json::to_string(&e.properties).expect("JSON properties");
+    }
     identity::identity(schema, e)
         .or_else(|| e.display_name())
         .unwrap_or_else(|| e.id.clone())

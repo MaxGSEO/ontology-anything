@@ -924,8 +924,11 @@ impl Builder<'_> {
                 }
             }
             let anchor = name_cell.or(key_cells.first().copied()).unwrap_or(used[0]);
-            let mut prov = cell_prov(anchor);
-            prov.evidence = row_prov(chars, &used).evidence;
+            let mut prov = row_prov(chars, &used);
+            if !raw.contains_key("recorded_at") && !raw.contains_key("superseded_at") {
+                prov.char_start = Some(anchor.char_start);
+                prov.char_end = Some(anchor.char_end);
+            }
             let row_id = self.entity_in(row_ty, raw, prov, &row_context);
             rows += 1;
             for (u, n) in plan.undecided.iter().zip(&mut undecided) {

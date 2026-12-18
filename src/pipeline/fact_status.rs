@@ -481,6 +481,41 @@ pub struct Settled {
 /// marks superseded the relations and entity versions that ended where a newer one of the
 /// same key starts.
 pub fn settle(ir: &mut OntologyIR) -> Settled {
+    for (id, props) in ir
+        .entities
+        .iter()
+        .map(|e| (&e.id, &e.properties))
+        .chain(ir.relations.iter().map(|r| (&r.id, &r.properties)))
+    {
+        let parse = |key: &str| {
+            props.get(key).map(|v| {
+                v.as_str()
+                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            })
+        };
+        let start = parse("recorded_at");
+        let end = parse("superseded_at");
+        let mut warn = |msg: &str| {
+            let warning = format!("{id}: {msg}");
+            if !ir.meta.warnings.contains(&warning) {
+                ir.meta.warnings.push(warning);
+            }
+        };
+        if start == Some(None) {
+            warn("invalid recorded_at");
+        }
+        if end == Some(None) {
+            warn("invalid superseded_at");
+        }
+        if end.is_some() && start.is_none() {
+            warn("missing recorded_at");
+        }
+        if let (Some(Some(a)), Some(Some(b))) = (start, end) {
+            if b <= a {
+                warn("superseded_at must follow recorded_at");
+            }
+        }
+    }
     for e in &mut ir.entities {
         if e.status != Some(FactStatus::Retracted) {
             e.retracted_reason = None;

@@ -1,0 +1,3 @@
+name,amount,valid_from,recorded_at,superseded_at
+C7,100,2026-01-01,2026-01-05T00:00:00Z,2026-02-10T00:00:00Z
+C7,120,2026-01-01,2026-02-10T00:00:00Z,

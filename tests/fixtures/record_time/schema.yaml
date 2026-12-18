@@ -1,0 +1,10 @@
+entity_types:
+  - name: Contract
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      amount: {type: integer}
+      valid_from: {type: string}
+      recorded_at: {type: string}
+      superseded_at: {type: string}
+relation_types: []
