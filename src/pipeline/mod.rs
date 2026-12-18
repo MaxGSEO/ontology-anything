@@ -27,6 +27,7 @@ pub mod lineage;
 pub mod map_reduce_v1;
 pub mod nary;
 pub mod plugin;
+pub mod relation_counts;
 pub mod resolver;
 pub mod routing;
 pub mod schema_driven;

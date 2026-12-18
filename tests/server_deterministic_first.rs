@@ -23,6 +23,7 @@ use ontology_engine::api::http;
 use ontology_engine::api::OntologyEngine;
 use ontology_engine::config::{EngineConfig, VaultContext};
 use ontology_engine::provider::mock::MockModelProvider;
+use ontology_engine::schema::contradictions::SchemaContradiction;
 use ontology_engine::schema::{
     AomOnConflict, EntityTypingOptions, ExecutionMode, ExtractionOptions, KnownEntity,
     OntologySchema, OutputFormat, ProviderOptions, SchemaLineage, SchemaMode, VerificationLevel,
@@ -498,6 +499,11 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
             sources: 3,
         }),
         schema_not_exported: Some(serde_json::json!({"not_carried": {"sub": 1}})),
+        schema_contradictions: vec![SchemaContradiction {
+            type_name: "Lead".into(),
+            property: None,
+            rules: vec![serde_json::json!({"kind": "required", "target": "Lead.age"})],
+        }],
         check_direction: true,
         execution_mode: Some(ExecutionMode::Fast),
         verification_level: Some(VerificationLevel::L2),
@@ -538,6 +544,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         schema_warnings,
         schema_derived_from,
         schema_not_exported,
+        schema_contradictions,
         check_direction,
         execution_mode,
         verification_level,
@@ -577,6 +584,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         one!(schema_warnings),
         one!(schema_derived_from),
         one!(schema_not_exported),
+        one!(schema_contradictions),
         one!(check_direction),
         one!(execution_mode),
         one!(verification_level),

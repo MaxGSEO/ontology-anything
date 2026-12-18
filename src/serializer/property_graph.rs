@@ -31,7 +31,9 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// written only when the input schema states it, so it does not change the version.
 /// The same holds for `meta` keys that describe the run and appear only when they have
 /// something to say (`schema_derived_from`, `schema_not_exported` with the
-/// `not_exported` block of a Meta Ontology Lean export as written, `source_encoding` and
+/// `not_exported` block of a Meta Ontology Lean export as written, `schema_contradictions`
+/// with the types and properties no data can fill and the rules behind each, see
+/// [`crate::schema::contradictions`], `source_encoding` and
 /// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
 /// counts of an entity-typing run, `same_extent_types` with the entity types whose cases
 /// are the same set, see [`SameExtent`]). 1.5 adds `by` to every entity (Meta Ontology

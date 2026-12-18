@@ -1387,6 +1387,15 @@ impl Post<'_> {
             let policy = self
                 .verification_policy
                 .unwrap_or(crate::schema::VerificationPolicy::Hold);
+            // L4 removes an entity that breaks a rule. One relation too many is the
+            // relation's fault: it is held first, so its entity stays.
+            if let Some(schema) = self
+                .schema
+                .filter(|_| level >= crate::schema::VerificationLevel::L4)
+            {
+                crate::pipeline::fact_status::settle(ir);
+                crate::pipeline::relation_counts::settle(ir, schema);
+            }
             let joined_source = self.source_text.join("\n");
             crate::pipeline::evidence_levels::apply_verification(
                 ir,
@@ -1699,6 +1708,10 @@ fn prepare(mut ir: crate::ir::OntologyIR, options: &ExtractionOptions) -> crate:
     // A relation or entity version that ended where a newer one of its key starts is
     // superseded, whatever strategy read it.
     crate::pipeline::fact_status::settle(&mut ir);
+    // Counts the facts that hold now, over every part. Entity typing states no relations.
+    if let (Some(schema), None) = (&options.ontology_schema, &options.entity_typing) {
+        crate::pipeline::relation_counts::settle(&mut ir, schema);
+    }
     if options.current_only {
         if options.output_format == crate::schema::OutputFormat::PropertyGraph {
             crate::pipeline::fact_status::keep_current(&mut ir);
@@ -1727,6 +1740,9 @@ fn prepare(mut ir: crate::ir::OntologyIR, options: &ExtractionOptions) -> crate:
     }
     if options.schema_not_exported.is_some() {
         ir.meta.schema_not_exported = options.schema_not_exported.clone();
+    }
+    if !options.schema_contradictions.is_empty() {
+        ir.meta.schema_contradictions = options.schema_contradictions.clone();
     }
     if !options.source_tags.is_empty() {
         ir.meta.source_tags = options.source_tags.clone();

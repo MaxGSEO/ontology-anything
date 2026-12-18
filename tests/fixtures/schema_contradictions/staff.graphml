@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<graphml xmlns="http://graphml.graphdrawing.org/xmlns">
+  <key id="t" for="node" attr.name="type" attr.type="string"/>
+  <key id="n" for="node" attr.name="name" attr.type="string"/>
+  <key id="i" for="node" attr.name="employee_id" attr.type="string"/>
+  <key id="k" for="node" attr.name="team_id" attr.type="string"/>
+  <key id="l" for="edge" attr.name="label" attr.type="string"/>
+  <graph id="G" edgedefault="directed">
+    <node id="a"><data key="t">Employee</data><data key="n">Ann</data><data key="i">1</data></node>
+    <node id="b"><data key="t">Team</data><data key="n">Core</data><data key="k">T1</data></node>
+    <edge source="a" target="b"><data key="l">HAS_TEAM</data></edge>
+  </graph>
+</graphml>

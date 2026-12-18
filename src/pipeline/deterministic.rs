@@ -12,10 +12,10 @@ use crate::ir::{
     OntologyIR, ProposedEntityType, ProposedExtensions, ProposedRelationType, Provenance, Relation,
     SourceMetadata,
 };
-use crate::pipeline::validator::validate_graph;
+use crate::pipeline::validator::{validate_graph, value_matches_type};
 use crate::preprocess::Prebuilt;
 use crate::schema::{
-    EntityTypeDef, ExtractionOptions, OntologySchema, RelationTypeDef, SchemaMode,
+    EntityTypeDef, ExtractionOptions, OntologySchema, PropertyDef, RelationTypeDef, SchemaMode,
 };
 
 /// `model_used` of a result no model touched.
@@ -673,6 +673,77 @@ fn violation_reason(code: &str) -> Option<HeldReason> {
     }
 }
 
+/// Violations of kept facts that another step already says or settles:
+/// `relation_count` and `different_from` run on the finished result
+/// ([`crate::pipeline::relation_counts::settle`], the engine's last step), values of the
+/// wrong type get a line each from [`wrong_type_lines`], a type or a pair of ends the
+/// schema lacks is held in strict mode and listed in `proposed_extensions` in hybrid.
+fn handled_elsewhere(code: &str) -> bool {
+    matches!(
+        code,
+        "CONSTRAINT_RELATION_COUNT"
+            | "CONSTRAINT_DIFFERENT_FROM"
+            | "PROPERTY_TYPE_MISMATCH"
+            | "UNKNOWN_ENTITY_TYPE"
+            | "UNKNOWN_RELATION_TYPE"
+            | "INVALID_RELATION_SOURCE"
+            | "INVALID_RELATION_TARGET"
+    )
+}
+
+/// One `meta.warnings` line per type and property whose values are not of the declared
+/// type. Graph files and other facts read without a model keep such values as written.
+fn wrong_type_lines(
+    schema: &OntologySchema,
+    entities: &[Entity],
+    relations: &[Relation],
+) -> Vec<String> {
+    let entity_defs = schema.entity_types.iter().map(|t| (&t.name, &t.properties));
+    let relation_defs = schema
+        .relation_types
+        .iter()
+        .map(|t| (&t.name, &t.properties));
+    let defs: [HashMap<&String, &BTreeMap<String, PropertyDef>>; 2] =
+        [entity_defs.collect(), relation_defs.collect()];
+    let facts = entities
+        .iter()
+        .map(|e| (0, &e.entity_type, &e.properties))
+        .chain(
+            relations
+                .iter()
+                .map(|r| (1, &r.relation_type, &r.properties)),
+        );
+    let mut counts: BTreeMap<(&str, &str, &str), usize> = BTreeMap::new();
+    for (kind, ty, props) in facts {
+        let Some(declared) = defs[kind].get(ty) else {
+            continue;
+        };
+        for (name, value) in props.iter().filter(|(_, v)| !v.is_null()) {
+            if let Some(def) = declared
+                .get(name)
+                .filter(|d| !value_matches_type(value, &d.prop_type))
+            {
+                *counts.entry((ty, name, &def.prop_type)).or_default() += 1;
+            }
+        }
+    }
+    counts
+        .into_iter()
+        .map(|((ty, name, declared), n)| {
+            warn!(
+                ty,
+                property = name,
+                declared,
+                count = n,
+                "values are not of the declared type; kept as read"
+            );
+            format!(
+                "{ty}.{name}: {n} value(s) are not of the declared type {declared}; kept as read"
+            )
+        })
+        .collect()
+}
+
 fn reason_priority(r: HeldReason) -> u8 {
     match r {
         HeldReason::TypeConflict => 3,
@@ -895,8 +966,12 @@ pub fn prebuilt_ir(
         let violations = validate_graph(&schema, options.schema_mode, &entities, &relations);
         let mut bad_entities: HashMap<String, (HeldReason, String, String)> = HashMap::new();
         let mut bad_relations: HashMap<String, (HeldReason, String, String)> = HashMap::new();
+        let mut unhandled: BTreeMap<String, usize> = BTreeMap::new();
         for v in violations {
             let Some(reason) = violation_reason(&v.code) else {
+                if !handled_elsewhere(&v.code) {
+                    *unhandled.entry(v.code).or_default() += 1;
+                }
                 continue;
             };
             let target_map = if v.item_kind == "entity" {
@@ -912,6 +987,12 @@ pub fn prebuilt_ir(
                     }
                 })
                 .or_insert((reason, v.code, v.message));
+        }
+
+        for (code, n) in unhandled {
+            let w = format!("{n} fact(s) break a schema rule ({code}); kept as read");
+            warn!(file, "{w}");
+            notes.push(w);
         }
 
         if !bad_entities.is_empty() || !bad_relations.is_empty() {
@@ -956,6 +1037,7 @@ pub fn prebuilt_ir(
             }
             relations = kept_relations;
         }
+        notes.extend(wrong_type_lines(&schema, &entities, &relations));
     }
 
     if entities.len() < before_e || relations.len() < before_r {
@@ -982,6 +1064,7 @@ pub fn prebuilt_ir(
             entity_typing: None,
             schema_derived_from: None,
             schema_not_exported: None,
+            schema_contradictions: Vec::new(),
             source_blake3: Default::default(),
             source_tags: Default::default(),
             verifier: Default::default(),
