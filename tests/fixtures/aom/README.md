@@ -10,6 +10,8 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   `export_ontology`, as the FastMCP server lists them (`build_server().list_tools()`, each
   tool's `parameters`). From `3db7a228` to `a6b38a2` only `export_ontology` changed (new
   `records` option, `retired_entities` in the `known_entities` text); it was added here.
+  Dumped again at `97eb6e24` (AOM-256): the seven argument schemas were unchanged, so this
+  file was not replaced.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
   (with `employer: ref:Organization` and `leads: ref:Project`) plus one concept. The
