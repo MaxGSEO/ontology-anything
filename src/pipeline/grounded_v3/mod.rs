@@ -1145,7 +1145,7 @@ impl GroundedV3Strategy {
         {
             let mut led = ledger.lock().unwrap();
             for (t, m) in parsed.tables.iter().zip(&mappings) {
-                for w in structured::mapping_warnings(t, m, schema) {
+                for w in structured::mapping_warnings(&ctx.filename, t, m, schema) {
                     if !led.warnings.contains(&w) {
                         led.warnings.push(w);
                     }

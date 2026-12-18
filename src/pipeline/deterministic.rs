@@ -65,7 +65,7 @@ fn relation_def(name: &str, source: &str, target: &str) -> RelationTypeDef {
 }
 
 /// The schema type a fact type maps to: same name (any case) or a listed synonym.
-fn schema_entity<'a>(schema: &'a OntologySchema, ty: &str) -> Option<&'a str> {
+pub(super) fn schema_entity<'a>(schema: &'a OntologySchema, ty: &str) -> Option<&'a str> {
     schema
         .entity_types
         .iter()
@@ -771,6 +771,18 @@ pub fn prebuilt_ir(
     let (before_e, before_r) = (entities.len(), relations.len());
     let mut ext = ProposedExtensions::default();
     let mut held: Vec<HeldFact> = p.held;
+    if let Some(s) = user_schema.filter(|_| {
+        !nested && matches!(options.schema_mode, SchemaMode::Strict | SchemaMode::Hybrid)
+    }) {
+        let mut schema = s.clone();
+        schema.expand_inheritance();
+        notes.extend(super::junction_rows::fold(
+            &schema,
+            &mut entities,
+            &mut relations,
+            &mut held,
+        ));
+    }
     let schema = match (options.schema_mode, user_schema) {
         (SchemaMode::Strict, Some(s)) => {
             let mut schema = s.clone();

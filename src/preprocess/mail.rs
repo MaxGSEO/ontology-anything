@@ -108,6 +108,7 @@ pub fn preprocess_mail(
     let mut head = LocatedInput::new(
         PreprocessedInput {
             columns: None,
+            table_name: None,
             modality: Modality::Text,
             detected_mime: kind.mime().to_string(),
             duration_ms: None,

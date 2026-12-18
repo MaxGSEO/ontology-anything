@@ -22,6 +22,7 @@ pub mod grounded_v6;
 pub mod grounded_v7;
 pub mod grounded_v8;
 pub mod grounded_v9;
+mod junction_rows;
 pub mod lineage;
 pub mod map_reduce_v1;
 pub mod nary;

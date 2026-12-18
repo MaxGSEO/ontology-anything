@@ -1,0 +1,5 @@
+entity_types:
+  - {name: User, key: [user_id], properties: {user_id: {type: string, required: true}, name: {type: string}}}
+  - {name: Project, key: [project_id], properties: {project_id: {type: string, required: true}, title: {type: string}}}
+relation_types:
+  - {name: ASSIGNED_TO, source: User, target: Project, properties: {role: {type: string}, hours: {type: number}}}

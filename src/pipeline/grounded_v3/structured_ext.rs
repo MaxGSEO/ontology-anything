@@ -257,7 +257,9 @@ pub fn try_stream_yaml(
         return None;
     }
     let mapping = structured::deterministic_mapping(&headers, schema);
-    if mapping.columns.iter().any(|c| c.is_none())
+    // A key column is an entity's name and a property at once: the full table path reads it.
+    if !mapping.keys.is_empty()
+        || mapping.columns.iter().any(|c| c.is_none())
         || !structured::ambiguous_pairs(&mapping, schema).is_empty()
     {
         return None;
@@ -363,7 +365,9 @@ pub fn try_stream_jsonl_ordered(
         });
     }
     let mapping = structured::deterministic_mapping(&headers, schema);
-    if mapping.columns.iter().any(|c| c.is_none())
+    // A key column is an entity's name and a property at once: the full table path reads it.
+    if !mapping.keys.is_empty()
+        || mapping.columns.iter().any(|c| c.is_none())
         || !structured::ambiguous_pairs(&mapping, schema).is_empty()
     {
         return None;
@@ -435,7 +439,15 @@ pub fn try_stream_csv(
         return None;
     }
     let mapping = structured::deterministic_mapping(&rows.headers, schema);
-    if mapping.columns.iter().any(|c| c.is_none())
+    // A key column is an entity's name and a property at once: the full table path reads
+    // it. A header without rows has nothing to read, here or there.
+    let has_rows = text
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .nth(1)
+        .is_some();
+    if (has_rows && !mapping.keys.is_empty())
+        || mapping.columns.iter().any(|c| c.is_none())
         || !structured::ambiguous_pairs(&mapping, schema).is_empty()
     {
         // Needs LLM header mapping; fall back to full table path.

@@ -120,6 +120,7 @@ fn carve(p: &mut LocatedInput, upload: &str) -> Option<Vec<LocatedInput>> {
         let mut part = LocatedInput::new(
             PreprocessedInput {
                 columns: None,
+                table_name: None,
                 modality: Modality::Text,
                 detected_mime: CARVED_MIME.to_string(),
                 duration_ms: None,
