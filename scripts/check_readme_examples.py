@@ -2,7 +2,8 @@
 """Check that every code example in the README matches the real CLI and repository.
 
 * each `ontology-anything` command names a real subcommand and only flags its `--help` lists,
-  every file it reads exists, and every offline command (`--offline`, `schema`) runs and exits 0;
+  every file it reads exists, and every command that needs no model (`--offline`, `schema`,
+  `--strategy` with a script of this repository) runs and exits 0;
 * `cargo`, `docker`, `curl` and `python3` commands point at a crate, Dockerfile, file or
   script that exists;
 * each YAML block is a schema `ontology-anything schema` reads without an error;
@@ -105,7 +106,8 @@ def check_ontology_anything(words: list[str]) -> None:
         if looks_like_path(w) and not (ROOT / w).exists():
             if words[i - 1] not in OUTPUT_FLAGS | {"--model"} and not w.startswith("http"):
                 fail(f"{w} does not exist: {line}")
-    if "--offline" in words or sub[0] == "schema":
+    own_script = "--strategy" in words and (ROOT / words[words.index("--strategy") + 1]).is_file()
+    if "--offline" in words or own_script or sub[0] == "schema":
         with tempfile.TemporaryDirectory() as tmp:
             argv = [w if w not in out_paths else str(Path(tmp) / Path(w).name) for w in words[1:]]
             r = run(argv, timeout=300)
