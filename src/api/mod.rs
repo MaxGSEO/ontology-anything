@@ -1720,6 +1720,9 @@ fn prepare(mut ir: crate::ir::OntologyIR, options: &ExtractionOptions) -> crate:
     if options.schema_not_exported.is_some() {
         ir.meta.schema_not_exported = options.schema_not_exported.clone();
     }
+    if !options.schema_contradictions.is_empty() {
+        ir.meta.schema_contradictions = options.schema_contradictions.clone();
+    }
     if !options.source_tags.is_empty() {
         ir.meta.source_tags = options.source_tags.clone();
         ir.source.tags = options.source_tags.clone();

@@ -2870,7 +2870,10 @@ fn rel_label(entities: &[Entity], r: &Relation) -> String {
 
 impl<'a> Run<'a> {
     /// Endpoint types, cardinality, `irreflexive` and `relation_count.max`.
-    fn enforce_relations(&mut self, ctx: &PipelineContext) {
+    /// A relation above a maximum is held as `schema_violation` when a model read the facts,
+    /// which may have misread one, and as `conflict` when none did (`model_calls` is 0): the
+    /// file then states more than the schema allows.
+    fn enforce_relations(&mut self, ctx: &PipelineContext, model_calls: u64) {
         let type_of: HashMap<String, String> = self
             .entities
             .iter()
@@ -3072,10 +3075,11 @@ impl<'a> Run<'a> {
                 .collect();
             relation_counts::above_max(self.idx.schema, &types, &kept, candidates)
         };
+        let mut over_held: Vec<(Relation, Value)> = Vec::new();
         let mut final_rels = Vec::with_capacity(kept.len());
         for (i, r) in kept.into_iter().enumerate() {
             if let Some(message) = over.get(&i) {
-                conflict_held.push((r, relation_counts::held_detail(message)));
+                over_held.push((r, relation_counts::held_detail(message)));
             } else if !conflicted.contains_key(&i) {
                 final_rels.push(r);
             }
@@ -3091,13 +3095,21 @@ impl<'a> Run<'a> {
                 ctx,
             );
         }
-        for (r, detail) in logic_held.into_iter().chain(conflict_held) {
+        let over_reason = match model_calls {
+            0 => HeldReason::Conflict,
+            _ => HeldReason::SchemaViolation,
+        };
+        let conflicts = logic_held.into_iter().chain(conflict_held);
+        for (reason, (r, detail)) in conflicts
+            .map(|h| (HeldReason::Conflict, h))
+            .chain(over_held.into_iter().map(|h| (over_reason, h)))
+        {
             let label = rel_label(&self.entities, &r);
             self.hold_with(
                 "relation",
                 &r.relation_type,
                 label,
-                HeldReason::Conflict,
+                reason,
                 r.provenance.first().cloned(),
                 Some(detail),
                 ctx,
@@ -3733,7 +3745,7 @@ pub async fn extract(
     if input.modality == Modality::Text {
         verify_relations(&mut run, &source, ctx, &mut usage).await;
     }
-    run.enforce_relations(ctx);
+    run.enforce_relations(ctx, usage.ai_calls);
     repair_required(&mut run, &source, ctx, &mut usage).await;
 
     if input.modality == Modality::Text
@@ -3761,7 +3773,7 @@ pub async fn extract(
                 recovered,
                 "post-decision deterministic relation recovery added relations"
             );
-            run.enforce_relations(ctx);
+            run.enforce_relations(ctx, usage.ai_calls);
         }
     }
 
@@ -4092,6 +4104,7 @@ pub async fn extract(
             entity_typing: None,
             schema_derived_from: None,
             schema_not_exported: None,
+            schema_contradictions: Vec::new(),
             source_blake3: Default::default(),
             source_tags: Default::default(),
             verifier: Default::default(),
@@ -4658,7 +4671,7 @@ mod tests {
             next_id: 100,
         };
 
-        run.enforce_relations(&ctx);
+        run.enforce_relations(&ctx, 1);
 
         let kept_ids: Vec<&str> = run.relations.iter().map(|r| r.id.as_str()).collect();
         // Kept: one of r_rep1/r_rep2, plus both non-overlapping CEO_OF c2 edges.
@@ -4802,7 +4815,7 @@ mod tests {
             discovered_relations: BTreeMap::new(),
             next_id: 100,
         };
-        run.enforce_relations(&ctx);
+        run.enforce_relations(&ctx, 1);
 
         let mut kept: Vec<&str> = run.relations.iter().map(|r| r.id.as_str()).collect();
         kept.sort_unstable();

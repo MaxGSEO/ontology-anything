@@ -767,7 +767,7 @@ fn check_properties(
     }
 }
 
-fn enum_allows(allowed: &[String], val: &Value) -> bool {
+pub(crate) fn enum_allows(allowed: &[String], val: &Value) -> bool {
     match val {
         Value::String(s) => allowed.iter().any(|a| a == s),
         Value::Array(items) => items.iter().all(|v| enum_allows(allowed, v)),
