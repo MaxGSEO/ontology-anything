@@ -1740,3 +1740,93 @@ fn mol_carriable_rules_load_without_warning_and_are_enforced() {
     );
     assert_eq!(codes(&bad_status, &fine), ["ENUM_VIOLATION"]);
 }
+
+/// JSON Schema length, exclusive bounds and `format: email` bind on a strict offline read.
+#[test]
+fn json_schema_facets_bind_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema = dir.path().join("person.schema.json");
+    let csv = dir.path().join("people.csv");
+    std::fs::write(
+        &schema,
+        r#"{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Person",
+  "type": "object",
+  "x-key": "id",
+  "properties": {
+    "id": {"type": "string"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 40},
+    "age": {"type": "integer", "exclusiveMinimum": 0, "maximum": 120},
+    "email": {"type": "string", "format": "email"}
+  }
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &csv,
+        "id,name,age,email\np1,,0,not-an-email\np2,Ada,36,ada@example.com\n",
+    )
+    .unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_ontology-anything"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env_remove("OPENROUTER_API_KEY")
+        .env_remove("ONTOLOGY_CONFIG")
+        .env_remove("ONTOLOGY_DEFAULT_STRATEGY")
+        .env_remove("RUST_LOG")
+        .args([
+            "extract",
+            "--offline",
+            "-m",
+            "strict",
+            "-f",
+            "property_graph",
+            "--schema",
+        ])
+        .arg(&schema)
+        .arg(&csv)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    assert!(
+        out.status.success(),
+        "extract failed: {stderr}\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
+    let entities = v["entities"].as_array().expect("entities");
+    let p2 = entities
+        .iter()
+        .find(|e| e["properties"]["id"] == "p2")
+        .unwrap_or_else(|| panic!("no p2 entity: {v}"));
+    assert_eq!(p2["properties"]["name"], "Ada");
+    assert_eq!(p2["properties"]["age"], 36);
+    assert_eq!(p2["properties"]["email"], "ada@example.com");
+
+    let held = v["held"].as_array().expect("held");
+    let violation = |prop: &str| -> &Value {
+        held.iter()
+            .find(|h| h["reason"] == "schema_violation" && h["detail"]["property"] == prop)
+            .unwrap_or_else(|| panic!("{prop} not held: {held:#?}"))
+    };
+    let name = violation("name");
+    assert_eq!(name["detail"]["value"], "");
+    assert_eq!(name["detail"]["rule"], "range", "{name}");
+    let age = violation("age");
+    let age_value = &age["detail"]["value"];
+    assert!(
+        age_value == &serde_json::json!(0) || age_value == &serde_json::json!("0"),
+        "{age}"
+    );
+    assert_eq!(age["detail"]["rule"], "range", "{age}");
+    let email = violation("email");
+    assert_eq!(email["detail"]["value"], "not-an-email");
+    assert_eq!(email["detail"]["rule"], "pattern", "{email}");
+    assert!(entities.iter().all(|e| {
+        let props = &e["properties"];
+        props.get("email").is_none_or(|v| v != "not-an-email")
+            && props.get("age").is_none_or(|v| v != 0 && v != "0")
+    }));
+}

@@ -879,7 +879,24 @@ impl Builder<'_> {
             let mut raw = Map::new();
             let mut used: Vec<&Cell> = Vec::new();
             for (i, col) in cols.iter().enumerate() {
-                let Some(c) = cell(i) else { continue };
+                let Some(c) = cell(i) else {
+                    // The CSV reader drops an empty field. `minLength` still applies to `""`.
+                    let prop = match col {
+                        Col::Name => Some("name"),
+                        Col::Prop(p) => Some(p.as_str()),
+                        _ => None,
+                    };
+                    if let Some(prop) = prop {
+                        if self
+                            .idx
+                            .blank_min_length_violation(row_ty, prop, &Value::String(String::new()))
+                            .is_some()
+                        {
+                            raw.insert(prop.to_string(), Value::String(String::new()));
+                        }
+                    }
+                    continue;
+                };
                 match col {
                     Col::Name => {
                         raw.insert("name".into(), Value::String(c.value.clone()));
