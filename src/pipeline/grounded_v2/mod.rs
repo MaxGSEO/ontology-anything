@@ -1293,6 +1293,7 @@ impl ExtractionStrategy for GroundedV2Strategy {
                 entity_typing: None,
                 schema_derived_from: None,
                 schema_not_exported: None,
+                schema_contradictions: Vec::new(),
                 source_blake3: Default::default(),
                 source_tags: Default::default(),
                 verifier: Default::default(),

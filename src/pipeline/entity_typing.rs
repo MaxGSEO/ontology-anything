@@ -676,6 +676,7 @@ impl ExtractionStrategy for EntityTypingStrategy {
                 verifier: None,
                 schema_derived_from: None,
                 schema_not_exported: None,
+                schema_contradictions: Vec::new(),
                 source_encoding: None,
                 source_encoding_method: None,
                 entity_typing: Some(stats),

@@ -125,6 +125,7 @@ fn mk_ir(schema: OntologySchema, entities: Vec<Entity>, relations: Vec<Relation>
             entity_typing: None,
             schema_derived_from: None,
             schema_not_exported: None,
+            schema_contradictions: Vec::new(),
             input_modality: Modality::Text,
             schema_mode: SchemaMode::Strict,
             extraction_strategy: "test".into(),
