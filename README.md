@@ -17,6 +17,16 @@ Reads what it can with zero model calls, sends the rest to an LLM, and keeps onl
 | PDF, Office, tables, code, chats,<br>images, audio, video | 17 built in, or your own script<br>in any language | JSON, JSON-LD, Turtle, Neo4j,<br>GraphML, Mermaid, MCP records |
 | pass another file, folder or URL | `--strategy` | `-f` |
 
+**Scored on 200 human-annotated public documents in seven languages, with the cache off**
+
+| Entities, English | Entities, Korean | Relations, English | Facts the source does not back |
+|:-:|:-:|:-:|:-:|
+| **0.889** F1 | **0.880** F1 | **0.620** F1 | **0** of 2,757 |
+| baseline 0.711 | baseline 0.696 | baseline 0.256 | baseline 10.09% |
+
+<sub>English is Re-DocRED, Korean is KLUE-NER. Baseline: plain chunk-and-merge prompting with the same Gemini 3 Flash.<br>
+Every score, the held-out check and the command that reruns them: [Benchmarks](#benchmarks)</sub>
+
 [![Rust](https://img.shields.io/badge/Rust-2021-000000?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org/) [![API](https://img.shields.io/badge/HTTP%20%2B%20gRPC-0ea5e9?style=for-the-badge)](docs/api.md) [![Modalities](https://img.shields.io/badge/Text%20%C2%B7%20Docs%20%C2%B7%20Image%20%C2%B7%20Audio%20%C2%B7%20Video-6366f1?style=for-the-badge)](#inputs) [![License](https://img.shields.io/badge/License-Apache%202.0-d22128?style=for-the-badge&logo=apache&logoColor=white)](LICENSE)
 
 [Trilogy](#the-ontology-trilogy) &nbsp;·&nbsp;
@@ -74,12 +84,12 @@ Ontology Anything is chapter I of the Ontology Trilogy: three open projects that
 | | |
 |---|---|
 | **Three parts you can swap** | The input, the algorithm and the output format change one at a time, each from one command or request. The model and the evidence check swap too. [Swap anything](#swap-anything) |
+| **Measured, and you can rerun it** | Relation F1 on Re-DocRED is `0.620`, where plain chunk-and-merge prompting gets `0.256`. Not one of 2,757 output facts is unsupported, nor one of 2,653 on 200 held-out documents no version was tuned on. The model answers are in the repository, so you can replay these scores with no API key. [Benchmarks](#benchmarks) |
 | **One endpoint for documents and media** | PDF, Office, HWP, e-mail, spreadsheets, databases, code, chat exports, images, audio and video go to the same command, HTTP route or gRPC call. Magic bytes pick the reader for each file. |
 | **Zero model calls where none are needed** | Rust reads tables, nested JSON, YAML and XML, Parquet, SQL dumps, graphs, code, chats, logs, calendars and media tags itself. Without a schema it induces one from the columns or the tree: typed properties, foreign keys, parent and child records. |
 | **Proof before output** | A model's fact stays only if Rust finds its quote in the cited source. Anything else goes to `held` with a reason. |
 | **Grounded provenance** | Every entity and relation keeps its source: PDF page, slide, sheet cell, line, JSON Pointer, video frame or audio timestamp. |
 | **Your schema, any domain** | Types, keys, units, enums, cardinality and rules come from you, in this engine's YAML, LinkML, OWL, SHACL, SQL DDL, JSON Schema, GraphQL, Neo4j OGS or [plain English sentences](docs/schemas.md#describe-the-schema-in-plain-english). |
-| **Measured on public data** | Scored on 200 human-annotated documents in seven languages, with the cache off: Re-DocRED entity F1 `0.889`, KLUE-NER `0.880`, CrossRE `0.895`, and 0 of 2,757 output facts unsupported. [Benchmarks](#benchmarks) |
 | **Runs on your machine** | Point `--base-url` at Ollama, vLLM, LM Studio or any OpenAI-compatible server and extract with no API key, with nothing leaving your machine. OpenRouter is built in for hosted models. |
 | **Built for bursts** | A BLAKE3 cache answers repeated requests without a model. Under load the server returns `429` instead of queuing forever, and large media streams to disk through async jobs. |
 
@@ -350,6 +360,11 @@ Contracts, Obsidian vaults, conflict policy and what stays out of scope: [docs/i
 
 On 200 human-annotated public documents in seven languages, with the cache off, the default `grounded_v17` scores:
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/benchmark-dark.svg">
+  <img alt="Bar chart: grounded_v17 against the plain chunk-and-merge baseline map_reduce_v1. It scores higher on entity F1 and relation F1 in all four public benchmarks, and 0 of its 2,757 facts are unsupported, against 10.09% for the baseline." src="docs/assets/benchmark-light.svg" width="100%">
+</picture>
+
 | Benchmark | Entity F1 | Relation F1 | What it is |
 |---|---:|---:|---|
 | Re-DocRED (English) | 0.889 | 0.620 | 60 Wikipedia documents |
@@ -357,7 +372,11 @@ On 200 human-annotated public documents in seven languages, with the cache off, 
 | CrossRE (English) | 0.895 | 0.586 | 250 sentences on politics, science, music, literature and AI |
 | RED-FM (German, Spanish, French, Italian, Chinese) | 0.736 | 0.386 | 50 Wikipedia paragraphs |
 
-0 of 2,757 output facts are unsupported by the source, at $0.007389 per document. For comparison, the plain chunk-and-merge baseline (`map_reduce_v1`) gets a Re-DocRED relation F1 of 0.256, and 10.09% of its facts are unsupported.
+A fact is unsupported when the human labels do not have it and the source does not back it either: the name never appears, or a relation's two names never come within three sentences of each other. Both extract with Gemini 3 Flash. `grounded_v17` also checks its answers with TypeSafe Jev and costs $0.007389 per document, the baseline $0.005990. Rerun all 17 strategies offline from the recorded model answers, in under a minute once it is built:
+
+```bash
+cargo run --release --bin ontology_bench -- --compare --gold datasets/open/manifest.json --cassettes datasets/open/cassettes --check
+```
 
 **Schemas from five other fields**, 30 documents with gold we wrote ourselves:
 
@@ -369,16 +388,16 @@ On 200 human-annotated public documents in seven languages, with the cache off, 
 | Medical records | 0.894 | 0.623 | 1.98% |
 | Meeting notes | 0.881 | 0.759 | 0.00% |
 
-**Speed**, on an Apple M5 Max with the model calls simulated:
+**Speed**, best of 20 runs on an Apple M5 Max with the model calls simulated:
 
 | What | Result |
 |---|---|
-| Reading tables | CSV 2.14M rows/s, Markdown 1.68M rows/s, JSONL 560K rows/s |
-| Repeated request | up to 1,109× faster from the cache (89.45 ms → 0.081 ms on video) |
+| Reading tables | CSV 2.57M rows/s, Markdown 1.40M rows/s, JSONL 544K rows/s |
+| Repeated request | 657× faster from the cache on a video (42.70 ms → 0.065 ms), with no model call |
 | One chunk edited in a 10-chunk document | 1 model call instead of 10 |
-| Merging 5,000 entities | 22.61 ms |
+| Merging 5,000 entities | 27.74 ms |
 
-**Known limits.** On 200 held-out documents that no version was tuned on, mean F1 is 0.644, against 0.713 on the 200 above. When the public documents are read with a schema other than the tuned benchmark one, relation F1 drops to 0.25–0.30 and 0.5–1.6% of facts are unsupported. Every table, the method and how to rerun it offline from recorded model answers: [docs/benchmarks.md](docs/benchmarks.md).
+**Known limits.** On 200 held-out documents that no version was tuned on, mean F1 is 0.644, against 0.713 on the 200 above. When the public documents are read with a schema other than the tuned benchmark one, relation F1 drops to 0.27–0.31 and 0.6–1.8% of facts are unsupported. Every version's scores and the method: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Documentation
 

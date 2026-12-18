@@ -315,6 +315,81 @@ fn grouped_formats_like_the_docs() {
     assert_eq!(grouped(0.0, 0), "0");
 }
 
+/// The numbers on the README's first screen and in its chart are the recorded ones, for the
+/// default strategy and for the `map_reduce_v1` baseline beside it.
+#[test]
+fn readme_headline_and_chart_quote_the_recorded_open_benchmark_results() {
+    let d = default_strategy();
+    let report: serde_json::Value =
+        serde_json::from_str(&read("docs/open-benchmark.json")).unwrap();
+    let row = |s: &str| {
+        let rows = report["rows"].as_array().unwrap();
+        let found = rows.iter().find(|r| r["strategy"] == s);
+        found.unwrap_or_else(|| panic!("no row for {s}"))["by_category"].clone()
+    };
+    let f1 = |r: &serde_json::Value, cat: &str, metric: &str| {
+        format!("{:.3}", r[cat][metric]["f1"].as_f64().unwrap())
+    };
+    let facts = |r: &serde_json::Value| {
+        let sum = |k: &str| -> u64 {
+            let cats = r.as_object().unwrap().values();
+            cats.map(|c| c[k].as_u64().unwrap()).sum()
+        };
+        (sum("unsupported"), sum("output_facts"))
+    };
+    let (ours, base) = (row(&d), row("map_reduce_v1"));
+    let ((bad, all), (bad0, all0)) = (facts(&ours), facts(&base));
+    let all = grouped(all as f64, 0);
+
+    let readme = read("README.md");
+    let hero = readme.split("\n## ").next().unwrap();
+    let shown = [
+        ("redocred", "entities"),
+        ("klue_ner", "entities"),
+        ("redocred", "relations"),
+    ];
+    let cells = |r, bold: &str, pre: &str, post: &str| {
+        shown.map(|(c, m)| format!("{pre}{bold}{}{bold}{post}", f1(r, c, m)))
+    };
+    let ours_line = format!(
+        "| {} | **{bad}** of {all} |",
+        cells(&ours, "**", "", " F1").join(" | ")
+    );
+    let base_line = format!(
+        "| {} | baseline {:.2}% |",
+        cells(&base, "", "baseline ", "").join(" | "),
+        100.0 * bad0 as f64 / all0 as f64
+    );
+    assert!(hero.contains(&ours_line), "README hero lacks {ours_line}");
+    assert!(hero.contains(&base_line), "README hero lacks {base_line}");
+    assert!(
+        hero.contains("(#benchmarks)</sub>"),
+        "the hero links the details"
+    );
+
+    let summary = section(&readme, "\n## Benchmarks\n");
+    for theme in ["light", "dark"] {
+        let path = format!("docs/assets/benchmark-{theme}.svg");
+        assert!(summary.contains(&path), "README Benchmarks lacks {path}");
+        let svg = read(&path);
+        let mut want = vec![format!("({d})"), format!(">of {all}<")];
+        for r in [&ours, &base] {
+            for cat in ["redocred", "klue_ner", "crossre", "redfm"] {
+                want.push(format!(">{}<", f1(r, cat, "entities")));
+                if !r[cat]["relations"].is_null() {
+                    want.push(format!(">{}<", f1(r, cat, "relations")));
+                }
+            }
+        }
+        for w in want {
+            assert!(
+                svg.contains(&w),
+                "{path} lacks {w}: run scripts/render_benchmark_chart.py"
+            );
+        }
+    }
+}
+
 /// `docs/open-benchmark.json` records the deterministic public-benchmark metrics; the README
 /// summary, `docs/benchmarks.md` (`## Public Benchmarks`) and `docs/benchmark-results.md`
 /// (`## 0-open. Public Benchmarks`) must quote those exact numbers for the default strategy.
