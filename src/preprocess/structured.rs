@@ -208,7 +208,7 @@ fn parts_of_entries<B: AsRef<[u8]>>(
     // Obsidian notes are read together, so their links resolve across the vault.
     let mut entries: Vec<(String, B)> = entries.into_iter().collect();
     let outer = file.filter(|_| walk.depth >= 1);
-    if let Some(vault) = super::obsidian::take_vault(&mut entries, outer) {
+    if let Some(vault) = super::obsidian::take_vault(&mut entries, outer, cfg.aom_note_names) {
         parts.push(vault);
     }
     // A Shapefile's .shp, .shx, .dbf, .prj and .cpg are one layer, read together.

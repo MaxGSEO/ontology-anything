@@ -676,6 +676,9 @@ pub struct NoteSet<'a> {
     pub original: Option<String>,
     /// The note's path in the vault when it is not the file name facts cite (`path`).
     pub vault_path: Option<String>,
+    /// `auto_ontology_mcp` only: a stem shared by several notes keeps the short name on
+    /// the note `[[Name]]` opens, and the others take the vault path without the extension.
+    pub aom_names: bool,
 }
 
 /// Reads one Markdown text as a note when it is one (frontmatter or a wikilink), or when
@@ -696,6 +699,7 @@ pub fn preprocess_note(
         prefix_locators: false,
         original: ctx.filter(|c| c.original).and_then(|c| c.path.clone()),
         vault_path: ctx.and_then(|c| c.path.clone()),
+        aom_names: cfg.aom_note_names,
     };
     let mut parts = vec![notes_part(set)];
     if !cfg.media_metadata_only {
@@ -726,6 +730,23 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
             .unwrap_or_else(|| n.path.clone())
     };
     let own: Vec<String> = parsed.iter().map(&vault_path_of).collect();
+    let aom_names: HashMap<String, String> = if set.aom_names {
+        let mut paths = set.vault.clone().unwrap_or_default();
+        for p in &own {
+            if !paths.iter().any(|q| q == p) {
+                paths.push(p.clone());
+            }
+        }
+        unique_note_names(&paths)
+    } else {
+        HashMap::new()
+    };
+    let display = |path: &str| -> String {
+        aom_names
+            .get(path)
+            .cloned()
+            .unwrap_or_else(|| stem_of(path))
+    };
     let resolver = set.vault.as_ref().map(|paths| {
         Resolver::new(
             paths
@@ -742,7 +763,7 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
         let id = stable_entity_id(NOTE_TYPE, &vp);
         ids.insert(vp.to_lowercase(), id.clone());
         let mut props = BTreeMap::new();
-        props.insert("name".into(), Value::from(n.stem.clone()));
+        props.insert("name".into(), Value::from(display(&vp)));
         props.insert("path".into(), Value::from(vp.clone()));
         if n.title != n.stem {
             props.insert("title".into(), Value::from(n.title.clone()));
@@ -799,7 +820,7 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
                 } else {
                     at
                 },
-                terms: vec![n.stem.clone()],
+                terms: vec![display(&vp)],
             });
         }
     }
@@ -832,7 +853,7 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
                         None => {
                             let id = stable_entity_id(NOTE_TYPE, &p);
                             ids.insert(p.to_lowercase(), id.clone());
-                            entities.push(stub(&id, &stem_of(&p), Some(&p), &n.path, link));
+                            entities.push(stub(&id, &display(&p), Some(&p), &n.path, link));
                             id
                         }
                     },
@@ -1020,6 +1041,7 @@ fn note_schema(links: bool) -> OntologySchema {
 pub fn take_vault<B: AsRef<[u8]>>(
     entries: &mut Vec<(String, B)>,
     prefix: Option<&str>,
+    aom_names: bool,
 ) -> Option<LocatedInput> {
     let md: Vec<usize> = entries
         .iter()
@@ -1067,7 +1089,129 @@ pub fn take_vault<B: AsRef<[u8]>>(
         prefix_locators: true,
         original: None,
         vault_path: None,
+        aom_names,
     }))
+}
+
+/// The source title a note gets when `--title` is not set: frontmatter `title`, else the stem.
+pub fn note_title(path: &str, text: &str) -> String {
+    parse_note(path, text, &mut Vec::new()).title
+}
+
+/// Names for notes that share a file stem. The note [`Resolver::best`] picks (the one
+/// `[[Name]]` opens) keeps the stem. Each other note is its vault path without the extension.
+pub fn unique_note_names(paths: &[String]) -> HashMap<String, String> {
+    let mut by_stem: HashMap<String, Vec<&str>> = HashMap::new();
+    for p in paths {
+        by_stem
+            .entry(stem_of(p).to_lowercase())
+            .or_default()
+            .push(p.as_str());
+    }
+    let mut out = HashMap::new();
+    for group in by_stem.values() {
+        if group.len() == 1 {
+            out.insert(group[0].to_string(), stem_of(group[0]));
+            continue;
+        }
+        let owned: Vec<String> = group.iter().copied().map(str::to_string).collect();
+        let best = Resolver::best(owned.iter());
+        for p in group {
+            let name = if best.as_deref() == Some(*p) {
+                stem_of(p)
+            } else {
+                strip_ext(p).to_string()
+            };
+            out.insert((*p).to_string(), name);
+        }
+    }
+    out
+}
+
+/// The path a prefixed passage locator cites (`Archive/Meeting.md, line 1`).
+fn passage_note_path(locator: &str) -> Option<&str> {
+    let (path, rest) = locator.split_once(", ")?;
+    (rest.starts_with("line ") || rest.starts_with("lines ")).then_some(path)
+}
+
+/// Rewrites `Note` names in one IR when several notes share a stem. A single note keeps
+/// the name it already has, so a vault-wide name (`Archive/Meeting`) is not shortened
+/// back to `Meeting` when that note is extracted alone. Passage `terms` follow the
+/// locator's path. Entity ids and `path` stay as they are. Other output formats do not
+/// call this.
+pub fn disambiguate_aom_note_names(ir: &mut crate::ir::OntologyIR) {
+    let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+    for (i, ent) in ir.entities.iter().enumerate() {
+        if ent.entity_type != NOTE_TYPE {
+            continue;
+        }
+        let Some(path) = ent.properties.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        groups
+            .entry(stem_of(path).to_lowercase())
+            .or_default()
+            .push(i);
+    }
+    let mut renamed: HashMap<String, (String, String)> = HashMap::new();
+    for idxs in groups.values() {
+        if idxs.len() < 2 {
+            continue;
+        }
+        let paths: Vec<String> = idxs
+            .iter()
+            .filter_map(|&i| {
+                ir.entities[i]
+                    .properties
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        let names = unique_note_names(&paths);
+        for &i in idxs {
+            let ent = &mut ir.entities[i];
+            let Some(path) = ent
+                .properties
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            let Some(new_name) = names.get(&path).cloned() else {
+                continue;
+            };
+            let old = ent
+                .properties
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if old != new_name {
+                ent.properties
+                    .insert("name".into(), Value::from(new_name.clone()));
+            }
+            renamed.insert(path, (old, new_name));
+        }
+    }
+    if renamed.is_empty() {
+        return;
+    }
+    for passage in &mut ir.passages {
+        let Some(path) = passage_note_path(&passage.locator) else {
+            continue;
+        };
+        let Some((old, new_name)) = renamed.get(path) else {
+            continue;
+        };
+        let stem = stem_of(path);
+        for term in &mut passage.terms {
+            if term == old || term == &stem {
+                *term = new_name.clone();
+            }
+        }
+    }
 }
 
 #[cfg(test)]

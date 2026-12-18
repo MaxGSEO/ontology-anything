@@ -823,6 +823,10 @@ pub(crate) fn write(
     opts: AomSerializeOptions,
     out: &mut dyn std::io::Write,
 ) -> std::io::Result<()> {
+    // Names that share a file stem are qualified here, including a ZIP or a `--merge`
+    // whose notes were read as a property graph (that format keeps the file stem).
+    #[cfg(feature = "documents")]
+    crate::preprocess::obsidian::disambiguate_aom_note_names(&mut ir);
     // Every type that has records needs a `define_entity`, and every record key a
     // column (see [`store_names`]).
     let mut seen_props: BTreeMap<&str, BTreeMap<&str, Vec<&Value>>> = BTreeMap::new();

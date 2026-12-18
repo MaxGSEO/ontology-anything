@@ -459,20 +459,27 @@ impl OntologyEngine {
         } else {
             strategy.name().to_string()
         };
-        let cache_key = ContentCache::compute_key(
-            &content_hash,
-            &schema_hash,
-            options.schema_mode,
-            &strategy_key,
-            &provider_key,
-            &model_key,
-            options.output_format,
-            &request_key,
-        );
+        // `ir_out` wants the prepared IR. A cache hit is only the output bytes, and a
+        // property graph has no passages, so that run skips the cache.
+        let capturing = options.ir_out.is_some();
+        let cache_key = if capturing {
+            String::new()
+        } else {
+            ContentCache::compute_key(
+                &content_hash,
+                &schema_hash,
+                options.schema_mode,
+                &strategy_key,
+                &provider_key,
+                &model_key,
+                options.output_format,
+                &request_key,
+            )
+        };
 
         // A loss report is kept beside the result under its own key, so asking for one
         // changes neither the cached bytes nor their key; without it the run is redone.
-        let cached_report = if options.loss_report {
+        let cached_report = if !capturing && options.loss_report {
             self.cache.get(&loss_report_key(&cache_key))
         } else {
             None
@@ -480,7 +487,7 @@ impl OntologyEngine {
         if let Some(cached) = self
             .cache
             .get(&cache_key)
-            .filter(|_| !options.loss_report || cached_report.is_some())
+            .filter(|_| !capturing && (!options.loss_report || cached_report.is_some()))
         {
             self.metrics.record_cache_hit();
             if cached_report.is_some() {
@@ -530,6 +537,8 @@ impl OntologyEngine {
         cfg_pre.reject_damaged = options.reject_damaged;
         cfg_pre.vault = vault;
         cfg_pre.encoding = forced_encoding;
+        cfg_pre.aom_note_names =
+            options.output_format == crate::schema::OutputFormat::AutoOntologyMcp;
         let ct_owned = content_type.clone();
         let name_owned = filename.clone();
         let parts = tokio::task::spawn_blocking(move || match data {
@@ -1591,6 +1600,11 @@ fn finish_with_lineage(
     stages: &Stages,
 ) -> Result<Finished> {
     let mut ir = prepare(ir, options);
+    if let Some(slot) = &options.ir_out {
+        if let Ok(mut guard) = slot.lock() {
+            *guard = Some(ir.clone());
+        }
+    }
     ir.meta.elapsed_ms = ms_since(stages.started);
     let elapsed_ms = ir.meta.elapsed_ms;
     // The report reads the IR as it is written, so a copy is kept only when asked for.

@@ -526,6 +526,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         entity_typing: Some(EntityTypingOptions {
             batch_size: Some(7),
         }),
+        ir_out: None,
     };
     let ExtractionOptions {
         schema_mode,
@@ -561,6 +562,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         encoding,
         vault,
         entity_typing,
+        ir_out,
     } = all;
     macro_rules! one {
         ($field:ident) => {
@@ -601,6 +603,7 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
         one!(encoding),
         one!(vault),
         one!(entity_typing),
+        one!(ir_out),
     ]
 }
 
@@ -608,13 +611,16 @@ fn every_option_changed() -> Vec<(&'static str, ExtractionOptions)> {
 fn cache_digest_changes_with_every_option_that_reaches_the_output() {
     // Keyed by the engine from what they resolve to (schema hash, provider and model,
     // strategy, verifier, vault digest), or never part of the cached result.
-    const KEYED_ELSEWHERE: [&str; 6] = [
+    const KEYED_ELSEWHERE: [&str; 7] = [
         "extraction_strategy",
         "provider",
         "ontology_schema",
         "verifier",
         "loss_report",
         "vault",
+        // Set only by `--merge` to recover passages. It is not serialized, and a run
+        // that sets it does not read or write the result cache.
+        "ir_out",
     ];
     let base = ExtractionOptions::for_request().cache_digest();
     assert_eq!(

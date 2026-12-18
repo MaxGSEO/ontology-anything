@@ -539,6 +539,11 @@ pub struct ExtractionOptions {
     /// [`crate::pipeline::entity_typing`]). Needs `ontology_schema`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entity_typing: Option<EntityTypingOptions>,
+    /// When set, [`crate::api`] stores the prepared IR here and skips the result
+    /// cache. `--merge` uses that IR to put passages back after the property-graph
+    /// round trip, which does not write them. Never read from a request.
+    #[serde(skip)]
+    pub ir_out: Option<std::sync::Arc<std::sync::Mutex<Option<crate::ir::OntologyIR>>>>,
 }
 
 /// Options of the entity-typing path.
@@ -586,6 +591,7 @@ impl Default for ExtractionOptions {
             encoding: None,
             vault: None,
             entity_typing: None,
+            ir_out: None,
         }
     }
 }
@@ -702,6 +708,7 @@ impl ExtractionOptions {
             encoding: _,
             vault: _,
             entity_typing: _,
+            ir_out: _,
         } = self;
         const KEYED_ELSEWHERE: [&str; 5] = [
             "ontology_schema",

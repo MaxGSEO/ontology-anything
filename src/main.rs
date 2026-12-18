@@ -218,13 +218,18 @@ struct ExtractArgs {
     /// decides, and `meta.source_encoding` says which encoding was used
     #[arg(long, value_name = "LABEL")]
     encoding: Option<String>,
-    /// Source title (used by auto_ontology_mcp)
+    /// Source title (used by auto_ontology_mcp). On a folder without `--merge`, each
+    /// file is titled `TITLE: <path relative to the folder>`
     #[arg(long)]
     title: Option<String>,
     /// Source author (used by auto_ontology_mcp)
     #[arg(long)]
     author: Option<String>,
-    /// Source URI or URL (used by auto_ontology_mcp for revision deduplication)
+    /// Source URI or URL (used by auto_ontology_mcp for revision deduplication). On a
+    /// folder without `--merge`, each file's URI is `URI` plus its path relative to the
+    /// folder, with each segment percent-encoded. A trailing slash on `URI` is not
+    /// doubled, and a query or fragment stays after the path. A title that still matches
+    /// another file's is rewritten, because auto-ontology-mcp also matches a new URI by title
     #[arg(long, value_name = "URI")]
     source_uri: Option<String>,
     /// Your Obsidian vault. A note inside it is written with its path in the vault as
@@ -1301,6 +1306,191 @@ fn log_neo4j_import(dir: &Path) {
     eprintln!("Import into Neo4j with:\n  {command}");
 }
 
+/// One file of a folder extract, before its source is made distinct.
+struct FolderInput {
+    rel: String,
+    /// The title the file would get with no `--title` and no collision rule.
+    default_title: String,
+    /// A vault note with `source.original`: the path already tells it apart.
+    keeps_title: bool,
+}
+
+/// The source written for one file of a folder extract.
+struct FolderSource {
+    uri: Option<String>,
+    /// Set on the file when it differs from [`FolderInput::default_title`], or when
+    /// `--title` was passed.
+    title: Option<String>,
+    distinguished: bool,
+}
+
+fn encode_uri_segment(seg: &str) -> String {
+    let mut out = String::new();
+    for b in seg.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// `BASE/<relative path>`. A trailing slash on `BASE` is not doubled. Each segment
+/// percent-encodes every byte that is not an unreserved character. A query or fragment
+/// on `BASE` stays after the path.
+fn folder_source_uri(base: &str, rel: &str) -> String {
+    let (before_hash, fragment) = match base.split_once('#') {
+        Some((path, fragment)) => (path, Some(fragment)),
+        None => (base, None),
+    };
+    let (path_base, query) = match before_hash.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (before_hash, None),
+    };
+    let mut path = path_base.trim_end_matches('/').to_string();
+    for seg in rel.split('/') {
+        if seg.is_empty() {
+            continue;
+        }
+        path.push('/');
+        path.push_str(&encode_uri_segment(seg));
+    }
+    if let Some(query) = query {
+        path.push('?');
+        path.push_str(query);
+    }
+    if let Some(fragment) = fragment {
+        path.push('#');
+        path.push_str(fragment);
+    }
+    path
+}
+
+fn title_groups(inputs: &[FolderInput], titles: &[String], honor_keeps: bool) -> Vec<Vec<usize>> {
+    let mut groups: std::collections::BTreeMap<String, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (i, input) in inputs.iter().enumerate() {
+        if honor_keeps && input.keeps_title {
+            continue;
+        }
+        groups.entry(titles[i].to_lowercase()).or_default().push(i);
+    }
+    groups.into_values().filter(|g| g.len() > 1).collect()
+}
+
+/// Files that still share a lowercase title take a title whose lowercase form differs.
+/// The shortest path keeps its title, the same choice as Obsidian's `[[Name]]`.
+fn break_title_ties(inputs: &[FolderInput], titles: &mut [String], honor_keeps: bool) {
+    for _ in 0..4 {
+        let groups = title_groups(inputs, titles, honor_keeps);
+        if groups.is_empty() {
+            break;
+        }
+        for group in groups {
+            let mut order = group;
+            order.sort_by(|&a, &b| {
+                let (ra, rb) = (&inputs[a].rel, &inputs[b].rel);
+                (ra.matches('/').count(), ra.len(), ra.as_str()).cmp(&(
+                    rb.matches('/').count(),
+                    rb.len(),
+                    rb.as_str(),
+                ))
+            });
+            for (n, i) in order.into_iter().enumerate().skip(1) {
+                titles[i] = format!("{} ({})", inputs[i].rel, n + 1);
+            }
+        }
+    }
+}
+
+fn assign_folder_sources(
+    inputs: &[FolderInput],
+    base_uri: Option<&str>,
+    title_flag: Option<&str>,
+) -> Vec<FolderSource> {
+    let mut titles: Vec<String> = inputs
+        .iter()
+        .map(|input| match title_flag {
+            Some(title) => format!("{title}: {}", input.rel),
+            None => input.default_title.clone(),
+        })
+        .collect();
+    // A new `--source-uri` does not stop auto-ontology-mcp from matching `lower(title)`
+    // (`_find_source` uses the URI only when that URI is already stored). Colliding
+    // titles are rewritten in that case too. `--title` already names each file.
+    if title_flag.is_none() {
+        for group in title_groups(inputs, &titles, true) {
+            for i in group {
+                if inputs[i].rel.contains('/') {
+                    titles[i] = inputs[i].rel.clone();
+                }
+            }
+        }
+        break_title_ties(inputs, &mut titles, true);
+    } else {
+        break_title_ties(inputs, &mut titles, false);
+    }
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(i, input)| {
+            let uri = base_uri.map(|base| folder_source_uri(base, &input.rel));
+            let title = (title_flag.is_some() || titles[i] != input.default_title)
+                .then(|| titles[i].clone());
+            let distinguished = uri.is_some() || title.is_some();
+            FolderSource {
+                uri,
+                title,
+                distinguished,
+            }
+        })
+        .collect()
+}
+
+fn apply_folder_source(options: &mut ExtractionOptions, source: &FolderSource) {
+    if let Some(uri) = &source.uri {
+        options.source_uri = Some(uri.clone());
+    }
+    if let Some(title) = &source.title {
+        options.source_title = Some(title.clone());
+    }
+}
+
+#[cfg(feature = "documents")]
+fn note_default_title(path: &Path, rel: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(ontology_engine::preprocess::obsidian::note_title(
+        rel, &text,
+    ))
+}
+
+#[cfg(not(feature = "documents"))]
+fn note_default_title(_path: &Path, _rel: &str) -> Option<String> {
+    None
+}
+
+/// Passages the property-graph round trip dropped, captured from the prepared IR.
+fn take_captured_passages(options: &ExtractionOptions) -> Vec<ontology_engine::ir::Passage> {
+    options
+        .ir_out
+        .as_ref()
+        .and_then(|slot| slot.lock().ok())
+        .and_then(|mut guard| guard.take())
+        .map(|ir| ir.passages)
+        .unwrap_or_default()
+}
+
+fn restore_captured_passages(
+    ir: &mut ontology_engine::ir::OntologyIR,
+    options: &ExtractionOptions,
+) {
+    let passages = take_captured_passages(options);
+    if !passages.is_empty() {
+        ir.passages = passages;
+    }
+}
+
 /// Folder input: every supported file, one JSON object per line
 /// (`{"file": ..., "ontology": ...}` or `{"file": ..., "error": ...}`), in path order.
 /// Skips hidden files and unsupported types with a log line. Fails only when no file
@@ -1314,6 +1504,58 @@ async fn extract_dir(
     let mut files = cli::walk_inputs(&args.file)?;
     let layers = cli::take_layer_bundles(&args.file, &mut files);
     let notes = NoteFolder::of(&args.file, &files, vault_root);
+    let mut planned: Vec<FolderInput> = Vec::new();
+    for (rel, _) in &layers {
+        planned.push(FolderInput {
+            rel: rel.clone(),
+            default_title: rel.clone(),
+            keeps_title: false,
+        });
+    }
+    for (path, ct) in &files {
+        if ct.is_none() {
+            continue;
+        }
+        let rel = path
+            .strip_prefix(&args.file)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let in_notes = notes.as_ref().and_then(|n| n.context(path)).is_some();
+        let keeps_title = notes
+            .as_ref()
+            .and_then(|n| n.context(path))
+            .is_some_and(|c| c.original);
+        let file_name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| rel.clone());
+        let default_title = if in_notes {
+            note_default_title(path, &rel).unwrap_or(file_name)
+        } else {
+            file_name
+        };
+        planned.push(FolderInput {
+            rel,
+            default_title,
+            keeps_title,
+        });
+    }
+    let assigned =
+        assign_folder_sources(&planned, args.source_uri.as_deref(), args.title.as_deref());
+    let distinguished = assigned.iter().filter(|s| s.distinguished).count();
+    if distinguished > 0 {
+        info!(
+            files = distinguished,
+            "folder extract: distinguished the source of {distinguished} {}",
+            if distinguished == 1 { "file" } else { "files" }
+        );
+    }
+    let mut source_of: std::collections::HashMap<&str, &FolderSource> =
+        std::collections::HashMap::new();
+    for (input, source) in planned.iter().zip(&assigned) {
+        source_of.insert(input.rel.as_str(), source);
+    }
     let mut out: Box<dyn Write> = match &args.output {
         Some(path) => Box::new(std::io::BufWriter::new(
             std::fs::File::create(path)
@@ -1328,7 +1570,11 @@ async fn extract_dir(
         options.schema_mode == SchemaMode::Auto && options.ontology_schema.is_none();
     // Shapefile layers first, each read as one input and written as one line.
     for (rel, layer) in layers {
-        match extract_layer(engine, layer, rel.clone(), options.clone(), None).await {
+        let mut layer_options = options.clone();
+        if let Some(source) = source_of.get(rel.as_str()) {
+            apply_folder_source(&mut layer_options, source);
+        }
+        match extract_layer(engine, layer, rel.clone(), layer_options, None).await {
             Ok(mut res) => {
                 print_loss_report(&mut res, Some(&rel));
                 ok += 1;
@@ -1365,6 +1611,9 @@ async fn extract_dir(
         };
         let content_type = args.content_type.clone().unwrap_or_else(|| ct.to_string());
         let mut file_options = options.clone();
+        if let Some(source) = source_of.get(rel.as_str()) {
+            apply_folder_source(&mut file_options, source);
+        }
         file_options.vault = notes.as_ref().and_then(|n| n.context(&path));
         let line = match std::fs::read(&path) {
             Err(e) => Err(format!("cannot read {rel}: {e}")),
@@ -1784,6 +2033,9 @@ async fn extract_dir_merged(
             }
         }
     }
+    // The property-graph bytes parsed below do not carry passages. Each extract stores
+    // the prepared IR here so those passages can be put back.
+    options.ir_out = Some(std::sync::Arc::new(std::sync::Mutex::new(None)));
     let target_format = options.output_format;
     let base_iri = options.base_iri.clone();
     let aom_options = ontology_engine::serializer::auto_ontology_mcp::AomSerializeOptions {
@@ -1858,7 +2110,8 @@ async fn extract_dir_merged(
                     ))
                 });
             match res {
-                Ok((res, ir)) => {
+                Ok((res, mut ir)) => {
+                    restore_captured_passages(&mut ir, &options);
                     info!(
                         files = n,
                         entities = ir.entities.len(),
@@ -1882,6 +2135,7 @@ async fn extract_dir_merged(
                 }
                 Err(e) => {
                     // Read one by one instead: each file still gets its facts.
+                    let _ = take_captured_passages(&options);
                     warn!(files = n, error = %e, "table files could not be read together; each read on its own");
                     notes.push(not_joined(n, &e));
                     files.splice(0..0, paths);
@@ -1901,15 +2155,20 @@ async fn extract_dir_merged(
                     .map_err(|e| e.to_string())
             });
         match res {
-            Ok(ir) => {
+            Ok(mut ir) => {
+                restore_captured_passages(&mut ir, &options);
                 info!(layer = %rel, files = n, entities = ir.entities.len(), "layer of the folder read");
                 ok += 1;
                 irs.push(ir);
             }
             Err(e) => {
+                let dropped = take_captured_passages(&options);
                 failed += 1;
                 warn!(layer = %rel, error = %e, "layer failed");
                 warnings.push(format!("{rel}: not extracted ({e})"));
+                if !dropped.is_empty() {
+                    warnings.push(format!("{rel}: {} passage(s) not carried", dropped.len()));
+                }
             }
         }
     }
@@ -1929,20 +2188,29 @@ async fn extract_dir_merged(
                         .map_err(|e| e.to_string())
                 });
             match res {
-                Ok(ir) => {
+                Ok(mut ir) => {
+                    restore_captured_passages(&mut ir, &options);
                     info!(
                         notes = n,
                         entities = ir.entities.len(),
                         relations = ir.relations.len(),
+                        passages = ir.passages.len(),
                         "notes of the folder read together"
                     );
                     ok += n;
                     irs.push(ir);
                 }
                 Err(e) => {
+                    let dropped = take_captured_passages(&options);
                     failed += n;
                     warn!(notes = n, error = %e, "notes of the folder could not be read");
                     warnings.push(format!("{n} notes not extracted ({e})"));
+                    if !dropped.is_empty() {
+                        warnings.push(format!(
+                            "{} passage(s) from {n} notes not carried",
+                            dropped.len()
+                        ));
+                    }
                 }
             }
         }
@@ -2009,21 +2277,31 @@ async fn extract_dir_merged(
                 }
                 match serde_json::from_slice::<ontology_engine::ir::OntologyIR>(&res.bytes) {
                     Ok(mut ir) => {
+                        restore_captured_passages(&mut ir, &options);
                         ok += 1;
                         stamp_relative_file(&mut ir, &rel);
                         irs.push(ir);
                     }
                     Err(e) => {
+                        let dropped = take_captured_passages(&options);
                         failed += 1;
                         warn!(file = %rel, error = %e, "file result could not be parsed as IR");
                         warnings.push(format!("{rel}: {e}"));
+                        if !dropped.is_empty() {
+                            warnings
+                                .push(format!("{rel}: {} passage(s) not carried", dropped.len()));
+                        }
                     }
                 }
             }
             Err(e) => {
+                let dropped = take_captured_passages(&options);
                 failed += 1;
                 warn!(file = %rel, error = %e, "file failed");
                 warnings.push(format!("{rel}: not extracted ({e})"));
+                if !dropped.is_empty() {
+                    warnings.push(format!("{rel}: {} passage(s) not carried", dropped.len()));
+                }
             }
         }
     }

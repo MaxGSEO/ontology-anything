@@ -210,6 +210,11 @@ pub struct PreprocessingConfig {
     /// say (`--encoding`, `options.encoding`). Set per request, never from a file.
     #[serde(skip)]
     pub encoding: Option<&'static oa_charset::Encoding>,
+    /// `auto_ontology_mcp` only: notes that share a file name are named apart
+    /// (`Meeting` and `Archive/Meeting`). Other formats keep the file stem. Set per
+    /// request, never from a file.
+    #[serde(skip)]
+    pub aom_note_names: bool,
 }
 
 /// Where a Markdown note sits in an Obsidian vault (or a folder of notes read one by
@@ -254,6 +259,7 @@ impl Default for PreprocessingConfig {
             reject_damaged: false,
             vault: None,
             encoding: None,
+            aom_note_names: false,
         }
     }
 }
