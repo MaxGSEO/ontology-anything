@@ -76,7 +76,8 @@ cmd_promote() {
 next_version: $candidate is the default. Bench record rewritten:
   docs/open-benchmark.json
 Now update by hand, then run 'scripts/next_version.sh verify':
-  - README.md: strategy count in the header table, Swap anything table, the curl example and Benchmarks summary
+  - README.md: strategy count in the header table, Swap anything table, the curl example, the scores at the top and Benchmarks summary
+  - scripts/render_benchmark_chart.py: redraws the README chart from docs/open-benchmark.json
   - docs/how-it-works.md, docs/benchmarks.md (public benchmark table), examples in docs/
   - docs/benchmark-results.md section 0-open
   - skills/ontology-anything/SKILL.md

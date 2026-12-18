@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-labelledby="title desc">
+<title id="title">grounded_v17 against map_reduce_v1 on public benchmarks</title>
+<desc id="desc">Re-DocRED entity F1 0.889 against 0.711; KLUE-NER entity F1 0.880 against 0.696; CrossRE entity F1 0.895 against 0.748; RED-FM entity F1 0.736 against 0.676; Re-DocRED relation F1 0.620 against 0.256; CrossRE relation F1 0.586 against 0.303; RED-FM relation F1 0.386 against 0.198. Unsupported facts: 0 of 2,757 against 247 of 2,448.</desc>
+<rect x="0.5" y="0.5" width="1199" height="419" rx="20" fill="#FFFFFF" stroke="#D0D7DE"/>
+<text x="32" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="24" fill="#1F2328" font-weight="700" text-anchor="start">200 human-annotated public documents, 7 languages</text>
+<rect x="32" y="76" width="12" height="12" rx="3" fill="#C2410C"/>
+<text x="52" y="87" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="400" text-anchor="start">Ontology Anything (grounded_v17)</text>
+<rect x="340" y="76" width="12" height="12" rx="3" fill="#8C959F"/>
+<text x="360" y="87" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="400" text-anchor="start">Plain chunk-and-merge (map_reduce_v1)</text>
+<text x="32" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#1F2328" font-weight="700" text-anchor="start">Entity F1</text>
+<text x="32" y="182" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">Re-DocRED</text>
+<text x="32" y="201" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">English</text>
+<path d="M130 168h244.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-244.8z" fill="#C2410C"/>
+<text x="386.8" y="182" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.889</text>
+<path d="M130 188h195.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-195.1z" fill="#8C959F"/>
+<text x="337.1" y="202" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.711</text>
+<text x="32" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">KLUE-NER</text>
+<text x="32" y="257" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">Korean</text>
+<path d="M130 224h242.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-242.5z" fill="#C2410C"/>
+<text x="384.5" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.880</text>
+<path d="M130 244h191.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-191.0z" fill="#8C959F"/>
+<text x="333.0" y="258" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.696</text>
+<text x="32" y="294" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">CrossRE</text>
+<text x="32" y="313" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">English</text>
+<path d="M130 280h246.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-246.5z" fill="#C2410C"/>
+<text x="388.5" y="294" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.895</text>
+<path d="M130 300h205.4a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-205.4z" fill="#8C959F"/>
+<text x="347.4" y="314" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.748</text>
+<text x="32" y="350" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">RED-FM</text>
+<text x="32" y="369" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">5 languages</text>
+<path d="M130 336h202.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-202.1z" fill="#C2410C"/>
+<text x="344.1" y="350" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.736</text>
+<path d="M130 356h185.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-185.1z" fill="#8C959F"/>
+<text x="327.1" y="370" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.676</text>
+<line x1="130" y1="162" x2="130" y2="382" stroke="#D0D7DE"/>
+<text x="492" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#1F2328" font-weight="700" text-anchor="start">Relation F1</text>
+<text x="492" y="182" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">Re-DocRED</text>
+<text x="492" y="201" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">English</text>
+<path d="M590 168h169.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-169.7z" fill="#C2410C"/>
+<text x="771.7" y="182" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.620</text>
+<path d="M590 188h67.7a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-67.7z" fill="#8C959F"/>
+<text x="669.7" y="202" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.256</text>
+<text x="492" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">CrossRE</text>
+<text x="492" y="257" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">English</text>
+<path d="M590 224h160.1a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-160.1z" fill="#C2410C"/>
+<text x="762.1" y="238" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.586</text>
+<path d="M590 244h80.8a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-80.8z" fill="#8C959F"/>
+<text x="682.8" y="258" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.303</text>
+<text x="492" y="294" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1F2328" font-weight="600" text-anchor="start">RED-FM</text>
+<text x="492" y="313" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">5 languages</text>
+<path d="M590 280h104.0a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-104.0z" fill="#C2410C"/>
+<text x="706.0" y="294" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#1F2328" font-weight="700" text-anchor="start">0.386</text>
+<path d="M590 300h51.5a4 4 0 0 1 4 4v10a4 4 0 0 1 -4 4h-51.5z" fill="#8C959F"/>
+<text x="653.5" y="314" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#59636E" font-weight="400" text-anchor="start">0.198</text>
+<line x1="590" y1="162" x2="590" y2="326" stroke="#D0D7DE"/>
+<text x="924" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#1F2328" font-weight="700" text-anchor="start">Unsupported facts</text>
+<text x="924" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="64" fill="#1F2328" font-weight="700" text-anchor="start">0</text>
+<text x="972" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="20" fill="#1F2328" font-weight="400" text-anchor="start">of 2,757</text>
+<text x="924" y="246" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#59636E" font-weight="400" text-anchor="start">Ontology Anything</text>
+<text x="924" y="318" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="40" fill="#59636E" font-weight="700" text-anchor="start">247</text>
+<text x="1004" y="318" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="20" fill="#59636E" font-weight="400" text-anchor="start">of 2,448 (10.09%)</text>
+<text x="924" y="346" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#59636E" font-weight="400" text-anchor="start">Plain chunk-and-merge</text>
+<text x="32" y="406" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="13" fill="#59636E" font-weight="400" text-anchor="start">Exact name match, higher is better. Cache off, recorded model answers.</text>
+</svg>

@@ -54,7 +54,7 @@ Every version above was developed while its test scores were visible, so those s
 
 - The gains from v14 to v17 shrink from 3.9 points of mean F1 on test to 0.6 held out, and `grounded_v17` is not better than `grounded_v16` held out (`0.644` vs `0.646`). On the dev split it would not have passed today's gate either: CrossRE entity F1 `0.889` → `0.888`, every other metric up.
 - RED-FM relations stay weak: F1 `0.110` held out (`0.386` on test).
-- With a schema of your own (the schema-driven path below), relation F1 is `0.25`–`0.30` against `0.602` on the tuned benchmark schema, and `0.5`–`1.6%` of output facts are unsupported. Under the `inverted` schema it keeps 88.9% of the canonical relation F1, below the 90% gate. Relations whose two ends sit in different sentences are mostly held rather than guessed.
+- With a schema of your own (the schema-driven path below), relation F1 is `0.27`–`0.31` against `0.602` on the tuned benchmark schema, and `0.6`–`1.8%` of output facts are unsupported. The `inverted` schema is the weakest and keeps 90.2% of the canonical relation F1, just above the 90% gate. Relations whose two ends sit in different sentences are mostly held rather than guessed.
 
 ## Your Schema, Five Domains (self-authored gold)
 
@@ -149,19 +149,19 @@ scripts/ontologybench/run_t1.sh                                              # r
 
 ## Runtime, Scale & Stress Microbenchmarks (10 Suites)
 
-`cargo run --release --bin ontology_bench -- --check` on Apple M5 Max (offline deterministic provider, `simulated_ai_ms=5ms`):
+`cargo run --release --bin ontology_bench -- --check` on Apple M5 Max (offline deterministic provider, `simulated_ai_ms=5ms`), best of 20 runs on 2026-12-18:
 
 | Suite | Result |
 |---|---|
-| **1 · Multimodal E2E & BLAKE3 Cache** | **100%** warm hit rate (70/70), **0** warm AI calls, up to **1,109×** faster (`89.45 ms` → `0.081 ms` on video) |
-| **2 · Preprocessing (CPU-only)** | text `0.013 ms` (409 MB/s) · 1080p PNG `40.69 ms` · 3 s WAV `0.003 ms` · 3 s MP4 `65.77 ms` |
-| **3 · Entity Resolution & Validation (50 → 5,000)** | 500 entities in **`9.51 ms`** · **5,000 entities** in **`22.61 ms`** (**99.0%** dedup, `0.011 ms` validate, **0** violations) |
-| **4 · Concurrency & Backpressure** | 24 concurrent vs. limit 8: **8** OK, **16** `429`, **0** errors · **977.9 req/s** · p95 `24.42 ms` |
-| **5 · Deterministic Parsers & Verifier** | CSV **2.14M rows/s** · Markdown **1.68M rows/s** · JSONL **560K rows/s** · YAML **303K rows/s** · Evidence Verifier **1.87M checks/s** |
-| **6 · Incremental Chunk Cache & SimHash** | 10-chunk doc (1 chunk edited): 10 → **1** AI call (**10.1×** faster) · SimHash **287K ops/s** |
-| **7 · Multi-Format Serialization (500 ents)** | `property_graph` `0.214 ms` (4,664 ops/s) · `json_ld` `0.272 ms` (3,676 ops/s) · `auto_ontology_mcp` `0.234 ms` (4,281 ops/s) |
-| **8 · Symbolic Fast Path & Injection Filter** | 2,000 EN/KO sentences in `20.02 ms` (**99.9K sents/s**) · **100%** covered · **400** injections blocked |
-| **9 · Extended Structured Parsers** | XML **2.03M rows/s** · HTML tables **2.92M rows/s** · TOML **2.65M rows/s** · streaming CSV **4.68M rows/s** |
-| **10 · 10,000-Entity Graph & Streaming Heap** | 10,000 entities → 52 merged in `34.17 ms` · 1,000-row CSV peak heap `2,853 KiB` (v2) → **`1,757 KiB`** (v3, **1.62×** smaller) |
+| **1 · Multimodal E2E & BLAKE3 Cache** | **100%** warm hit rate (70/70), **0** warm AI calls, **657×** faster on video (`42.70 ms` → `0.065 ms`) |
+| **2 · Preprocessing (CPU-only)** | text `0.034 ms` (156 MB/s) · 1080p PNG `33.71 ms` · 3 s WAV `0.013 ms` · 3 s MP4 `37.21 ms` |
+| **3 · Entity Resolution & Validation (50 → 5,000)** | 500 entities in **`7.76 ms`** · **5,000 entities** in **`27.74 ms`** (**99.0%** dedup, `0.033 ms` validate, **0** violations) |
+| **4 · Concurrency & Backpressure** | 24 concurrent vs. limit 8: **8** OK, **16** `429`, **0** errors · **682.9 req/s** · p95 `34.94 ms` |
+| **5 · Deterministic Parsers & Verifier** | CSV **2.57M rows/s** · Markdown **1.40M rows/s** · JSONL **544K rows/s** · YAML **296K rows/s** · Evidence Verifier **2.18M checks/s** |
+| **6 · Incremental Chunk Cache & SimHash** | 10-chunk doc (1 chunk edited): 10 → **1** AI call (median **10.3×** faster) · SimHash **231K ops/s** |
+| **7 · Multi-Format Serialization (500 ents)** | `property_graph` `0.230 ms` (4,351 ops/s) · `json_ld` `1.079 ms` (927 ops/s) · `auto_ontology_mcp` `0.473 ms` (2,114 ops/s) |
+| **8 · Symbolic Fast Path & Injection Filter** | 2,000 EN/KO sentences in `27.38 ms` (**73.1K sents/s**) · **100%** covered · **400** injections blocked |
+| **9 · Extended Structured Parsers** | XML **1.40M rows/s** · HTML tables **2.27M rows/s** · TOML **1.61M rows/s** · streaming CSV **7.48M rows/s** |
+| **10 · 10,000-Entity Graph & Streaming Heap** | 10,000 entities → 52 merged in `50.73 ms` · 1,000-row CSV peak heap `3,866 KiB` (v2) → **`2,214 KiB`** (v3, **1.75×** smaller) |
 
-Full per-modality breakdown, scale tables, and methodology: [docs/benchmark-results.md](benchmark-results.md) · Sample guide: [docs/benchmark.md](benchmark.md)
+Per-modality breakdown, scale tables and methodology, with the numbers of 2026-12-06: [docs/benchmark-results.md](benchmark-results.md) · Sample guide: [docs/benchmark.md](benchmark.md)

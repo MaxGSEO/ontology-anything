@@ -74,6 +74,12 @@ def check_hero() -> bool:
     if "auto-ontology-mcp" in hero or "auto--ontology--mcp" in hero:
         print("[readme-order] hero (before first section) still promotes auto-ontology-mcp")
         return False
+    # The swap table, then the benchmark numbers, both above the badges (OA-267, OA-272).
+    marks = ["| 1 · Input | 2 · Algorithm | 3 · Output format |", "| **0** of ", "](#benchmarks)</sub>", "img.shields.io"]
+    at = [hero.find(m) for m in marks]
+    if -1 in at or at != sorted(at):
+        print(f"[readme-order] hero must show, in order: {marks}; found at {at}")
+        return False
     return True
 
 
@@ -199,7 +205,7 @@ APPEAL = {
     "How It Works": ["how-dark.svg", "zero model calls", "Evidence check"],
     "Swap anything": ["| **Input** |", "| **Algorithm** |", "| **Output format** |", "--strategy", "--verifier", "--model", "-f turtle"],
     "Works with the trilogy": ["trilogy ingest", "--known-entities", "property_graph"],
-    "Benchmarks": ["Contracts", "rows/s", "Known limits", "held-out"],
+    "Benchmarks": ["benchmark-light.svg", "--compare", "Contracts", "rows/s", "Known limits", "held-out"],
 }
 MIN_HIGHLIGHTS = 8
 
@@ -220,11 +226,11 @@ def check_appeal() -> bool:
 
 
 def check_numbers() -> bool:
-    """Every score, price and speed in Highlights and Benchmarks is one docs/benchmarks.md reports."""
+    """Every score, price and speed in the hero, Highlights and Benchmarks is one docs/benchmarks.md reports."""
     source = (ROOT / "docs" / "benchmarks.md").read_text(encoding="utf-8")
     number = r"(?<![\d.,])\d[\d,]*\.?\d*"
     known = set(re.findall(number, source))
-    used = re.findall(number, section("Highlights") + section("Benchmarks"))
+    used = re.findall(number, "\n".join(lines[: lines.index("## " + ORDER[0])]).split("img.shields.io")[0] + section("Highlights") + section("Benchmarks"))
     bad = sorted({n for n in used if ("." in n.rstrip(".") or "," in n.rstrip(",")) and n.rstrip(".,") not in {k.rstrip(".,") for k in known}})
     if bad:
         print(f"[readme-order] numbers docs/benchmarks.md does not report: {bad}")

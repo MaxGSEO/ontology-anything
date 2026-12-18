@@ -37,9 +37,11 @@ step "$current"
 cargo run --locked --quiet -- extract examples/team.csv --offline --schema examples/team.schema.yaml >"$tmp/team.json"
 test -s "$tmp/team.json"
 
-# Benchmark gates: accuracy, efficiency and schema robustness against recorded model answers.
+# Benchmark gates against recorded model answers: accuracy, efficiency, schema robustness, and the
+# public benchmark whose scores the README opens with, its baseline included.
 run cargo run --locked --release --bin ontology_bench -- --accuracy --efficiency --check
 run cargo run --locked --release --bin ontology_bench -- --schema-robustness --check
+run cargo run --locked --release --bin ontology_bench -- --compare --gold datasets/open/manifest.json --cassettes datasets/open/cassettes --check
 
 current=""
 step "all CI checks passed"
