@@ -899,6 +899,68 @@ fn the_result_and_stderr_name_the_contradiction() {
     }
 }
 
+/// A schema whose rules can all be kept gives, byte for byte, what the engine gave before
+/// it looked for contradictions (`438a711d`, run time aside). A contradiction beside the
+/// data adds its key and warning and leaves every fact as it was.
+#[test]
+fn output_without_a_contradiction_is_what_it_was() {
+    let dir = "tests/fixtures/schema_contradictions";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let good = format!("{dir}/staff.schema.yaml");
+    let time = regex::Regex::new(r#"(elapsed_ms"?:? ?"?)\d+"#).unwrap();
+    let run = |input: &str, schema: &str, mode: &str, format: &str| {
+        let input = format!("{dir}/staff.{input}");
+        let out = cli(&[
+            "extract",
+            &input,
+            "--schema",
+            schema,
+            "--offline",
+            "-m",
+            mode,
+            "-f",
+            format,
+        ]);
+        assert!(out.status.success(), "{input} {mode} {format}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        time.replace_all(&text, "${1}0").into_owned()
+    };
+    for case in [
+        "csv.strict.property_graph",
+        "csv.hybrid.property_graph",
+        "graphml.strict.property_graph",
+        "graphml.hybrid.property_graph",
+        "csv.strict.turtle",
+    ] {
+        let parts: Vec<&str> = case.split('.').collect();
+        let file = root.join(dir).join(format!("{case}.expected"));
+        let expected = std::fs::read_to_string(file).unwrap();
+        assert_eq!(run(parts[0], &good, parts[1], parts[2]), expected, "{case}");
+    }
+
+    let text = std::fs::read_to_string(root.join(&good)).unwrap();
+    let bad = text.replace("age: integer}", "age: integer, level: integer}")
+        + "  - {kind: range, target: Person.level, params: {min: 5}}\n"
+        + "  - {kind: range, target: Employee.level, params: {max: 4}}\n";
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("bad.yaml");
+    std::fs::write(&file, bad).unwrap();
+    for input in ["csv", "graphml"] {
+        let doc = |schema: &str| -> Value {
+            serde_json::from_str(&run(input, schema, "strict", "property_graph")).unwrap()
+        };
+        let (before, after) = (doc(&good), doc(file.to_str().unwrap()));
+        for key in ["entities", "relations", "held"] {
+            assert_eq!(before.get(key), after.get(key), "{input} {key}");
+        }
+        assert!(before["meta"].get("schema_contradictions").is_none());
+        let found = &after["meta"]["schema_contradictions"];
+        assert_eq!(found[0]["type"], "Employee", "{found}");
+        assert_eq!(found[0]["property"], "level", "{found}");
+        assert_eq!(found[0]["rules"].as_array().unwrap().len(), 2, "{found}");
+    }
+}
+
 /// No schema this repository ships or tests with is reported, except the ones written to
 /// be contradictory.
 #[test]

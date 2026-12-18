@@ -1,0 +1,12 @@
+# Rules that can all be kept, of every kind the contradiction check compares.
+entity_types:
+  - {name: Person, properties: {name: string, age: integer}}
+  - {name: Employee, subclass_of: Person, keys: [employee_id], properties: {employee_id: {type: string, required: true}}}
+  - {name: Team, keys: [team_id], disjoint_with: [Person], properties: {team_id: string}}
+relation_types:
+  - {name: HAS_TEAM, source: Employee, target: Team, cardinality: many_to_one}
+constraints:
+  - {kind: range, target: Person.age, params: {min: 18}}
+  - {kind: range, target: Employee.age, params: {max: 70}}
+  - {kind: pattern, target: Team.team_id, params: {pattern: "^T[0-9]+$"}}
+  - {kind: relation_count, target: Employee, params: {relation: HAS_TEAM, min: 1, max: 1}}
