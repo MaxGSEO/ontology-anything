@@ -206,13 +206,20 @@ fn each_format_reports_what_it_could_not_read() {
 }
 
 fn extract(schema: &Path) -> (Value, String) {
+    extract_with(schema, Path::new("examples/team.csv"), &[])
+}
+
+fn extract_with(schema: &Path, input: &Path, options: &[&str]) -> (Value, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_ontology-anything"))
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env_remove("OPENROUTER_API_KEY")
         .env_remove("ONTOLOGY_CONFIG")
         .env_remove("ONTOLOGY_DEFAULT_STRATEGY")
         .env_remove("RUST_LOG")
-        .args(["extract", "examples/team.csv", "--offline", "-m", "strict"])
+        .arg("extract")
+        .arg(input)
+        .args(options)
+        .args(["--offline", "-m", "strict"])
         .args(["-f", "property_graph", "--schema"])
         .arg(schema)
         .output()
@@ -2062,5 +2069,54 @@ fn owl_key_and_data_one_of_losses_reach_all_schema_entry_points() {
                 out["meta"]["warnings"]
             );
         }
+    }
+}
+
+#[test]
+fn mol147_export_round_trip() {
+    use serde_json::json;
+
+    let schema = Path::new("tests/fixtures/meta_ontology/mol147/concepts.json");
+    let export: Value = serde_json::from_slice(&std::fs::read(schema).unwrap()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("people.csv");
+    std::fs::write(&input, "Person.key\nP1\n").unwrap();
+    let (graph, stderr) = extract_with(schema, &input, &["--loss-report"]);
+    assert_eq!(graph["meta"]["contract_version"], "1.5");
+    assert_eq!(graph["entities"][0]["properties"]["key"], "P1");
+    let constraints = graph["schema"]["constraints"].as_array().unwrap();
+    for rule in [
+        json!({"kind":"reflexive", "target":"KNOWS", "params":null}),
+        json!({"kind":"self", "target":"Person", "params":{"relation":"KNOWS"}}),
+        json!({"kind":"self_rev", "target":"Person", "params":{"relation":"KNOWS"}}),
+    ] {
+        assert!(constraints.contains(&rule), "{constraints:?}");
+    }
+    let relations = graph["schema"]["relation_types"].as_array().unwrap();
+    let relation = |name: &str| relations.iter().find(|r| r["name"] == name).unwrap();
+    assert_eq!(relation("MENTORS")["subclass_of"], "KNOWS");
+    assert!(relation("CRITIQUES")["subclass_of"].is_null());
+
+    let omitted = &export["not_exported"];
+    assert_eq!(omitted["not_carried"], json!({"subProp": 2}));
+    assert_eq!(&graph["meta"]["schema_not_exported"], omitted);
+    let warnings = graph["meta"]["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let warning = warnings[0].as_str().unwrap();
+    assert!(
+        warning.contains("2 `subProp` rules not exported"),
+        "{warning}"
+    );
+    assert!(stderr.contains(warning), "{stderr}");
+
+    let report = stderr
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|v| v["format"] == "property_graph")
+        .expect("CLI loss report");
+    assert_eq!(report["losses"], json!([]));
+    let preserved = report["preserved_features"].as_array().unwrap();
+    for feature in ["inheritance", "reflexive", "self", "self_rev"] {
+        assert!(preserved.contains(&json!(feature)), "{report}");
     }
 }
