@@ -12,6 +12,9 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   `records` option, `retired_entities` in the `known_entities` text); it was added here.
   Dumped again at `97eb6e24` (AOM-256): the seven argument schemas were unchanged, so this
   file was not replaced.
+  At main `a968e6405af1bd32580d2bd210a8ef64832ac962` (including AOM-269), the dump below matched all seven stored schemas, including `add_records`.
+  Its handler validates `_recorded_at` and `_superseded_at` inside each record.
+  The C7 CLI test checks those fields and the citations for both versions.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
   (with `employer: ref:Organization` and `leads: ref:Project`) plus one concept. The
@@ -75,7 +78,7 @@ print(json.dumps(doc, indent=2, ensure_ascii=False))
 To refresh, clone auto-ontology-mcp into a scratch folder outside this repository, check
 out the commit, save the script below as `dump.py` in another scratch folder, run
 `AUTO_ONTOLOGY_HOME=<scratch home> uv run python <path>/dump.py > tool_schemas.json` in the
-checkout, and copy the result here with the new commit hash:
+checkout. Compare the parsed JSON with this fixture, update only the tool schemas that differ, and record the commit checked.
 
 ```python
 import asyncio, json
