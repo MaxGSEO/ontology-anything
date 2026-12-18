@@ -74,6 +74,8 @@ jobs:
         run: cargo run --locked --release --bin ontology_bench -- --accuracy --efficiency --check
       - name: Check that seven rewrites of the benchmark schema score alike
         run: cargo run --locked --release --bin ontology_bench -- --schema-robustness --check
+      - name: Check that the public benchmark scores in the README replay, baseline included
+        run: cargo run --locked --release --bin ontology_bench -- --compare --gold datasets/open/manifest.json --cassettes datasets/open/cassettes --check
 
   docker:
     name: docker build

@@ -130,6 +130,12 @@ def check_other(words: list[str]) -> None:
             if not (ROOT / "crates" / c / "Cargo.toml").exists():
                 fail(f"no crate {c}: {line}")
         return
+    if tool == "cargo" and words[1] == "run":
+        # The gate runs this one (scripts/check_ci.sh), so it only has to be the same command.
+        gate = (ROOT / "scripts" / "check_ci.sh").read_text(encoding="utf-8").replace(" --locked", "")
+        if f"run {line}\n" not in gate:
+            fail(f"scripts/check_ci.sh does not run this command, so it can break unnoticed: {line}")
+        return
     if tool == "docker":
         if words[1] == "build" and not (ROOT / words[-1] / "Dockerfile").exists():
             fail(f"no Dockerfile: {line}")
