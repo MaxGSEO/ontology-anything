@@ -6,6 +6,7 @@ use tracing::debug;
 
 use crate::ir::identity::name_form;
 use crate::ir::{temporal, Entity, Relation};
+use crate::pipeline::relation_counts::{self, CountRule};
 use crate::schema::{
     Cardinality, ConstraintKind, EntityTypeDef, OntologySchema, PropertyDef, RelationTypeDef,
     SchemaConstraint, SchemaMode,
@@ -1150,13 +1151,10 @@ fn check_constraint(
             }
         }
         ConstraintKind::RelationCount => {
-            let Some(rel) = c.params.get("relation").and_then(Value::as_str) else {
+            let Some(rule) = CountRule::of(c) else {
                 return;
             };
-            let incoming = c.params.get("direction").and_then(Value::as_str) == Some("in");
-            let min = c.params.get("min").and_then(Value::as_u64);
-            let max = c.params.get("max").and_then(Value::as_u64);
-            let class_filter = c.params.get("class").and_then(Value::as_str);
+            let (rel, incoming, class_filter) = (rule.relation, rule.incoming, rule.class);
             let entity_type_by_id: HashMap<&str, &str> = if class_filter.is_some() {
                 entities
                     .iter()
@@ -1184,20 +1182,12 @@ fn check_constraint(
             }
             for e in entities.iter().filter(|e| schema.is_a(&e.entity_type, ty)) {
                 let n = counts.get(e.id.as_str()).copied().unwrap_or(0);
-                let low = min.is_some_and(|m| n < m);
-                let high = max.is_some_and(|m| n > m);
-                if low || high {
+                if rule.min.is_some_and(|m| n < m) || rule.max.is_some_and(|m| n > m) {
                     out.push(violation(
                         "entity",
                         &e.id,
-                        "CONSTRAINT_RELATION_COUNT",
-                        format!(
-                            "entity '{}' of type '{ty}' has {n} '{rel}' edges ({}), allowed {}..={}",
-                            e.id,
-                            if incoming { "in" } else { "out" },
-                            min.map(|m| m.to_string()).unwrap_or_else(|| "0".into()),
-                            max.map(|m| m.to_string()).unwrap_or_else(|| "∞".into())
-                        ),
+                        relation_counts::CODE,
+                        rule.message(&e.id, n),
                     ));
                 }
             }

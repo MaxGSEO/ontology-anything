@@ -2033,6 +2033,10 @@ async fn extract_dir_merged(
         )
         .into());
     };
+    // Each file was counted alone; a relation another file states counts too.
+    if let (Some(schema), None) = (&user_schema, &options.entity_typing) {
+        ontology_engine::pipeline::relation_counts::settle(&mut merged, schema);
+    }
     if let Some(level) = verification_level {
         let policy = verification_policy.unwrap_or(VerificationPolicy::Hold);
         let joined_source = source_texts.join("\n");
