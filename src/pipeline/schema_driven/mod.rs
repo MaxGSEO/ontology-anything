@@ -140,7 +140,7 @@ pub fn handles(
         let text = borrow_full_text(input);
         let has_record_table = options.ontology_schema.as_ref().is_some_and(|s| {
             record_table::applies(
-                &ctx.filename,
+                record_table::Source::of(&ctx.filename, input),
                 &text,
                 &input.detected_mime,
                 s,
@@ -3696,7 +3696,7 @@ pub async fn extract(
     let mut known: Vec<(String, String)> = Vec::new();
     if input.modality == Modality::Text && !schema.entity_types.is_empty() {
         if let Some(tables) = record_table::extract(
-            &ctx.filename,
+            record_table::Source::of(&ctx.filename, input),
             &source,
             &input.detected_mime,
             &schema,
@@ -4178,6 +4178,18 @@ pub async fn extract(
         warn!(file = %ctx.filename, count = remaining.len(), codes = ?codes, "schema violations remain after enforcement");
     }
 
+    // Each chunk's entity names, gathered in one pass over the entities.
+    let mut terms: HashMap<usize, Vec<String>> = HashMap::new();
+    for e in &run.entities {
+        let mut chunks: Vec<usize> = e.provenance.iter().filter_map(|p| p.chunk_id).collect();
+        chunks.sort_unstable();
+        chunks.dedup();
+        if let Some(name) = e.display_name().filter(|_| !chunks.is_empty()) {
+            for c in chunks {
+                terms.entry(c).or_default().push(name.clone());
+            }
+        }
+    }
     let passages: Vec<Passage> = input
         .chunks
         .iter()
@@ -4189,12 +4201,7 @@ pub async fn extract(
             kind: "source".to_string(),
             heading: None,
             locator: c.provenance.to_locator(),
-            terms: run
-                .entities
-                .iter()
-                .filter(|e| e.provenance.iter().any(|p| p.chunk_id == Some(c.chunk_id)))
-                .filter_map(Entity::display_name)
-                .collect(),
+            terms: terms.get(&c.chunk_id).cloned().unwrap_or_default(),
         })
         .collect();
     let glossary: Vec<GlossaryItem> = schema

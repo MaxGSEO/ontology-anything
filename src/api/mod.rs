@@ -716,6 +716,13 @@ impl OntologyEngine {
         mut stages: Stages,
     ) -> Result<Bytes> {
         let strategy_started = Instant::now();
+        // A sheet's name, or the title above a table in a document, says what its rows are.
+        for p in &mut parts {
+            let sheet = p.locator.as_ref().and_then(|l| l.spans.first());
+            let sheet = sheet.and_then(|(_, _, loc)| loc.sheet.clone());
+            let title = p.carved.as_ref().and_then(|c| c.name.clone());
+            p.input.table_name = sheet.or(title);
+        }
         // The encoding the input was read with: the first part read from a non-UTF-8
         // file names it, and each close call adds its own warning naming the file.
         let encoding = parts.iter().find_map(|p| p.encoding);

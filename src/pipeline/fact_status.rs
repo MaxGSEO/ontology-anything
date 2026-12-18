@@ -17,7 +17,7 @@
 //! current facts.
 
 use serde_json::{Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use tracing::{debug, info};
 
 use crate::ir::{Entity, FactStatus, OntologyIR, Relation};
@@ -420,18 +420,32 @@ pub fn supersede_ended_versions(entities: &mut [Entity], key: impl Fn(&Entity) -
 /// that only names a retracted fact (no values) takes it too when no other mention of
 /// that key holds a value. Returns how many mentions it marked.
 pub fn adopt_retired_duplicates(entities: &mut [Entity], key: impl Fn(&Entity) -> String) -> usize {
+    if entities.iter().all(|e| e.status.is_none()) {
+        return 0;
+    }
     let keys: Vec<String> = entities.iter().map(&key).collect();
     let valued = |e: &Entity| e.properties.keys().any(|k| k != "name");
+    // Retired versions by key, and the keys a current mention gives values for: looked up
+    // per mention, so a table of many rows is not compared pair by pair.
+    let mut retired: HashMap<&str, Vec<(usize, FactStatus)>> = HashMap::new();
+    let mut valued_now: HashSet<&str> = HashSet::new();
+    for (i, e) in entities.iter().enumerate() {
+        match e.status {
+            Some(st) => retired.entry(&keys[i]).or_default().push((i, st)),
+            None if valued(e) => {
+                valued_now.insert(&keys[i]);
+            }
+            None => {}
+        }
+    }
     let mut adopt: Vec<(usize, FactStatus, Option<String>)> = Vec::new();
     for (i, e) in entities.iter().enumerate() {
         if e.status.is_some() {
             continue;
         }
-        for (j, r) in entities.iter().enumerate() {
-            let Some(st) = r.status else { continue };
-            if keys[i] != keys[j] {
-                continue;
-            }
+        let key = keys[i].as_str();
+        for &(j, st) in retired.get(key).into_iter().flatten() {
+            let r = &entities[j];
             let shared: Vec<&String> = e
                 .properties
                 .keys()
@@ -441,12 +455,8 @@ pub fn adopt_retired_duplicates(entities: &mut [Entity], key: impl Fn(&Entity) -
                 && shared
                     .iter()
                     .all(|k| crate::ir::same_value(&e.properties[*k], &r.properties[*k]));
-            let names_retracted = st == FactStatus::Retracted
-                && !valued(e)
-                && !entities
-                    .iter()
-                    .enumerate()
-                    .any(|(x, o)| x != i && keys[x] == keys[i] && o.status.is_none() && valued(o));
+            let names_retracted =
+                st == FactStatus::Retracted && !valued(e) && !valued_now.contains(key);
             if agrees || names_retracted {
                 adopt.push((i, st, r.retracted_reason.clone()));
                 break;

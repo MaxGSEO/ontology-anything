@@ -539,6 +539,7 @@ pub fn preprocess_rdf(
     let mut part = LocatedInput::new(
         PreprocessedInput {
             columns: None,
+            table_name: None,
             modality: Modality::Text,
             detected_mime: syntax.mime().to_string(),
             duration_ms: None,

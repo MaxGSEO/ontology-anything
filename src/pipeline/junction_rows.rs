@@ -369,18 +369,18 @@ fn foreign_keys(
             .iter()
             .find(|t| t.name == ty)
             .and_then(|t| single_key(schema, t));
-        // Columns whose every filled cell is the key (else any value) of the row pointed at.
+        // Columns whose filled cells are the key (else any value) of a row this row points
+        // at. An empty cell, or a row with no edge, casts no vote. More hits than misses
+        // means the column is that end.
         let holding = |only: Option<&str>| -> Vec<usize> {
             (0..headers.len())
                 .filter(|&c| {
-                    let mut filled = 0;
-                    let fits = rows.iter().zip(cells).take(SAMPLE).all(|(r, row)| {
-                        let Some(cell) = &row[c] else { return true };
-                        let Some(targets) = points_at.get(r) else {
-                            return true;
+                    let (mut hits, mut misses) = (0usize, 0usize);
+                    for (r, row) in rows.iter().zip(cells).take(SAMPLE) {
+                        let (Some(cell), Some(targets)) = (&row[c], points_at.get(r)) else {
+                            continue;
                         };
-                        filled += 1;
-                        targets
+                        let hit = targets
                             .iter()
                             .map(|&t| &entities[t])
                             .filter(|e| schema_entity(schema, &e.entity_type) == Some(ty))
@@ -388,9 +388,14 @@ fn foreign_keys(
                                 e.properties.iter().any(|(k, v)| {
                                     only.is_none_or(|o| o == k) && text(v) == cell.value
                                 })
-                            })
-                    });
-                    fits && filled > 0
+                            });
+                        if hit {
+                            hits += 1;
+                        } else {
+                            misses += 1;
+                        }
+                    }
+                    hits > misses
                 })
                 .collect()
         };

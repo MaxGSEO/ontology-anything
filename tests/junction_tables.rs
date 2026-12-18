@@ -287,6 +287,21 @@ fn junction_rows_become_relations() {
     );
     assert_enrollments(&doc);
     assert!(list(&doc, "held").is_empty());
+
+    // A junction relation is a finished fact, so a relation_count maximum holds the extra ones.
+    let capped = format!(
+        "{}constraints:\n  - {{kind: relation_count, target: Student, params: {{relation: ENROLLED_IN, max: 1}}}}\n",
+        fixture("enrolled.schema.yaml")
+    );
+    let doc = read_text("en.csv", &fixture("en.csv"), &capped, "strict");
+    assert_eq!(of_type(&doc, "relations", "ENROLLED_IN").len(), 2, "{doc}");
+    let held_rel: Vec<_> = list(&doc, "held")
+        .iter()
+        .filter(|h| h["kind"] == "relation")
+        .collect();
+    assert_eq!(held_rel.len(), 1, "{doc}");
+    assert_eq!(held_rel[0]["reason"], "conflict");
+    assert_eq!(held_rel[0]["detail"]["code"], "CONSTRAINT_RELATION_COUNT");
 }
 
 #[test]

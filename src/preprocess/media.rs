@@ -501,6 +501,7 @@ fn facts_part(modality: Modality, detected_mime: &str) -> LocatedInput {
     LocatedInput::new(
         PreprocessedInput {
             columns: None,
+            table_name: None,
             modality,
             detected_mime: detected_mime.to_string(),
             duration_ms: None,

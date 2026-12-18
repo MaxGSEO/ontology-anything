@@ -1197,6 +1197,7 @@ async fn roadmap_strategies_composable_pipeline_and_ten_x_scorecard() {
     .unwrap();
     let input = PreprocessedInput {
         columns: None,
+        table_name: None,
         modality: Modality::Text,
         detected_mime: "text/plain".into(),
         chunks: vec![MultimodalChunk {

@@ -1197,7 +1197,7 @@ impl Builder<'_> {
                 one_end += 1;
             }
         }
-        if let Some(w) = left.warning("relation") {
+        if let Some(w) = left.warning(name) {
             self.out.warnings.push(w);
         }
         let names: Vec<String> = plan.links.iter().map(|(r, _, _)| r.clone()).collect();
@@ -1679,7 +1679,7 @@ fn apply_columns(t: &mut Table, cols: &Columns, schema: &OntologySchema) {
 /// The record tables of `text`, or `None` when it has no table the schema maps (the
 /// caller then takes its usual route).
 pub(super) fn extract(
-    source: &str,
+    source: Source,
     text: &str,
     mime: &str,
     schema: &OntologySchema,
@@ -1784,9 +1784,17 @@ fn table_span(t: &Table) -> (usize, usize) {
 
 /// What each table is called, which picks between relations that fit it equally: the file,
 /// and the heading or the array's key right above the table.
-fn table_titles(source: &str, chars: &[char], tables: &[(Table, TableSpans)]) -> Vec<String> {
-    let file = source.rsplit(['/', '\\']).next().unwrap_or(source);
+fn table_titles(source: Source, chars: &[char], tables: &[(Table, TableSpans)]) -> Vec<String> {
+    let file = source
+        .file
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(source.file);
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    let stem = match source.table {
+        Some(t) => format!("{stem} {t}"),
+        None => stem.to_string(),
+    };
     let mut from = 0usize;
     tables
         .iter()
@@ -1820,7 +1828,7 @@ fn heading_above(chars: &[char], from: usize, to: usize) -> Option<String> {
 /// pivot table. With a model at hand (`offline` false), a junction table whose relation the
 /// schema leaves open is the model's to settle.
 pub fn applies(
-    source: &str,
+    source: Source,
     text: &str,
     mime: &str,
     schema: &OntologySchema,
@@ -1848,11 +1856,7 @@ pub fn applies(
 /// in `ir`. A table with a fact, or a held fact, in its range is not one, and neither is a
 /// table whose headers name a type while the input has facts: a fact an earlier table
 /// states too keeps that table's place only.
-pub(crate) fn unread_tables(
-    source: &str,
-    input: &PreprocessedInput,
-    ir: &OntologyIR,
-) -> Vec<String> {
+pub(crate) fn unread_tables(file: &str, input: &PreprocessedInput, ir: &OntologyIR) -> Vec<String> {
     let any_fact = !ir.entities.is_empty() || !ir.relations.is_empty();
     // Text with one table, which has facts: there is nothing to look for.
     if any_fact
@@ -1882,6 +1886,17 @@ pub(crate) fn unread_tables(
         return out;
     }
     let text = borrow_full_text(input);
+    // One YAML sequence is one table. Parsing it again builds a serde_yaml document
+    // and a `Vec<char>` of the whole file on top of the facts already in `ir`. A fact
+    // inside that sequence means the table was read, so there is nothing to report.
+    if any_fact && one_yaml_sequence(input.detected_mime.as_str(), &text) {
+        let base = text_base(input);
+        let to = base + text.chars().count();
+        let next = spans.partition_point(|(s, _)| *s < base);
+        if spans.get(next).is_some_and(|(s, _)| *s < to) {
+            return out;
+        }
+    }
     let parsed = parse_tables(
         &text,
         &input.detected_mime,
@@ -1917,12 +1932,44 @@ pub(crate) fn unread_tables(
             );
             continue;
         }
-        let name = table_name(source, k, many);
+        let name = table_name(Source::of(file, input), k, many);
         let w = format!("table \"{name}\": {rows} of {rows} rows produced no entity or relation");
         warn!(table = %name, rows, "{w}");
         out.push(w);
     }
     out
+}
+
+/// A YAML document that is one sequence of records (`- key: value`), not a mapping
+/// of several arrays and not several documents. `mime` must already say YAML, so a
+/// Markdown list is not treated as one.
+fn one_yaml_sequence(mime: &str, text: &str) -> bool {
+    let mime = mime.to_ascii_lowercase();
+    if !(mime.contains("yaml") || mime.contains("yml")) {
+        return false;
+    }
+    let mut seen_item = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed == "---" || trimmed == "..." {
+            if seen_item {
+                return false;
+            }
+            continue;
+        }
+        if line.starts_with("- ") || line.starts_with("-\t") || trimmed == "-" {
+            seen_item = true;
+            continue;
+        }
+        if seen_item && (line.starts_with(' ') || line.starts_with('\t')) {
+            continue;
+        }
+        return false;
+    }
+    seen_item
 }
 
 /// Where [`borrow_full_text`] starts in the input's chars.
@@ -1954,18 +2001,42 @@ fn names_a_type(schema: &OntologySchema, t: &Table) -> bool {
             .any(|h| header_match::junction::named_type(schema, h).is_some())
 }
 
-/// What warnings call the `k`th table of `source`.
-fn table_name(source: &str, k: usize, many: bool) -> String {
-    if many {
-        format!("{source} #{}", k + 1)
-    } else {
-        source.to_string()
+/// What a table's input is called: its file, and the sheet or title that names the table.
+#[derive(Debug, Clone, Copy)]
+pub struct Source<'a> {
+    file: &'a str,
+    table: Option<&'a str>,
+}
+
+impl<'a> Source<'a> {
+    pub fn of(file: &'a str, input: &'a PreprocessedInput) -> Self {
+        Self {
+            file,
+            table: input.table_name.as_deref(),
+        }
+    }
+}
+
+/// What warnings call the `k`th table of `source`: `orders.csv`, `notes.md #2`,
+/// `school.xlsx, enrollments`.
+fn table_name(source: Source, k: usize, many: bool) -> String {
+    match (many, source.table) {
+        (true, _) => format!("{} #{}", source.file, k + 1),
+        (false, Some(t)) => format!("{}, {t}", source.file),
+        (false, None) => source.file.to_string(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn file(name: &str) -> Source<'_> {
+        Source {
+            file: name,
+            table: None,
+        }
+    }
 
     #[test]
     fn units_and_totals() {
@@ -2011,7 +2082,7 @@ relation_types:
         let page3_start = page2_start + page2.chars().count() + 2;
 
         let facts = extract(
-            "contracts.pdf",
+            file("contracts.pdf"),
             &text,
             "application/pdf",
             &schema,
@@ -2099,7 +2170,7 @@ C-5001,Alloy Supply,480000,2024-07-02,Active,Borealis Metals,Sweden,Mining,Elena
 C-5002,Freight SLA,125000,2024-08-15,Pending,Cobalt Freight,Germany,Logistics,Jonas Lind,Director,jonas@cobalt.de
 ";
         let facts = extract(
-            "t.csv",
+            file("t.csv"),
             csv,
             "text/csv",
             &schema,
