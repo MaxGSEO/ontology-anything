@@ -253,6 +253,8 @@ fn check_contract(out: &Value, ctx: &str) {
         "_source",
         "_valid_from",
         "_valid_until",
+        "_recorded_at",
+        "_superseded_at",
         "_status",
         "_authorized_by",
         "_authorized_at",
@@ -496,6 +498,56 @@ fn check_contract(out: &Value, ctx: &str) {
     if let Some(held) = out.get("held").filter(|v| !v.is_null()) {
         assert!(held.is_array(), "{ctx}: held must be an array");
     }
+}
+
+#[test]
+fn c7_record_versions_pass_the_tool_contract_with_their_own_citations() {
+    let out = json_of(&[
+        "tests/fixtures/record_time/contracts.csv",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        "tests/fixtures/record_time/schema.yaml",
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&out, "contracts.csv");
+    assert_eq!(out["source"]["title"], "contracts.csv");
+    assert_eq!(
+        out["source"]["blake3"],
+        "e9df0351a685595b9d19042e39d9c45636338fad46f849aebac2a03eab45e758"
+    );
+    assert_eq!(out["entities"][0]["name"], "Contract");
+    assert_eq!(out["entities"][0]["keys"], json!(["name"]));
+    let batches = out["records"].as_array().unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0]["entity"], "Contract");
+    let rows = batches[0]["records"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (row, (amount, recorded_at, locator, quote)) in rows.iter().zip([
+        (
+            100,
+            "2026-01-05T00:00:00Z",
+            "chars 49-108",
+            "C7,100,2026-01-01,2026-01-05T00:00:00Z,2026-02-10T00:00:00Z",
+        ),
+        (
+            120,
+            "2026-02-10T00:00:00Z",
+            "chars 109-147",
+            "C7,120,2026-01-01,2026-02-10T00:00:00Z",
+        ),
+    ]) {
+        assert_eq!(row["name"], "C7");
+        assert_eq!(row["amount"], amount);
+        assert_eq!(row["_valid_from"], "2026-01-01");
+        assert_eq!(row["_recorded_at"], recorded_at);
+        assert_eq!(row["_locator"], locator);
+        assert_eq!(row["_evidence"], quote);
+    }
+    assert_eq!(rows[0]["_superseded_at"], "2026-02-10T00:00:00Z");
+    assert!(rows[1].get("_superseded_at").is_none());
 }
 
 #[test]
