@@ -12,11 +12,17 @@
 //! - `allOf` with a `$ref` -> `subclass_of` (its other members' properties are merged);
 //!   `not: {"$ref": ...}` -> `disjoint_with`; `x-key` (a name or a list) -> `keys`.
 //! - `required` -> `required` constraints, `pattern` -> `pattern`, `minimum` / `maximum`
-//!   -> `range`.
+//!   -> an inclusive `range`. `minLength` / `maxLength` set that range's `min_length` /
+//!   `max_length`. A number `exclusiveMinimum` / `exclusiveMaximum` is its own exclusive
+//!   bound (kept beside `minimum` / `maximum` when both are set). Draft-04 `true` makes
+//!   the paired `minimum` / `maximum` exclusive, and a boolean with no numeric bound is
+//!   a warning. `format: email`, `uri` or `url` -> `pattern`, the same patterns as the
+//!   inline schema. `format: date`, `date-time` or `datetime` stays a type.
 //!
 //! Keywords that state a rule the schema cannot hold (`oneOf`, `anyOf`, `if` / `then`,
-//! `patternProperties`, `dependentRequired`...) are counted by kind and returned as
-//! warnings.
+//! `patternProperties`, `uniqueItems`, `multipleOf`, `minItems`, `maxItems`,
+//! `dependentRequired`...) are counted by kind and returned as warnings. An external
+//! `$ref` is not fetched.
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -59,12 +65,32 @@ const UNREAD: &[&str] = &[
     "minItems",
     "maxItems",
     "uniqueItems",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
     "multipleOf",
-    "minLength",
-    "maxLength",
 ];
+
+/// Same patterns as the inline schema's `format: email` and `format: uri` / `url`.
+const EMAIL_PATTERN: &str = r"^[^@\s]+@[^@\s]+\.[^@\s]+$";
+const URI_PATTERN: &str = r"^[A-Za-z][A-Za-z0-9+.\-]*:\S+$";
+
+enum FormatRule {
+    /// `date`, `date-time`, `datetime`: [`prim_type`] already records the type.
+    Type,
+    Pattern(&'static str),
+    Unsupported,
+}
+
+fn format_rule(name: &str) -> FormatRule {
+    match name {
+        "date" | "date-time" | "datetime" => FormatRule::Type,
+        "email" => FormatRule::Pattern(EMAIL_PATTERN),
+        "uri" | "url" => FormatRule::Pattern(URI_PATTERN),
+        _ => FormatRule::Unsupported,
+    }
+}
+
+fn number_value(v: &Value) -> Option<Value> {
+    v.as_number().map(|_| v.clone())
+}
 
 fn ref_name(r: &str) -> Option<&str> {
     r.strip_prefix("#/$defs/")
@@ -101,12 +127,16 @@ fn prim_type(d: &Value) -> &'static str {
         Some(Value::String(s)) => s.as_str(),
         _ => "string",
     };
-    match (t, d.get("format").and_then(Value::as_str)) {
+    let format = d
+        .get("format")
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_ascii_lowercase());
+    match (t, format.as_deref()) {
         ("integer", _) => "integer",
         ("number", _) => "number",
         ("boolean", _) => "boolean",
         (_, Some("date")) => "date",
-        (_, Some("date-time")) => "datetime",
+        (_, Some("date-time" | "datetime")) => "datetime",
         _ => "string",
     }
 }
@@ -274,53 +304,171 @@ impl Reader<'_> {
         }
         self.scan_unread(pd, &at);
         // A $ref to a non-object definition (an enum or a string format) is read in place.
-        let resolved = pd
-            .get("$ref")
-            .and_then(Value::as_str)
-            .and_then(ref_name)
-            .and_then(|r| self.defs.get(r).cloned());
-        let d = resolved.as_ref().unwrap_or(pd);
-        let d = match (d.get("type").and_then(Value::as_str), d.get("items")) {
-            (Some("array"), Some(items)) => items,
-            _ => d,
+        // An array's rules are on `items`, including a `$ref` those items point at.
+        let resolved = self.local_def(pd);
+        if let Some(t) = resolved.get("items").and_then(|i| self.entity_ref(i)) {
+            self.add_relation(&et.name, p, t, "one_to_many", pd);
+            return;
+        }
+        let d = if resolved.get("type").and_then(Value::as_str) == Some("array") {
+            match resolved.get("items") {
+                Some(items) => self.local_def(items),
+                None => resolved,
+            }
+        } else {
+            resolved
         };
-        if let Some(pat) = d.get("pattern").and_then(Value::as_str) {
-            self.constraints.push(SchemaConstraint {
-                kind: "pattern".into(),
-                target: at.clone(),
-                params: json!({ "pattern": pat }),
-            });
-        }
-        let (min, max) = (d.get("minimum"), d.get("maximum"));
-        if min.is_some() || max.is_some() {
-            let mut params = json!({});
-            if let Some(m) = min {
-                params["min"] = m.clone();
-            }
-            if let Some(m) = max {
-                params["max"] = m.clone();
-            }
-            self.constraints.push(SchemaConstraint {
-                kind: "range".into(),
-                target: at.clone(),
-                params,
-            });
-        }
+        self.read_pattern(&d, &at);
+        self.read_format(&d, &at);
+        self.read_range(&d, &at);
         et.properties.insert(
             p.to_string(),
             PropertyDef {
-                prop_type: prim_type(d).to_string(),
+                prop_type: prim_type(&d).to_string(),
                 required: false,
                 description: pd
                     .get("description")
                     .or_else(|| d.get("description"))
                     .and_then(Value::as_str)
                     .map(str::to_string),
-                enum_values: enum_of(d),
+                enum_values: enum_of(&d),
                 unit: None,
                 aliases: Vec::new(),
             },
         );
+    }
+
+    /// A local `#/$defs/` or `#/definitions/` target, or `d` itself. External `$ref`s stay
+    /// unresolved.
+    fn local_def(&self, d: &Value) -> Value {
+        d.get("$ref")
+            .and_then(Value::as_str)
+            .and_then(ref_name)
+            .and_then(|n| self.defs.get(n).cloned())
+            .unwrap_or_else(|| d.clone())
+    }
+
+    fn push_constraint(&mut self, kind: &str, at: &str, params: Value) {
+        self.constraints.push(SchemaConstraint {
+            kind: kind.into(),
+            target: at.to_string(),
+            params,
+        });
+    }
+
+    fn read_pattern(&mut self, d: &Value, at: &str) {
+        let Some(pat) = d.get("pattern") else {
+            return;
+        };
+        let Some(text) = pat.as_str() else {
+            self.not_read("JSON Schema pattern", at.to_string());
+            return;
+        };
+        let params = json!({ "pattern": text });
+        match super::constraint_pattern(&params) {
+            Some(Ok(_)) => self.push_constraint("pattern", at, params),
+            _ => self.not_read("JSON Schema pattern", at.to_string()),
+        }
+    }
+
+    fn read_format(&mut self, d: &Value, at: &str) {
+        let Some(fmt) = d.get("format") else {
+            return;
+        };
+        let Some(name) = fmt.as_str().map(|s| s.trim().to_ascii_lowercase()) else {
+            self.not_read("JSON Schema format", at.to_string());
+            return;
+        };
+        match format_rule(&name) {
+            FormatRule::Pattern(pat) => {
+                let params = json!({ "pattern": pat });
+                match super::constraint_pattern(&params) {
+                    Some(Ok(_)) => self.push_constraint("pattern", at, params),
+                    _ => self.not_read("JSON Schema format", format!("{at} ({name})")),
+                }
+            }
+            FormatRule::Type => {}
+            FormatRule::Unsupported => {
+                self.not_read("JSON Schema format", format!("{at} ({name})"))
+            }
+        }
+    }
+
+    /// Inclusive `minimum` / `maximum` share one range. A numeric exclusive bound is a
+    /// second range when an inclusive bound is also set. Draft-04 `true` only flips the
+    /// paired inclusive bound.
+    fn read_range(&mut self, d: &Value, at: &str) {
+        let mut inclusive: Map<String, Value> = Map::new();
+        let mut exclusive: Map<String, Value> = Map::new();
+        for (side, inc_key, exc_key, flag) in [
+            ("min", "minimum", "exclusiveMinimum", "min_exclusive"),
+            ("max", "maximum", "exclusiveMaximum", "max_exclusive"),
+        ] {
+            let inc = match d.get(inc_key) {
+                None => None,
+                Some(v) => match number_value(v) {
+                    Some(n) => Some(n),
+                    None => {
+                        self.not_read(&format!("JSON Schema {inc_key}"), at.to_string());
+                        None
+                    }
+                },
+            };
+            match d.get(exc_key) {
+                None => {
+                    if let Some(n) = inc {
+                        inclusive.insert(side.into(), n);
+                    }
+                }
+                Some(Value::Bool(true)) => {
+                    if let Some(n) = inc {
+                        inclusive.insert(side.into(), n);
+                        inclusive.insert(flag.into(), json!(true));
+                    } else {
+                        self.not_read(&format!("JSON Schema {exc_key}"), at.to_string());
+                    }
+                }
+                Some(Value::Bool(false)) => {
+                    if let Some(n) = inc {
+                        inclusive.insert(side.into(), n);
+                    }
+                }
+                Some(v) => match number_value(v) {
+                    Some(n) => {
+                        exclusive.insert(side.into(), n);
+                        exclusive.insert(flag.into(), json!(true));
+                        if let Some(n) = inc {
+                            inclusive.insert(side.into(), n);
+                        }
+                    }
+                    None => {
+                        self.not_read(&format!("JSON Schema {exc_key}"), at.to_string());
+                        if let Some(n) = inc {
+                            inclusive.insert(side.into(), n);
+                        }
+                    }
+                },
+            }
+        }
+        for (key, kw) in [("min_length", "minLength"), ("max_length", "maxLength")] {
+            if let Some(v) = d.get(kw) {
+                match v.as_u64() {
+                    Some(n) => {
+                        inclusive.insert(key.into(), json!(n));
+                    }
+                    None => self.not_read(&format!("JSON Schema {kw}"), at.to_string()),
+                }
+            }
+        }
+        self.push_range(at, inclusive);
+        self.push_range(at, exclusive);
+    }
+
+    fn push_range(&mut self, at: &str, params: Map<String, Value>) {
+        if params.is_empty() {
+            return;
+        }
+        self.push_constraint("range", at, Value::Object(params));
     }
 }
 
@@ -449,6 +597,144 @@ mod tests {
             w.iter()
                 .any(|w| w.starts_with("JSON Schema oneOf not read (1)")),
             "{w:?}"
+        );
+    }
+
+    fn of_kind(s: &OntologySchema, kind: &str, target: &str) -> Vec<Value> {
+        s.constraints
+            .iter()
+            .filter(|c| c.kind == kind && c.target == target)
+            .map(|c| c.params.clone())
+            .collect()
+    }
+
+    #[test]
+    fn json_schema_length_exclusive_and_format() {
+        let v = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "Person",
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "minLength": 1, "maxLength": 40},
+                "age": {"type": "integer", "exclusiveMinimum": 0, "maximum": 120},
+                "email": {"type": "string", "format": "email"},
+                "site": {"type": "string", "format": "uri"},
+                "code": {"type": "string", "format": "uuid"},
+                "born": {"type": "string", "format": "date-time"}
+            }
+        });
+        let (s, w) = schema_from_json_schema_with_warnings(&v).unwrap();
+        assert_eq!(
+            of_kind(&s, "range", "Person.name"),
+            vec![json!({"min_length": 1, "max_length": 40})]
+        );
+        let mut age = of_kind(&s, "range", "Person.age");
+        age.sort_by_key(|p| p.to_string());
+        assert_eq!(
+            age,
+            vec![
+                json!({"max": 120}),
+                json!({"min": 0, "min_exclusive": true}),
+            ]
+        );
+        assert_eq!(
+            of_kind(&s, "pattern", "Person.email"),
+            vec![json!({"pattern": EMAIL_PATTERN})]
+        );
+        assert_eq!(
+            of_kind(&s, "pattern", "Person.site"),
+            vec![json!({"pattern": URI_PATTERN})]
+        );
+        assert!(of_kind(&s, "pattern", "Person.code").is_empty());
+        assert_eq!(s.entity_types[0].properties["born"].prop_type, "datetime");
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].starts_with("JSON Schema format not read") && w[0].contains("uuid"),
+            "{w:?}"
+        );
+        assert!(w.iter().all(|x| !x.contains("minLength")), "{w:?}");
+
+        let draft04 = json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "title": "Item",
+            "type": "object",
+            "properties": {
+                "n": {"type": "number", "minimum": 0, "exclusiveMinimum": true}
+            }
+        });
+        let (s, w) = schema_from_json_schema_with_warnings(&draft04).unwrap();
+        assert_eq!(
+            of_kind(&s, "range", "Item.n"),
+            vec![json!({"min": 0, "min_exclusive": true})]
+        );
+        assert!(w.iter().all(|x| !x.contains("exclusiveMinimum")), "{w:?}");
+
+        let flag_only = json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "title": "Item",
+            "type": "object",
+            "properties": {
+                "n": {"type": "number", "exclusiveMinimum": true},
+                "code": {"type": "string", "pattern": "(", "minLength": "many"}
+            }
+        });
+        let (s, w) = schema_from_json_schema_with_warnings(&flag_only).unwrap();
+        assert!(
+            of_kind(&s, "range", "Item.n").is_empty(),
+            "{:?}",
+            s.constraints
+        );
+        assert!(of_kind(&s, "pattern", "Item.code").is_empty());
+        assert!(of_kind(&s, "range", "Item.code").is_empty());
+        let text = w.join("\n");
+        assert!(
+            text.contains("JSON Schema exclusiveMinimum not read"),
+            "{w:?}"
+        );
+        assert!(text.contains("JSON Schema pattern not read"), "{w:?}");
+        assert!(text.contains("JSON Schema minLength not read"), "{w:?}");
+        s.validate()
+            .expect("a bad pattern is a warning, not a panic");
+
+        let via_ref = json!({
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "Bag",
+            "type": "object",
+            "$defs": {
+                "Label": {"type": "string", "minLength": 2, "format": "email"},
+                "Names": {"type": "array", "items": {"$ref": "#/$defs/Label"}}
+            },
+            "properties": {
+                "tag": {"$ref": "#/$defs/Label"},
+                "tags": {"type": "array", "items": {"type": "string", "maxLength": 4, "format": "url"}},
+                "labels": {"$ref": "#/$defs/Names"}
+            }
+        });
+        let (s, w) = schema_from_json_schema_with_warnings(&via_ref).unwrap();
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(
+            of_kind(&s, "range", "Bag.tag"),
+            vec![json!({"min_length": 2})]
+        );
+        assert_eq!(
+            of_kind(&s, "pattern", "Bag.tag"),
+            vec![json!({"pattern": EMAIL_PATTERN})]
+        );
+        assert_eq!(
+            of_kind(&s, "range", "Bag.tags"),
+            vec![json!({"max_length": 4})]
+        );
+        assert_eq!(
+            of_kind(&s, "pattern", "Bag.tags"),
+            vec![json!({"pattern": URI_PATTERN})]
+        );
+        assert_eq!(
+            of_kind(&s, "range", "Bag.labels"),
+            vec![json!({"min_length": 2})]
+        );
+        assert_eq!(
+            of_kind(&s, "pattern", "Bag.labels"),
+            vec![json!({"pattern": EMAIL_PATTERN})]
         );
     }
 }
