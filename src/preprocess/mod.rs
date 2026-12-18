@@ -67,6 +67,9 @@ pub struct PreprocessedInput {
     /// What a statistics file says of its columns (variable labels, value labels), for
     /// a table written as CSV from a dBase, SPSS or Stata file; `None` otherwise.
     pub columns: Option<std::sync::Arc<datafile::Columns>>,
+    /// What the source calls the one table this input is, beyond the file's name: its
+    /// sheet, or the title above it in a document. `None` when nothing names it.
+    pub table_name: Option<String>,
 }
 
 /// Detects the true modality and MIME type from magic bytes, rejecting spoofed or corrupted media.

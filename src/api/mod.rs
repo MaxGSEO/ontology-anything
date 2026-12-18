@@ -725,6 +725,13 @@ impl OntologyEngine {
         mut stages: Stages,
     ) -> Result<Bytes> {
         let strategy_started = Instant::now();
+        // A sheet's name, or the title above a table in a document, says what its rows are.
+        for p in &mut parts {
+            let sheet = p.locator.as_ref().and_then(|l| l.spans.first());
+            let sheet = sheet.and_then(|(_, _, loc)| loc.sheet.clone());
+            let title = p.carved.as_ref().and_then(|c| c.name.clone());
+            p.input.table_name = sheet.or(title);
+        }
         // The encoding the input was read with: the first part read from a non-UTF-8
         // file names it, and each close call adds its own warning naming the file.
         let encoding = parts.iter().find_map(|p| p.encoding);
@@ -845,7 +852,15 @@ impl OntologyEngine {
                 &mut ir,
             )
             .await?;
-            crate::pipeline::nary::apply(&part.input, &mut ir);
+            crate::pipeline::nary::apply(&part.input, &mut ir, user_schema.is_some());
+            if user_schema.is_some() {
+                let unread = crate::pipeline::schema_driven::record_table::unread_tables(
+                    &ctx.filename,
+                    &part.input,
+                    &ir,
+                );
+                ir.meta.warnings.extend(unread);
+            }
             ir.meta.warnings.extend(repairs);
             drop(part);
             let stamp = if lazy_lineage {
@@ -974,7 +989,15 @@ impl OntologyEngine {
                     Err(e) => return Err(e),
                 },
             };
-            crate::pipeline::nary::apply(&part.input, &mut ir);
+            crate::pipeline::nary::apply(&part.input, &mut ir, user_schema.is_some());
+            if user_schema.is_some() && !deterministic {
+                let unread = crate::pipeline::schema_driven::record_table::unread_tables(
+                    &part_ctx.filename,
+                    &part.input,
+                    &ir,
+                );
+                ir.meta.warnings.extend(unread);
+            }
             if lazy_lineage {
                 lazy_stamp = Some(crate::pipeline::lineage::LineageStamp::for_ir(
                     &ir,
@@ -1026,7 +1049,12 @@ impl OntologyEngine {
             }
             irs.push(ir);
         }
-        let ir = match crate::ir::merge_parts(irs) {
+        let merged = if user_schema.is_some() {
+            crate::ir::merge_parts_with_schema(irs)
+        } else {
+            crate::ir::merge_parts(irs)
+        };
+        let ir = match merged {
             Some(mut ir) if !attachment_docs.is_empty() => {
                 link_attachments(&mut ir, &attachment_docs);
                 Some(ir)

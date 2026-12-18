@@ -1060,6 +1060,9 @@ pub struct HeaderMapping {
     pub columns: Vec<Option<ColumnRole>>,
     /// Explicit relation choices for column pairs: (relation, source col, target col).
     pub links: Vec<(String, usize, usize)>,
+    /// Entity-name columns that hold the type's key, with that key property: the cell is
+    /// both the entity's name and its key.
+    pub keys: Vec<(usize, String)>,
 }
 
 fn type_aliases(schema: &OntologySchema) -> Vec<(String, Vec<String>)> {
@@ -1093,10 +1096,14 @@ fn deterministic_mapping_rows(
     schema: &OntologySchema,
 ) -> HeaderMapping {
     let mut m = exact_mapping(headers, schema);
-    if m.columns.iter().all(Option::is_some) {
+    let keyed = headers
+        .iter()
+        .any(|h| header_match::junction::key_type(schema, h).is_some());
+    if !keyed && m.columns.iter().all(Option::is_some) {
         return m;
     }
     let plan = header_match::plan(schema, headers, rows);
+    map_key_columns(&mut m, &plan, headers, schema);
     // Types the plan gives a name column, so their properties have an entity to sit on.
     let plan_names: Vec<String> = plan
         .columns
@@ -1141,6 +1148,56 @@ fn deterministic_mapping_rows(
         }
     }
     m
+}
+
+/// Key columns name the entity they identify, so a type with no name column is made from
+/// them: every end of a junction table, with the relations its rows state, and else the key
+/// column of each type nothing names (`sku`, or the row's own `line_id`).
+fn map_key_columns(
+    m: &mut HeaderMapping,
+    plan: &header_match::TablePlan,
+    headers: &[String],
+    schema: &OntologySchema,
+) {
+    use header_match::junction::{key_type, single_key};
+    if let Some(j) = &plan.junction {
+        for (c, ty) in &j.ends {
+            m.columns[*c] = Some(ColumnRole::EntityName(ty.clone()));
+        }
+        for (c, role) in &j.described {
+            if let header_match::HeaderRole::Prop(ty, p) = role {
+                m.columns[*c] = Some(ColumnRole::Property(ty.clone(), p.clone()));
+            }
+        }
+        m.links.extend(j.links.iter().cloned());
+    } else {
+        for (c, h) in headers.iter().enumerate() {
+            let Some(et) = key_type(schema, h) else {
+                continue;
+            };
+            let named = m
+                .columns
+                .iter()
+                .any(|r| matches!(r, Some(ColumnRole::EntityName(t)) if *t == et.name));
+            let planned = plan.row_type.as_deref() == Some(et.name.as_str())
+                || matches!(&plan.columns[c], Some(header_match::HeaderRole::Entity { ty, .. }) if *ty == et.name);
+            if !named && planned {
+                m.columns[c] = Some(ColumnRole::EntityName(et.name.clone()));
+            }
+        }
+    }
+    for (c, h) in headers.iter().enumerate() {
+        let Some(ColumnRole::EntityName(ty)) = &m.columns[c] else {
+            continue;
+        };
+        let key = key_type(schema, h)
+            .filter(|et| et.name == *ty)
+            .and_then(|et| single_key(schema, et));
+        if let Some(k) = key {
+            tracing::debug!(header = %h, entity_type = %ty, "key column names its type's entities");
+            m.keys.push((c, k.to_string()));
+        }
+    }
 }
 
 /// Open columns whose filled cells mostly repeat the names of an entity column of type T
@@ -1249,7 +1306,7 @@ fn exact_mapping(headers: &[String], schema: &OntologySchema) -> HeaderMapping {
     }
     HeaderMapping {
         columns,
-        links: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -1318,11 +1375,16 @@ fn header_prop(schema: &OntologySchema, ty: &str, norm: &str) -> String {
 /// What a mapping leaves out of a table, for `meta.warnings`: each column that still
 /// matches nothing (by its header only, never a cell), and each type whose property
 /// columns made no entity because no column names that type.
-pub fn mapping_warnings(t: &Table, m: &HeaderMapping, schema: &OntologySchema) -> Vec<String> {
+pub fn mapping_warnings(
+    name: &str,
+    t: &Table,
+    m: &HeaderMapping,
+    schema: &OntologySchema,
+) -> Vec<String> {
     let unmatched: Vec<usize> = (0..t.headers.len())
         .filter(|&c| m.columns.get(c).is_none_or(Option::is_none))
         .collect();
-    let plan = if unmatched.is_empty() {
+    let plan = if unmatched.is_empty() && m.keys.is_empty() {
         header_match::TablePlan::default()
     } else {
         header_match::plan(schema, &t.headers, &t.rows)
@@ -1362,6 +1424,25 @@ pub fn mapping_warnings(t: &Table, m: &HeaderMapping, schema: &OntologySchema) -
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
+    }
+    // Ends of a junction table that nothing, a model's answer included, gave a relation.
+    for u in plan.junction.iter().flat_map(|j| &j.undecided) {
+        let (Some(a), b) = u.columns else { continue };
+        if m.links
+            .iter()
+            .any(|(_, s, t)| (*s, *t) == (a, b) || (*s, *t) == (b, a))
+        {
+            continue;
+        }
+        let filled = |r: &Vec<Option<Cell>>, c: usize| r.get(c).is_some_and(Option::is_some);
+        let rows = t
+            .rows
+            .iter()
+            .filter(|r| filled(r, a) && filled(r, b))
+            .count();
+        if rows > 0 {
+            out.push(u.warning(name, &t.headers, rows));
+        }
     }
     for w in &out {
         tracing::warn!(rows = t.rows.len(), "{w}");
@@ -1638,10 +1719,16 @@ pub fn for_each_row(
         for (ci, role) in mapping.columns.iter().enumerate() {
             if let (Some(ColumnRole::EntityName(ty)), Some(Some(cell))) = (role, row.get(ci)) {
                 col_ent.insert(ci, ents.len());
+                let properties = mapping
+                    .keys
+                    .iter()
+                    .filter(|(c, _)| *c == ci)
+                    .map(|(_, k)| (k.clone(), cell.clone()))
+                    .collect();
                 ents.push(RowEntity {
                     entity_type: ty.clone(),
                     name: cell.clone(),
-                    properties: BTreeMap::new(),
+                    properties,
                     row: ri,
                 });
             }
@@ -1649,6 +1736,10 @@ pub fn for_each_row(
         for (ci, role) in mapping.columns.iter().enumerate() {
             if let (Some(ColumnRole::Property(ty, prop)), Some(Some(cell))) = (role, row.get(ci)) {
                 if let Some(&ei) = col_ent.values().find(|ei| ents[**ei].entity_type == *ty) {
+                    // `student_name` beside `student_id`: the id stays in the key.
+                    if prop == "name" && !mapping.keys.is_empty() {
+                        ents[ei].name = cell.clone();
+                    }
                     ents[ei].properties.insert(prop.clone(), cell.clone());
                 }
             }

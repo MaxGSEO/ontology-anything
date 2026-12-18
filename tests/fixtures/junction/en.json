@@ -1,0 +1,5 @@
+[
+  {"student_id": "S1", "course_id": "C1", "grade": "A", "enrolled_on": "2026-03-01"},
+  {"student_id": "S1", "course_id": "C2", "grade": "B", "enrolled_on": "2026-03-02"},
+  {"student_id": "S2", "course_id": "C1", "grade": "C", "enrolled_on": "2026-03-02"}
+]

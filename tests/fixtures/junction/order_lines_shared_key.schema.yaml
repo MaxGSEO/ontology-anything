@@ -1,0 +1,7 @@
+entity_types:
+  - {name: OrderLine, key: [order_id, line_no], properties: {order_id: {type: string, required: true}, line_no: {type: integer, required: true}, qty: {type: integer}, unit_price: {type: number}}}
+  - {name: Order, key: [order_id], properties: {order_id: {type: string, required: true}}}
+  - {name: Product, key: [sku], properties: {sku: {type: string, required: true}}}
+relation_types:
+  - {name: PART_OF, source: OrderLine, target: Order}
+  - {name: FOR_PRODUCT, source: OrderLine, target: Product}

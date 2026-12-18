@@ -108,6 +108,7 @@ pub fn preprocess_text(
 
     Ok(PreprocessedInput {
         columns: None,
+        table_name: None,
         modality: Modality::Text,
         detected_mime,
         duration_ms: None,
@@ -280,6 +281,7 @@ impl Chunker {
         }
         Ok(PreprocessedInput {
             columns: None,
+            table_name: None,
             modality: Modality::Text,
             detected_mime,
             duration_ms: None,

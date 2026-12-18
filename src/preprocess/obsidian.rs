@@ -954,6 +954,7 @@ pub fn notes_part(set: NoteSet<'_>) -> LocatedInput {
     let mut part = LocatedInput::new(
         PreprocessedInput {
             columns: None,
+            table_name: None,
             modality: Modality::Text,
             detected_mime: NOTE_MIME.into(),
             duration_ms: None,

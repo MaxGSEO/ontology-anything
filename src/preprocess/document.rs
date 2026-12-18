@@ -333,6 +333,7 @@ pub fn preprocess_document(
             parts.push(LocatedInput::new(
                 PreprocessedInput {
                     columns: None,
+                    table_name: None,
                     modality: Modality::Image,
                     detected_mime: format.mime().to_string(),
                     duration_ms: None,

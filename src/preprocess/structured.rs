@@ -99,6 +99,7 @@ pub fn preprocess_sqlite(data: &[u8], file: Option<&str>) -> Result<Vec<LocatedI
     let mut part = LocatedInput::new(
         PreprocessedInput {
             columns: None,
+            table_name: None,
             modality: Modality::Text,
             detected_mime: SQLITE_MIME.to_string(),
             duration_ms: None,
@@ -447,6 +448,7 @@ pub fn preprocess_structured(
         let mut part = LocatedInput::new(
             PreprocessedInput {
                 columns: None,
+                table_name: None,
                 modality: Modality::Text,
                 detected_mime: kind.mime().to_string(),
                 duration_ms: None,

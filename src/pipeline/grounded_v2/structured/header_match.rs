@@ -26,11 +26,15 @@
 //!    table makes (`manager`) is the one relation that can link them; two stay open.
 //!
 //! The row type is the type the plain headers describe ([`row_type`]): a column behind a
-//! type's name (`department_name`) says that type is referenced, not the row.
+//! type's name (`department_name`) says that type is referenced, not the row. A column that
+//! holds another type's key (`sku`) references that type too, and a table of such columns
+//! with no row type of its own is a junction table, one relation per row ([`junction`]).
 //!
 //! No model call, no outside word list: the dictionary below is this crate's own.
 
 use std::collections::HashSet;
+
+pub mod junction;
 
 use super::Cell;
 use crate::ir::temporal;
@@ -62,6 +66,15 @@ pub struct TablePlan {
     /// Columns left open because more than one property fits them equally, with those
     /// properties (`Date` with two date properties).
     pub ambiguous: Vec<(usize, Vec<String>)>,
+    /// Second roles: a property of the row type that is also another type's key
+    /// (`order_id` of an order line keyed by `order_id, line_no`) references that type.
+    pub references: Vec<(usize, HeaderRole)>,
+    /// The table has no row type and its rows are relations. Its end columns are
+    /// [`HeaderRole::Entity`] without a relation.
+    pub junction: Option<junction::Junction>,
+    /// Columns that reference a type several relations join to the row type, with none
+    /// picked.
+    pub undecided: Vec<junction::Undecided>,
 }
 
 impl TablePlan {
@@ -84,11 +97,16 @@ impl TablePlan {
                         "column \"{h}\" matches nothing in the schema (another column fits {} too, so both were left out)",
                         and_list(props)
                     ),
-                    None => format!("column \"{h}\" matches nothing in the schema"),
+                    None => unmatched_warning(h),
                 })
             })
             .collect()
     }
+}
+
+/// The warning for column `h` when no type or relation of the schema takes it.
+pub fn unmatched_warning(h: &str) -> String {
+    format!("column \"{}\" matches nothing in the schema", h.trim())
 }
 
 /// `a`, `a and b`, `a, b and c`.
@@ -516,6 +534,17 @@ pub fn entity_col(schema: &OntologySchema, row_ty: &str, h: &str) -> Option<Head
             rel: Some((rel.clone(), *row_is_source)),
         });
     }
+    // The key of one other type (`sku` for a Product keyed by `sku`), when a relation joins
+    // that type to the row.
+    if let Some(et) = junction::key_type(schema, h).filter(|et| et.name != row_ty) {
+        let rel = key_link(schema, row_ty, &et.name, &f);
+        if !matches!(&rel, Err(fits) if fits.is_empty()) {
+            return Some(HeaderRole::Entity {
+                ty: et.name.clone(),
+                rel: rel.ok(),
+            });
+        }
+    }
     // A relation from or to the row type named after the column:
     // `supplier` / `supplier_name` -> WITH_SUPPLIER, `owner` -> OWNED_BY, `signer` -> SIGNED_BY.
     if base.chars().count() >= 4 {
@@ -544,6 +573,59 @@ pub fn entity_col(schema: &OntologySchema, row_ty: &str, h: &str) -> Option<Head
         }
     }
     None
+}
+
+/// The columns that hold the properties of relation `rel` (its own and inherited ones), by
+/// name or alias, less the `taken` ones.
+pub fn relation_prop_columns(
+    schema: &OntologySchema,
+    rel: &str,
+    headers: &[String],
+    taken: &[usize],
+) -> Vec<(String, usize)> {
+    let folded: Vec<(String, String)> = headers
+        .iter()
+        .map(|h| (fold(h), fold(strip_unit(h))))
+        .collect();
+    schema
+        .relation_properties(rel)
+        .iter()
+        .filter_map(|(name, def)| {
+            let wanted: Vec<String> = std::iter::once(name)
+                .chain(&def.aliases)
+                .map(|n| fold(n))
+                .filter(|n| !n.is_empty())
+                .collect();
+            let col = folded
+                .iter()
+                .enumerate()
+                .filter(|(c, _)| !taken.contains(c))
+                .find(|(_, (full, bare))| wanted.contains(full) || wanted.contains(bare))?
+                .0;
+            Some((name.clone(), col))
+        })
+        .collect()
+}
+
+/// [`link`] for a key column of type `ty`, through the parents of both types too, and the
+/// relations that fit when none is picked.
+fn key_link(
+    schema: &OntologySchema,
+    row_ty: &str,
+    ty: &str,
+    f: &str,
+) -> std::result::Result<(String, bool), Vec<String>> {
+    if let Some(l) = link(schema, row_ty, ty, f) {
+        return Ok(l);
+    }
+    let mut cands = junction::joining(schema, row_ty, ty);
+    if cands.len() == 1 {
+        return Ok(cands.remove(0));
+    }
+    let mut names: Vec<String> = cands.into_iter().map(|(r, _)| r).collect();
+    names.sort();
+    names.dedup();
+    Err(names)
 }
 
 /// The header's words less generic modifiers and `own` (the row type's names), unless
@@ -1102,14 +1184,95 @@ fn by_values(
     }
 }
 
-/// Maps a table's headers (and, for ties, the shape of its first rows' cells) to the
-/// schema by the rules of this module.
+/// The plan of a junction table: its ends, and nothing for the columns the relation (or
+/// nothing) declares.
+fn junction_plan(headers: &[String], j: junction::Junction) -> TablePlan {
+    let mut columns: Vec<Option<HeaderRole>> = vec![None; headers.len()];
+    for (c, ty) in &j.ends {
+        columns[*c] = Some(HeaderRole::Entity {
+            ty: ty.clone(),
+            rel: None,
+        });
+    }
+    for (c, role) in &j.described {
+        columns[*c] = Some(role.clone());
+    }
+    tracing::info!(
+        ends = ?j.ends.iter().map(|(c, t)| format!("{}: {t}", headers[*c])).collect::<Vec<_>>(),
+        relations = ?j.links.iter().map(|(r, s, t)| format!("{r} {} -> {}", headers[*s], headers[*t])).collect::<Vec<_>>(),
+        undecided = ?j.undecided.iter().map(|u| &u.relations).collect::<Vec<_>>(),
+        "junction table: no row type, key columns name the ends of a relation"
+    );
+    TablePlan {
+        columns,
+        junction: Some(j),
+        ..Default::default()
+    }
+}
+
+/// `student_name` beside `student_id` is that student's name, not a second student: an
+/// entity column that spells a type whose key column the table also has becomes a property
+/// of the entity the key column names.
+fn attach_names(schema: &OntologySchema, headers: &[String], plan: &mut TablePlan) {
+    let ty_of = |r: &HeaderRole| match r {
+        HeaderRole::Entity { ty, .. } => Some(ty.clone()),
+        _ => None,
+    };
+    let keyed: Vec<(usize, String)> = plan
+        .columns
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| Some((i, ty_of(r.as_ref()?)?)))
+        .chain(
+            plan.references
+                .iter()
+                .filter_map(|(i, r)| Some((*i, ty_of(r)?))),
+        )
+        .filter(|(i, ty)| junction::key_type(schema, &headers[*i]).is_some_and(|t| t.name == *ty))
+        .collect();
+    for (i, h) in headers.iter().enumerate() {
+        let Some(ty) = plan.columns[i].as_ref().and_then(ty_of) else {
+            continue;
+        };
+        let one_key = keyed.iter().filter(|(_, t)| *t == ty).count() == 1;
+        if !one_key || keyed.iter().any(|(c, _)| *c == i) {
+            continue;
+        }
+        let Some(et) = junction::named_type(schema, h).filter(|t| t.name == ty) else {
+            continue;
+        };
+        let p = exact_prop(et, h).unwrap_or_else(|| "name".into());
+        tracing::debug!(header = %h, entity_type = %ty, property = %p, "column describes the entity its key column names");
+        plan.columns[i] = Some(HeaderRole::Prop(ty, p));
+    }
+}
+
+/// [`plan_named`] for a table without a name.
 pub fn plan(schema: &OntologySchema, headers: &[String], rows: &[Vec<Option<Cell>>]) -> TablePlan {
+    plan_named(schema, headers, rows, None)
+}
+
+/// Maps a table's headers (and, for ties, the shape of its first rows' cells) to the
+/// schema by the rules of this module. `title` is what the table is called (its file,
+/// sheet, heading or database table), which picks between relations that fit equally.
+pub fn plan_named(
+    schema: &OntologySchema,
+    headers: &[String],
+    rows: &[Vec<Option<Cell>>],
+    title: Option<&str>,
+) -> TablePlan {
     let row = row_type(schema, headers);
+    let junction = match row {
+        None => junction::detect(schema, headers, rows, title, &[]),
+        Some(r) => junction::instead_of_row(schema, r, headers, rows, title),
+    };
+    if let Some(j) = junction {
+        return junction_plan(headers, j);
+    }
     let mut out = TablePlan {
         row_type: row.map(|r| r.name.clone()),
         columns: vec![None; headers.len()],
-        ambiguous: Vec::new(),
+        ..Default::default()
     };
     let row_name = row.map(|r| r.name.as_str());
     let others = other_names(schema, row_name);
@@ -1143,7 +1306,46 @@ pub fn plan(schema: &OntologySchema, headers: &[String], rows: &[Vec<Option<Cell
                 }
                 None => {}
             }
+            // The row type's own property that is another type's key: both roles, when a
+            // relation joins the two types.
+            if matches!(&role, Some(HeaderRole::Prop(..))) {
+                if let Some(o) = junction::key_type(schema, h).filter(|o| o.name != et.name) {
+                    let rel = key_link(schema, &et.name, &o.name, &f);
+                    if !matches!(&rel, Err(fits) if fits.is_empty()) {
+                        tracing::info!(header = %h, row_type = %et.name, references = %o.name, "column is the row's own property and another type's key");
+                        out.references.push((
+                            i,
+                            HeaderRole::Entity {
+                                ty: o.name.clone(),
+                                rel: rel.ok(),
+                            },
+                        ));
+                        entity_types_named.insert(o.name.clone());
+                    }
+                }
+            }
             out.columns[i] = role;
+        }
+    }
+    // The key of a type no relation joins to the row but one joins to a type the row
+    // references (Product, in order lines whose schema says Order CONTAINS Product).
+    if row.is_some() {
+        for (i, h) in headers.iter().enumerate() {
+            if out.columns[i].is_some() {
+                continue;
+            }
+            let Some(et) = junction::key_type(schema, h) else {
+                continue;
+            };
+            if entity_types_named
+                .iter()
+                .any(|t| *t != et.name && !junction::joining(schema, t, &et.name).is_empty())
+            {
+                out.columns[i] = Some(HeaderRole::Entity {
+                    ty: et.name.clone(),
+                    rel: None,
+                });
+            }
         }
     }
     // Rules 3 and 4 on the open columns; two columns that reach the same property both
@@ -1254,6 +1456,43 @@ pub fn plan(schema: &OntologySchema, headers: &[String], rows: &[Vec<Option<Cell
                 ByValues::Tie(rels) => out.ambiguous.push((i, rels)),
                 ByValues::None => {}
             }
+        }
+    }
+    if let Some(et) = row {
+        attach_names(schema, headers, &mut out);
+        for (i, role) in out
+            .columns
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| Some((i, r.as_ref()?)))
+            .chain(out.references.iter().map(|(i, r)| (*i, r)))
+        {
+            let HeaderRole::Entity { ty, rel: None } = role else {
+                continue;
+            };
+            if let Err(relations) = key_link(schema, &et.name, ty, &fold(strip_unit(&headers[i]))) {
+                if relations.len() > 1 {
+                    out.undecided.push(junction::Undecided {
+                        columns: (None, i),
+                        types: (et.name.clone(), ty.clone()),
+                        relations,
+                    });
+                }
+            }
+        }
+    }
+    // A key several types share names none of them.
+    for (i, h) in headers.iter().enumerate() {
+        if out.columns[i].is_some() || out.ambiguous.iter().any(|(c, _)| *c == i) {
+            continue;
+        }
+        let owners = junction::key_types(schema, h);
+        if owners.len() > 1 {
+            let names = owners
+                .iter()
+                .filter_map(|t| Some(format!("{}.{}", t.name, junction::single_key(schema, t)?)))
+                .collect();
+            out.ambiguous.push((i, names));
         }
     }
     out.ambiguous.sort();
