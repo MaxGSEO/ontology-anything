@@ -33,7 +33,9 @@ pub const CONTRACT: &str = "ontology-anything-property-graph";
 /// something to say (`schema_derived_from`, `schema_not_exported` with the
 /// `not_exported` block of a Meta Ontology Lean export as written, `schema_contradictions`
 /// with the types and properties no data can fill and the rules behind each, see
-/// [`crate::schema::contradictions`], `source_encoding` and
+/// [`crate::schema::contradictions`], `property_rule_added` with a property `same_as`
+/// that adds a rule one side did not state or leaves no possible pair, see
+/// [`crate::schema::property_rules`], `source_encoding` and
 /// `source_encoding_method` for input that was not UTF-8, `entity_typing` with the
 /// counts of an entity-typing run, `same_extent_types` with the entity types whose cases
 /// are the same set, see [`SameExtent`]). 1.5 adds `by` to every entity (Meta Ontology

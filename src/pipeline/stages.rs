@@ -208,6 +208,7 @@ impl ExtractionStrategy for ComposableStrategy {
                 schema_derived_from: None,
                 schema_not_exported: None,
                 schema_contradictions: Vec::new(),
+                property_rule_added: Vec::new(),
                 input_modality: input.modality,
                 schema_mode: options.schema_mode,
                 extraction_strategy: self.name.clone(),
