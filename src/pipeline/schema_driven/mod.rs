@@ -532,6 +532,32 @@ impl<'a> SchemaIndex<'a> {
         self.relation_by_fold.get(&fold(raw)).copied()
     }
 
+    /// `min_length` above 0 that `v` (a blank string) breaks. Other blanks stay absent:
+    /// a numeric bound does not apply to a cell the table left empty.
+    fn blank_min_length_violation(&self, ty: &str, prop: &str, v: &Value) -> Option<Value> {
+        if !v.as_str().is_some_and(|s| s.trim().is_empty()) {
+            return None;
+        }
+        for c in &self.schema.constraints {
+            if ConstraintKind::parse(&c.kind) != Some(ConstraintKind::Range) {
+                continue;
+            }
+            let (t, _) = c.split_target();
+            if t != ty || c.property() != Some(prop) {
+                continue;
+            }
+            let bounded = c
+                .params
+                .get("min_length")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0);
+            if bounded && !in_range(v, &c.params) {
+                return Some(json!({ "params": c.params }));
+            }
+        }
+        None
+    }
+
     /// Value-level constraints (`enum`, `range`, `pattern`) on `ty.prop`: the first one
     /// `v` breaks, as its rule and what it allows (`allowed` values or the rule's `params`).
     fn value_check(
@@ -910,6 +936,10 @@ fn normalize_properties_in(
         match by_fold.get(&fold(&k)) {
             Some((name, def)) => {
                 if is_missing_mark(&v, is_textual(&def.prop_type)) {
+                    // A blank cell is no value, except when `min_length` counts `""`.
+                    if let Some(extra) = idx.blank_min_length_violation(type_name, name, &v) {
+                        reject(name, &v, &def.prop_type, "range", Some(extra));
+                    }
                     continue;
                 }
                 let mut read = v.clone();
