@@ -2026,7 +2026,12 @@ async fn extract_dir_merged(
         }
     }
 
-    let Some(mut merged) = ontology_engine::ir::merge_parts(irs) else {
+    let merged = if user_schema.is_some() {
+        ontology_engine::ir::merge_parts_with_schema(irs)
+    } else {
+        ontology_engine::ir::merge_parts(irs)
+    };
+    let Some(mut merged) = merged else {
         return Err(format!(
             "could not extract any file in {} ({failed} failed, {skipped} skipped)",
             args.file.display()

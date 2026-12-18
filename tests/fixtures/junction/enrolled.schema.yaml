@@ -1,0 +1,5 @@
+entity_types:
+  - {name: Student, key: [student_id], properties: {student_id: {type: string, required: true}}}
+  - {name: Course, key: [course_id], properties: {course_id: {type: string, required: true}}}
+relation_types:
+  - {name: ENROLLED_IN, source: Student, target: Course, properties: {grade: {type: string}, enrolled_on: {type: date}}}

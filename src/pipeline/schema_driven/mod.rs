@@ -138,7 +138,14 @@ pub fn handles(
     if input.modality == Modality::Text {
         let text = borrow_full_text(input);
         let has_record_table = options.ontology_schema.as_ref().is_some_and(|s| {
-            record_table::applies(&text, &input.detected_mime, s, input.columns.as_deref())
+            record_table::applies(
+                &ctx.filename,
+                &text,
+                &input.detected_mime,
+                s,
+                input.columns.as_deref(),
+                offline,
+            )
         });
         if structured_ext::detect_and_parse_extended(&text, &input.detected_mime).is_some() {
             // A table whose columns are one entity type's properties (or a pivot table) is
@@ -425,7 +432,7 @@ fn fold(s: &str) -> String {
         .collect()
 }
 
-struct SchemaIndex<'a> {
+pub(crate) struct SchemaIndex<'a> {
     schema: &'a OntologySchema,
     entity_by_fold: HashMap<String, &'a EntityTypeDef>,
     relation_by_fold: HashMap<String, &'a RelationTypeDef>,
@@ -441,10 +448,15 @@ type TemporalRejects = BTreeMap<(String, String, &'static str, Rejection), usize
 
 /// The unit a header or a table title gives each property's values when a value writes
 /// none of its own (`Weight (g)`, `(단위: g)`), by declared property name.
-pub(super) type ContextUnits = HashMap<String, String>;
+pub(crate) type ContextUnits = HashMap<String, String>;
 
 impl<'a> SchemaIndex<'a> {
-    fn new(schema: &'a OntologySchema) -> Self {
+    /// The schema the index is of.
+    pub(crate) fn schema(&self) -> &'a OntologySchema {
+        self.schema
+    }
+
+    pub(crate) fn new(schema: &'a OntologySchema) -> Self {
         let mut entity_by_fold = HashMap::new();
         for et in &schema.entity_types {
             entity_by_fold.insert(fold(&et.name), et);
@@ -478,7 +490,7 @@ impl<'a> SchemaIndex<'a> {
 
     /// `<Type>.<property>: N value(s) converted from lb to kg` and `... N value(s) in m
     /// held (declared unit kg)` lines, drained. Cell values are never quoted.
-    fn unit_warnings(&self) -> Vec<String> {
+    pub(crate) fn unit_warnings(&self) -> Vec<String> {
         let Ok(mut m) = self.unit_counts.lock() else {
             return Vec::new();
         };
@@ -498,7 +510,7 @@ impl<'a> SchemaIndex<'a> {
     }
 
     /// `<Type>.<property>: N value(s) not read as date (invalid_date)` lines, drained.
-    fn temporal_warnings(&self) -> Vec<String> {
+    pub(crate) fn temporal_warnings(&self) -> Vec<String> {
         let Ok(mut m) = self.temporal_rejects.lock() else {
             return Vec::new();
         };
@@ -790,7 +802,7 @@ fn is_textual(prop_type: &str) -> bool {
 /// A property value the schema did not let in. The caller holds it as a `property` fact
 /// with reason `schema_violation`, so no value is lost without a trace.
 #[derive(Debug, Clone)]
-pub(super) struct ValueReject {
+pub(crate) struct ValueReject {
     pub property: String,
     /// The value as the source or the model gave it, before any coercion.
     pub value: Value,
@@ -977,6 +989,58 @@ fn normalize_properties_in(
         }
     }
     (out, rejects)
+}
+
+/// The properties a row or a database record gives a relation, read as an entity's are:
+/// numbers, dates, units, enums and value constraints of the relation's declared
+/// properties (`defs`). One thing differs: an entity's `n/a` is no value, but in a
+/// relation's typed property (a number, a date) it is returned as a reject. A relation has
+/// no row of its own in the output, so nothing else would say that the cell was filled.
+pub(crate) fn relation_values(
+    idx: &SchemaIndex,
+    rel: &str,
+    defs: &BTreeMap<String, PropertyDef>,
+    raw: Map<String, Value>,
+    context: &ContextUnits,
+) -> (BTreeMap<String, Value>, Vec<ValueReject>) {
+    let marks: Vec<ValueReject> = raw
+        .iter()
+        .filter_map(|(k, v)| {
+            let def = defs.get(k).filter(|d| !is_textual(&d.prop_type))?;
+            let written = v.as_str().is_some_and(|s| !s.trim().is_empty());
+            (written && is_missing_mark(v, false)).then(|| ValueReject {
+                property: k.clone(),
+                value: v.clone(),
+                expected: def.prop_type.clone(),
+                rule: "type",
+                extra: Some(json!({ "why": "missing_mark" })),
+            })
+        })
+        .collect();
+    let (props, mut rejects) =
+        normalize_properties_in(idx, rel, Some(defs), raw, SchemaMode::Strict, context);
+    rejects.extend(marks);
+    (props, rejects)
+}
+
+/// A relation's property value the schema did not let in, for `held`. `name` is the
+/// relation's label (`S1 -> C1`) and `prov` its row.
+pub(crate) fn held_relation_value(
+    rel: &str,
+    name: &str,
+    reject: ValueReject,
+    prov: Option<Provenance>,
+) -> HeldFact {
+    HeldFact {
+        kind: "property".into(),
+        fact_type: rel.to_string(),
+        name: name.to_string(),
+        reason: HeldReason::SchemaViolation,
+        confidence: None,
+        provenance: prov,
+        detail: Some(reject.detail()),
+        ends: Default::default(),
+    }
 }
 
 /// Types the properties of entities read without a model (a nested JSON, YAML, XML or
@@ -2817,6 +2881,9 @@ fn resolve_group(
     let entities = merged;
     let mut out: Vec<Relation> = Vec::new();
     let mut index: HashMap<(String, String, String), usize> = HashMap::new();
+    // Values a repeated relation states differently (a course taken twice): the first
+    // stays, the others are reported. Entities are labelled once the relations are merged.
+    let mut clashes: Vec<(usize, RelationClash)> = Vec::new();
     for mut r in relations {
         if let Some(s) = remap.get(&r.source_id) {
             r.source_id = s.clone();
@@ -2832,9 +2899,11 @@ fn resolve_group(
         match index.get(&key) {
             Some(&i) => {
                 let t = &mut out[i];
-                for (k, v) in r.properties {
-                    t.properties.entry(k).or_insert(v);
-                }
+                clashes.extend(
+                    merge_relation_properties(t, r.properties, r.provenance.first())
+                        .into_iter()
+                        .map(|c| (i, c)),
+                );
                 t.provenance.extend(r.provenance);
                 t.confidence = match (t.confidence, r.confidence) {
                     (Some(a), Some(b)) => Some(a.max(b)),
@@ -2848,7 +2917,60 @@ fn resolve_group(
             }
         }
     }
+    if !clashes.is_empty() {
+        info!(
+            conflicts = clashes.len(),
+            "repeated relations state different property values; the first is kept"
+        );
+        let names: HashMap<&str, String> = entities
+            .iter()
+            .filter_map(|e| Some((e.id.as_str(), e.display_name()?)))
+            .collect();
+        let name = |id: &str| names.get(id).cloned().unwrap_or_else(|| id.to_string());
+        for (i, c) in clashes {
+            let r = &out[i];
+            conflicts.push(PropConflict {
+                entity_type: r.relation_type.clone(),
+                entity: format!("{} -> {}", name(&r.source_id), name(&r.target_id)),
+                property: c.property,
+                kept: c.kept,
+                dropped: c.dropped,
+            });
+        }
+    }
     (entities, out, conflicts)
+}
+
+/// A value of a repeated relation that differs from the one kept.
+pub(crate) struct RelationClash {
+    pub property: String,
+    pub kept: (Value, Option<Provenance>),
+    pub dropped: (Value, Option<Provenance>),
+}
+
+/// Folds the property values of a second statement of relation `r` (stated in `prov`) into
+/// it: a value it lacks is filled in, one that differs is returned. Call before the second
+/// statement's provenance is added.
+pub(crate) fn merge_relation_properties(
+    r: &mut Relation,
+    incoming: BTreeMap<String, Value>,
+    prov: Option<&Provenance>,
+) -> Vec<RelationClash> {
+    let mut out = Vec::new();
+    for (k, v) in incoming {
+        match r.properties.get(&k) {
+            None => {
+                r.properties.insert(k, v);
+            }
+            Some(old) if same_value(old, &v) => {}
+            Some(old) => out.push(RelationClash {
+                kept: (old.clone(), r.provenance.first().cloned()),
+                dropped: (v, prov.cloned()),
+                property: k,
+            }),
+        }
+    }
+    out
 }
 
 fn name_of(entities: &[Entity], id: &str) -> String {
@@ -3640,10 +3762,14 @@ pub async fn extract(
                 prose_ranges = tables.prose.len(),
                 "record tables read without a model"
             );
-            for e in &tables.entities {
-                if let Some(n) = e.display_name() {
-                    if !known.iter().any(|(_, k)| fold(k) == fold(&n)) {
-                        known.push((e.entity_type.clone(), n));
+            // Names for the prompts of the text around the tables: offline there is none.
+            if !offline {
+                let mut seen: HashSet<String> = HashSet::new();
+                for e in &tables.entities {
+                    if let Some(n) = e.display_name() {
+                        if seen.insert(fold(&n)) {
+                            known.push((e.entity_type.clone(), n));
+                        }
                     }
                 }
             }

@@ -1,0 +1,3 @@
+student_id,student_name,course_id,title,grade,enrolled_on,score
+S1,Ann,C1,Math,A,2026-03-01,"1,200.5"
+S2,Bo,C1,Math,B,2026-02-30,n/a

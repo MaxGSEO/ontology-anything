@@ -1024,11 +1024,14 @@ struct Merged {
     relation_origins: conflict::Origins,
     /// `(type, source, target)` -> position in `relations`, so a duplicate is found in O(1).
     relation_index: HashMap<(String, String, String), usize>,
+    /// Key properties per entity type of the caller's schema: a name that only repeats one
+    /// yields to the name the entity's own row gives. Empty without a schema.
+    keys: HashMap<String, Vec<String>>,
     held: Vec<HeldFact>,
 }
 
 impl Merged {
-    fn new(schema: &OntologySchema) -> Self {
+    fn new(schema: &OntologySchema, user_schema: bool) -> Self {
         let array = |p: &crate::schema::PropertyDef| p.prop_type.eq_ignore_ascii_case("array");
         let mut multi = HashSet::new();
         for t in &schema.entity_types {
@@ -1050,8 +1053,25 @@ impl Merged {
             entity_origins: Default::default(),
             relation_origins: Default::default(),
             relation_index: HashMap::new(),
+            keys: schema
+                .entity_types
+                .iter()
+                .filter(|_| user_schema)
+                .map(|t| (t.name.clone(), t.keys.clone()))
+                .collect(),
             held: Vec::new(),
         }
+    }
+
+    /// True when `name` only repeats a key of `e` (`U1`, from a cell that references it).
+    fn name_is_key(&self, e: &Entity, name: &str) -> bool {
+        self.keys.get(&e.entity_type).is_some_and(|keys| {
+            keys.iter().filter(|k| *k != "name").any(|k| {
+                e.properties
+                    .get(k)
+                    .is_some_and(|v| crate::serializer::value_text(v).trim() == name.trim())
+            })
+        })
     }
 
     fn hold(&mut self, clash: conflict::Clash, fact_type: String, name: String) {
@@ -1077,7 +1097,9 @@ impl Merged {
         let old_name = t.display_name();
         let new_name = e.display_name();
         if let (Some(old), Some(new)) = (old_name, new_name) {
-            if looks_like_email_stub(&old) && !looks_like_email_stub(&new) {
+            if (looks_like_email_stub(&old) && !looks_like_email_stub(&new))
+                || (self.name_is_key(t, &old) && !self.name_is_key(&e, &new))
+            {
                 if !t.aliases.contains(&old) {
                     t.aliases.push(old);
                 }
@@ -1246,6 +1268,17 @@ fn merge_property_defs(
 /// the union. A property one part declares with another datatype keeps the first one and
 /// adds a `meta.warnings` line.
 pub fn merge_parts(parts: Vec<OntologyIR>) -> Option<OntologyIR> {
+    merge(parts, false)
+}
+
+/// [`merge_parts`] for parts read under the caller's schema, whose keys are declared, not
+/// inferred: an entity another file names only by its key (`U1` in `assignments.csv`) takes
+/// the name its own row gives (`Ann` in `users.csv`), whichever file comes first.
+pub fn merge_parts_with_schema(parts: Vec<OntologyIR>) -> Option<OntologyIR> {
+    merge(parts, true)
+}
+
+fn merge(parts: Vec<OntologyIR>, user_schema: bool) -> Option<OntologyIR> {
     let mut it = parts.into_iter();
     let mut base = it.next()?;
     if it.len() == 0 {
@@ -1324,7 +1357,7 @@ pub fn merge_parts(parts: Vec<OntologyIR>) -> Option<OntologyIR> {
         groups.join(links);
         groups.roots
     };
-    let mut m = Merged::new(&base.schema);
+    let mut m = Merged::new(&base.schema, user_schema);
 
     // Collapse base entities that a later part bridged into the same group.
     let mut root_to_pos: HashMap<usize, usize> = HashMap::new();

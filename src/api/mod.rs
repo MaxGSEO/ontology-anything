@@ -836,7 +836,15 @@ impl OntologyEngine {
                 &mut ir,
             )
             .await?;
-            crate::pipeline::nary::apply(&part.input, &mut ir);
+            crate::pipeline::nary::apply(&part.input, &mut ir, user_schema.is_some());
+            if user_schema.is_some() {
+                let unread = crate::pipeline::schema_driven::record_table::unread_tables(
+                    &ctx.filename,
+                    &part.input,
+                    &ir,
+                );
+                ir.meta.warnings.extend(unread);
+            }
             ir.meta.warnings.extend(repairs);
             drop(part);
             let stamp = if lazy_lineage {
@@ -965,7 +973,15 @@ impl OntologyEngine {
                     Err(e) => return Err(e),
                 },
             };
-            crate::pipeline::nary::apply(&part.input, &mut ir);
+            crate::pipeline::nary::apply(&part.input, &mut ir, user_schema.is_some());
+            if user_schema.is_some() && !deterministic {
+                let unread = crate::pipeline::schema_driven::record_table::unread_tables(
+                    &part_ctx.filename,
+                    &part.input,
+                    &ir,
+                );
+                ir.meta.warnings.extend(unread);
+            }
             if lazy_lineage {
                 lazy_stamp = Some(crate::pipeline::lineage::LineageStamp::for_ir(
                     &ir,
@@ -1017,7 +1033,12 @@ impl OntologyEngine {
             }
             irs.push(ir);
         }
-        let ir = match crate::ir::merge_parts(irs) {
+        let merged = if user_schema.is_some() {
+            crate::ir::merge_parts_with_schema(irs)
+        } else {
+            crate::ir::merge_parts(irs)
+        };
+        let ir = match merged {
             Some(mut ir) if !attachment_docs.is_empty() => {
                 link_attachments(&mut ir, &attachment_docs);
                 Some(ir)
