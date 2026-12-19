@@ -718,3 +718,34 @@ fn zip_of(dir: &Path) -> Vec<u8> {
     add(&mut w, dir, dir);
     w.finish().unwrap().into_inner()
 }
+
+#[test]
+fn folder_merge_uses_the_requested_source() {
+    let tmp = tempfile::tempdir().unwrap();
+    let notes = tmp.path().join("notes");
+    write_note(&notes, "Meeting.md", "[[Alpha]]\n");
+    let tables = tmp.path().join("tables");
+    write_note(&tables, "a.csv", "name,value\nA,1\n");
+    write_note(&tables, "b.csv", "name,value\nB,2\n");
+    let uri = "https://wiki.example.com/team";
+    for (path, flags, title) in [
+        (
+            notes.clone(),
+            vec!["--merge", "--title", "Reports"],
+            "Reports",
+        ),
+        (notes.clone(), vec!["--merge"], "notes"),
+        (
+            notes.join("Meeting.md"),
+            vec!["--title", "Reports"],
+            "Reports",
+        ),
+        (tables, vec!["--merge", "--title", "Reports"], "Reports"),
+    ] {
+        let mut args = aom_args(path.to_str().unwrap(), &["--source-uri", uri]);
+        args.extend(flags.into_iter().map(String::from));
+        let doc = json_ok(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        assert_eq!(doc["source"]["uri"], uri, "{path:?}");
+        assert_eq!(doc["source"]["title"], title, "{path:?}");
+    }
+}

@@ -23,7 +23,7 @@
         "type": "string"
       },
       "records": {
-        "description": "List of record objects mapping column names to values. Strings like '12,000\uc6d0' or '2026/10/03' are normalized; ref columns accept an id, name (auto-created when create_missing_refs=true), or object. Optional per record: id (update row), _locator, _evidence, _note, _source.",
+        "description": "List of record objects mapping column names to values. Strings like '12,000\uc6d0' or '2026/10/03' are normalized; ref columns accept an id, name (auto-created when create_missing_refs=true), or object. Optional per record: id (update row), _locator, _evidence, _note, _source. _recorded_at is when the source recorded the value and _superseded_at is when it corrected it.",
         "items": {
           "additionalProperties": true,
           "type": "object"
@@ -746,7 +746,7 @@
     "additionalProperties": false,
     "properties": {
       "payload": {
-        "description": "JSON printed by 'ontology-anything -f auto_ontology_mcp': source, entities, records, concepts, passages, glossary, held.",
+        "description": "JSON printed by 'ontology-anything extract <file> -f auto_ontology_mcp': source, entities, records, concepts, passages, glossary, held.",
         "type": "string"
       }
     },
