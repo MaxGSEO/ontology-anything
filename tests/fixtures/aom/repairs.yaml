@@ -1,0 +1,7 @@
+entity_types:
+  - name: Repairs
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      approved: {type: boolean}
+relation_types: []

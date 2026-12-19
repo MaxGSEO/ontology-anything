@@ -26,13 +26,21 @@ meeting.txt · diagram.png · standup.wav · demo.mp4
 
 **Record time.** A valid date says when a value applies. Record time says when the source knew that version. In `property_graph` 1.5, each version has its own entity with `recorded_at` and, when known, `superseded_at` both on the entity and in its `properties`. Its provenance identifies the source row and quotes it. In `auto_ontology_mcp` 1.6 the corresponding `add_records` rows carry `_recorded_at`, `_superseded_at`, `_locator` and `_evidence`. An open record period omits the end timestamp. [Offline extraction test for both formats](../tests/record_time.rs)
 
-To check folder imports and correction history against AOM-275, run the following from this checkout with the sibling repository's Python environment. The script loads the pinned MCP source from local Git, extracts the fixtures offline, and uses a fresh SQLite store under `TMPDIR`. Set `OA_AOM_PYTHON` to select another interpreter with the same dependencies.
+To check repair queries, folder imports and correction history against Auto Ontology MCP main `853f707f5a461f47806d9821565fa8b8bdeac801`, run the following from this checkout with the sibling repository's Python environment. The script loads the pinned MCP source from local Git, extracts the fixtures offline, and uses a fresh SQLite store under `TMPDIR`. Set `OA_AOM_PYTHON` to select another interpreter with the same dependencies.
 
 ```sh
 OA_AOM_ROOT=../auto-ontology-mcp sh scripts/check-aom-ingest.sh
 ```
 
-Each JSON Lines entry supplies its own `ontology` payload. The two Meeting notes receive distinct source IDs, while the merged payload uses the single requested title and URI. Importing the C7 bundle twice returns one cited amount at each lookup time. [AOM-275 import contract and tests](https://github.com/gogoymh/auto-ontology-mcp/commit/9ea0a513120e06e446b806ddc4c77acfe2d668ce)
+The repair fixture has three approval values: false (brake), true (pump) and blank (valve). After ingestion, pass the original question to both `validate_sql` and `run_sql`. For example, call either tool with these arguments:
+
+```json
+{"datasource":"knowledge","sql":"SELECT name FROM repairs","question":"미승인 수리"}
+```
+
+When an English or Korean question explicitly requests a negative state and identifies one matching column, inspect the returned `warnings` before using the rows. Here both tools suggest `repairs.approved = 0` for the query above and for `WHERE approved = TRUE`. Append `WHERE approved = FALSE` and repeat both calls with the same question. The warning clears and only brake is returned. The blank cell remains SQL `NULL`. [AOM-276](https://github.com/gogoymh/auto-ontology-mcp/commit/0c39b23b6ab468ce2c0e87290e427246080c9387)
+
+In the OA-288 folder check, each JSON Lines entry supplies its own `ontology` payload. The two Meeting notes receive distinct source IDs, while the merged payload uses the single requested title and URI. Importing the C7 bundle twice returns one cited amount at each lookup time. [AOM-275 import contract and tests](https://github.com/gogoymh/auto-ontology-mcp/commit/34c70f619672de5b2f2cecca55a64164fd61daca)
 
 auto-ontology-mcp main `a968e640` includes AOM-269 (MOL-148). `add_records` validates `_recorded_at` and `_superseded_at` as row metadata. To look up a value, call `read_fact(entity, keys, field, valid_at, known_at)` with the complete natural key. The response gives the lookup `status` and, for each matching fact, its value, source title, locator and evidence quote. [Pinned main revision](https://github.com/gogoymh/auto-ontology-mcp/tree/a968e6405af1bd32580d2bd210a8ef64832ac962) · [AOM-269 lookup tests](https://github.com/gogoymh/auto-ontology-mcp/blob/14866316e23e0966f68996fb8a5fbb7d16aed9ef/tests/test_bitemporal_facts.py)
 
@@ -159,6 +167,26 @@ Since MOL-129 (meta-ontology-lean `90166bb1`) a 'same' mapping between two class
 Since MOL-132 (meta-ontology-lean `6fabc1e8`) a case that a model typed can test a 'same' mapping but cannot ground a match. A mapping backed only by such cases is `unconfirmed` with reason `cases_not_independent` unless another ground also gave it, no rival class exists, and at least one parent, child or sibling class is refuted on both sides; `independence.failed` names the condition that is missing (`no_other_ground`, `rival` or `no_neighbour_refuted`). `property_graph` 1.5 states who typed each entity in `entities[].by`, in the syntax MOL's `isAiActor` reads. It is `ai:<model>` when a model chose the type, also when `exact_quote_verifier` accepted the entity, because the quote only shows that the name is in the source. It is `source` when a table, SQL, RDF `rdf:type`, a graph label or your schema gave the type. An entity merged from several parts is `source` when one of them was. When a model typed at least one entity, `meta.entity_typed_by` counts both kinds (`{"ai": 3, "source": 0}`), and a warning on stderr and in `meta.warnings` says that one human decision in `decisions/` settles the mapping. Since MOL-147 (`e69ebc0c`), MOL reads `entities[].by` directly from `property_graph` 1.5 and uses it to distinguish independently typed cases from model-typed cases. `auto_ontology_mcp` records have no field for `by`; `--loss-report` counts the entities a model typed as `entity_typed_by`. [`tests/trilogy_typed_by.rs`](../tests/trilogy_typed_by.rs) checks every `by` against MOL's rule.
 
 MOL-148 (`adccd9a9`, verified on main `41dbd52a8bf4`) checks both time axes for cross-source value conflicts. A record period includes `recorded_at` and excludes `superseded_at`. For example, the two amounts for C7 both apply from January 1. If the source retires 100 at the instant it records 120 on February 10, only 120 is known at that instant. If the earlier record closes later, the amounts conflict during the overlap of their valid and record periods. Missing or invalid record times cannot establish that two versions were known at disjoint times. [C7 source rows](../tests/fixtures/record_time/contracts.csv)
+
+### Compare a re-extracted property graph
+
+From the Ontology Anything checkout, set `MOL` to the absolute path of a built Meta Ontology Lean checkout at main `968b39e89d3bd4811b11db51149b05ddcccf5bfd`. This example copies a two-ontology workspace and replaces one graph after saving the baseline.
+
+```sh
+scratch=$(mktemp -d)
+work="$scratch/work"
+cp -R tests/fixtures/meta_ontology/mol147 "$work"
+(cd "$MOL" && lake exe meta-ontology check "$work" --out "$scratch/baseline")
+cargo run --locked --offline --bin ontology-anything -- extract examples/team.csv \
+  --offline --schema examples/team.schema.yaml -f property_graph \
+  > "$work/ontologies/social/property_graph.json"
+(cd "$MOL" && lake exe meta-ontology check "$work" --baseline "$scratch/baseline" --out "$scratch/current")
+jq '{changes, affected_mappings: .impact.affected_mappings}' "$scratch/current/report.json"
+```
+
+Read `changes[].before` and `changes[].after` together. A new mapping has `before: "absent"`, a removed mapping has `after: "absent"`, and a verdict transition shows both verdicts. Each entry’s `caused_by.files` lists the changed files in the relevant group. Check `impact.affected_mappings` even when the verdict stays the same: it includes mappings whose evidence changed in detection power. [MOL-156](https://github.com/gogoymh/meta-ontology-lean/commit/4cabb85beb2c524aad3b4593cb47b2a26b47bcf0)
+
+The GitHub Action for `semdiff` is named **Meta Ontology Lean**. [MOL-155](https://github.com/gogoymh/meta-ontology-lean/commit/566514d839c2ddbc97f8028a56968e3d8d811610)
 
 With the published v0.2.0 CLI, run `meta-ontology semdiff old.ttl new.linkml.yaml --md report.md` to compare two ontology versions. A breaking change produces exit code 1. The release includes MOL-152’s axiom audit of private and compiler-generated declarations. [v0.2.0 release](https://github.com/gogoymh/meta-ontology-lean/releases/tag/v0.2.0) · [Pinned axiom audit](https://github.com/gogoymh/meta-ontology-lean/blob/7bb606c884d106f6eaab237b364e747cfb8371ab/bench/results/audit.txt)
 
