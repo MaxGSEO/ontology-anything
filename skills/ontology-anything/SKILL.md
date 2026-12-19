@@ -122,6 +122,8 @@ a property's `aliases` (`salary: {type: number, aliases: [Gehalt, 연봉]}`; `la
 header two properties fit equally is left unmatched, and strict mode lists every column it leaves
 out in `meta.warnings` by its name, never its cells.
 
+SQLite row and foreign-key evidence cites the file and table. Ordinary rows retain their positive rowid as `line` when it fits. For `WITHOUT ROWID`, `pointer` contains the ordered primary-key column/value pairs as JSON. Foreign keys match the complete tuple. A NULL component produces no relation. Check `meta.warnings` for missing or ambiguous targets, explicit collations or type conversions the reader cannot compare, and incomplete pages or records. The reader caps extraction at 10,000 rows per table, 50,000 rows per database and 4 MiB per record.
+
 ## How facts are found
 
 The default strategy is `grounded_v17`. On the benchmark schema, or with `--pin-models`, it keeps the exact same fixed model backbone as `grounded_v14`, `grounded_v15`, and `grounded_v16` —
