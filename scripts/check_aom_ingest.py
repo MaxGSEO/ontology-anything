@@ -19,6 +19,20 @@ async def check(scratch):
             response = await client.call_tool(tool, args)
             return json.loads(response.content[0].text)
 
+        await call("ingest_ontology_anything", payload=(scratch / "repairs.json").read_text())
+        query = "SELECT name, approved FROM repairs"
+        for clause, expect_warning in [("", True), (" WHERE approved = TRUE", True),
+                                       (" WHERE approved = FALSE", False)]:
+            for tool in ("validate_sql", "run_sql"):
+                result = await call(tool, datasource="knowledge", sql=query + clause + " ORDER BY name",
+                                    question="미승인 수리")
+                warned = any("repairs.approved = 0" in w for w in result["warnings"])
+                assert warned == expect_warning, (tool, clause, result)
+                if tool == "run_sql" and not clause:
+                    assert result["rows"] == [["brake", 0], ["pump", 1], ["valve", None]], result
+                if tool == "run_sql" and not expect_warning:
+                    assert result["rows"] == [["brake", 0]], result
+
         payload = (scratch / "contracts.json").read_text()
         for _ in range(2):
             await call("ingest_ontology_anything", payload=payload)
