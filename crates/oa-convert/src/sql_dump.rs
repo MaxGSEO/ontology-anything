@@ -794,6 +794,8 @@ impl Reader {
                 name: name.to_string(),
                 cols: Vec::new(),
                 pk_cols: Vec::new(),
+                without_rowid: false,
+                collated: Vec::new(),
                 rowid_alias: None,
                 fks: Vec::new(),
             },
@@ -1186,7 +1188,11 @@ impl Reader {
             top_t.rows.extend(rows);
             for fk in fks {
                 let same = |f: &ForeignKey| {
-                    f.col.eq_ignore_ascii_case(&fk.col)
+                    f.cols.len() == fk.cols.len()
+                        && f.cols
+                            .iter()
+                            .zip(&fk.cols)
+                            .all(|(a, b)| a.eq_ignore_ascii_case(b))
                         && f.ref_table.eq_ignore_ascii_case(&fk.ref_table)
                 };
                 if !top_t.def.fks.iter().any(same) {
@@ -1251,7 +1257,11 @@ impl Reader {
                 from_k,
                 &to_k,
                 loc,
-                &format!("FOREIGN KEY ({}) REFERENCES {}", fk.col, fk.ref_table),
+                &format!(
+                    "FOREIGN KEY ({}) REFERENCES {}",
+                    fk.cols.join(", "),
+                    fk.ref_table
+                ),
             );
         }
 
@@ -1298,8 +1308,9 @@ impl Reader {
                     .get(&fk.ref_table.to_ascii_lowercase())
                     .copied();
                 let target_col = fk
-                    .ref_col
-                    .clone()
+                    .ref_cols
+                    .as_ref()
+                    .and_then(|c| c.first().cloned())
                     .or_else(|| rt.and_then(|rt| self.tables[rt].def.pk_cols.first().cloned()))
                     .unwrap_or_else(|| "id".to_string());
                 let empty = HashMap::new();
@@ -1317,11 +1328,11 @@ impl Reader {
                         }),
                     None => &empty,
                 };
-                let rel = fk_relation_name(&fk.col, &fk.ref_table);
+                let rel = fk_relation_name(&fk.cols[0], &fk.ref_table);
                 let mut miss = Tally::default();
                 let mut example = None;
                 for &ni in &t.rows {
-                    let Some(v) = row_value(&g.nodes[ni], &fk.col) else {
+                    let Some(v) = row_value(&g.nodes[ni], &fk.cols[0]) else {
                         continue;
                     };
                     match map.get(&v) {
@@ -1337,7 +1348,7 @@ impl Reader {
                         "{} `{}`.`{}` value(s) match no `{}` row, so no {rel} relation (first at line {}: {})",
                         miss.count,
                         t.name,
-                        fk.col,
+                        fk.cols[0],
                         fk.ref_table,
                         miss.first,
                         example.unwrap_or_default()

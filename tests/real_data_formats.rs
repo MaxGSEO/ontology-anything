@@ -1223,3 +1223,119 @@ fn folder_merge_supports_all_output_formats() {
     assert!(rels_csv.contains("WORKS_AT"));
     assert!(rels_csv.contains("ORGANIZES"));
 }
+
+#[test]
+fn sqlite_composite_keys_match_join() {
+    for storage in ["", "WITHOUT ROWID"] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("inventory.db");
+        let target = if storage.is_empty() {
+            "products(region,sku)"
+        } else {
+            "products"
+        };
+        let sql = format!("PRAGMA page_size=512;
+            CREATE TABLE products(name TEXT,sku INTEGER,region TEXT,detail TEXT,PRIMARY KEY(region,sku)) {storage};
+            CREATE TABLE stocks(name TEXT PRIMARY KEY,r TEXT,s INTEGER, FOREIGN KEY(r,s) REFERENCES {target}) {storage};
+            WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<10)
+            INSERT INTO products SELECT 'Product '||i,i,'west',printf('%02600d',i) FROM n;
+            INSERT INTO stocks SELECT 'Stock '||sku,region,sku FROM products;
+            INSERT INTO stocks VALUES ('Unknown','west',999),('Null','west',NULL);
+            SELECT stocks.name, products.name FROM stocks JOIN products ON r=region AND s=sku;");
+        let oracle = Command::new("sqlite3").arg(&db).arg(sql).output().unwrap();
+        assert!(oracle.status.success(), "{:?}", oracle.stderr);
+        let extract_partial = || -> Value {
+            let out = cli_out(&["extract", db.to_str().unwrap(), "--offline"]);
+            assert_eq!(
+                out.status.code(),
+                Some(3),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            serde_json::from_slice(&out.stdout).unwrap()
+        };
+        let doc = extract_partial();
+        assert_eq!(doc["meta"]["ai_calls"], 0);
+        let pairs = String::from_utf8(oracle.stdout).unwrap();
+        assert_eq!(pairs.lines().count(), 10);
+        assert_eq!(relations(&doc).len(), 10);
+        for pair in pairs.lines() {
+            let (src, dst) = pair.split_once('|').unwrap();
+            let stock = entity(&doc, "Stock", src);
+            let product = entity(&doc, "Product", dst);
+            assert_eq!(product["properties"]["detail"].as_str().unwrap().len(), 500);
+            let edge = relations(&doc)
+                .iter()
+                .find(|r| r["source_id"] == stock["id"] && r["target_id"] == product["id"])
+                .unwrap();
+            for (obj, table) in [(stock, "stocks"), (product, "products"), (edge, "stocks")] {
+                let cite = &obj["provenance"][0];
+                assert_eq!(cite["sheet"], table);
+                assert_eq!(cite["file"], "inventory.db");
+                if storage.is_empty() {
+                    assert!(cite["line"].is_number());
+                } else {
+                    assert!(cite["pointer"]
+                        .as_str()
+                        .unwrap()
+                        .contains(if table == "stocks" { src } else { "west" }));
+                }
+            }
+        }
+        let warnings = doc["meta"]["warnings"].to_string();
+        assert!(
+            warnings.contains("stocks(r, s) -> products(region, sku)")
+                && warnings.contains("(1 affected)"),
+            "{warnings}"
+        );
+        // Remove the last page. Other pages and their provenance remain readable.
+        let size = std::fs::metadata(&db).unwrap().len();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&db)
+            .unwrap()
+            .set_len(size - 512)
+            .unwrap();
+        let partial = extract_partial();
+        assert!(partial["meta"]["warnings"]
+            .to_string()
+            .contains("incomplete"));
+        assert!(!entities(&partial).is_empty());
+    }
+}
+
+#[test]
+fn sqlite_warns_for_unresolved_declared_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("unresolved.sqlite");
+    let status = Command::new("sqlite3")
+        .arg(&db)
+        .arg(
+            "
+        CREATE TABLE parents(code TEXT, label TEXT COLLATE NOCASE);
+        INSERT INTO parents VALUES ('same','one'),('same','two');
+        CREATE TABLE children(name TEXT, code TEXT REFERENCES parents(code),
+            label TEXT REFERENCES parents(label), missing INTEGER REFERENCES absent(id));
+        INSERT INTO children VALUES ('First','same','ONE',1),('Second','same','two',2);",
+        )
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let out = cli_out(&["extract", db.to_str().unwrap(), "--offline"]);
+    assert_eq!(out.status.code(), Some(3));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(relations(&doc).is_empty());
+    let warnings = doc["meta"]["warnings"].as_array().unwrap();
+    for constraint in [
+        "children(code) -> parents(code): ambiguous target",
+        "children(label) -> parents(label)",
+        "children(missing) -> absent(id)",
+    ] {
+        assert!(
+            warnings.iter().any(|w| w
+                .as_str()
+                .is_some_and(|s| s.contains(constraint) && s.contains("(2 affected)"))),
+            "{warnings:?}"
+        );
+    }
+}

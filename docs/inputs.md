@@ -99,3 +99,7 @@ for seg in &doc.segments {
     println!("{} => {:?}", seg.locator.describe(), seg.as_text()); // "slide 2, notes" => Some("...")
 }
 ```
+
+## SQLite row locations
+
+SQLite row and foreign-key evidence cites the file and table. Ordinary rows retain their positive rowid as `line` when it fits. For `WITHOUT ROWID`, `pointer` contains the ordered primary-key column/value pairs as JSON. Foreign keys match the complete tuple. A NULL component produces no relation. Check `meta.warnings` for missing or ambiguous targets, explicit collations or type conversions the reader cannot compare, and incomplete pages or records. The reader caps extraction at 10,000 rows per table, 50,000 rows per database and 4 MiB per record.
