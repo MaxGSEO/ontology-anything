@@ -2343,7 +2343,9 @@ async fn extract_dir_merged(
     // One line for every file that carried a GPS position, not one per file.
     #[cfg(feature = "documents")]
     ontology_engine::preprocess::media::collapse_location_warnings(&mut merged.meta.warnings);
-    if args.title.is_none() && !dir_name.is_empty() {
+    if let Some(title) = &args.title {
+        merged.source.title.clone_from(title);
+    } else if !dir_name.is_empty() {
         merged.source.title = dir_name;
     }
     if !known_entities.is_empty() {

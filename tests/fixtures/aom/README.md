@@ -14,6 +14,8 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   file was not replaced.
   At main `a968e6405af1bd32580d2bd210a8ef64832ac962` (including AOM-269), the dump below matched all seven stored schemas, including `add_records`.
   Its handler validates `_recorded_at` and `_superseded_at` inside each record.
+  At AOM-275 (`9ea0a513120e06e446b806ddc4c77acfe2d668ce`), the dump changed only the
+  descriptions of `add_records.records` and `ingest_ontology_anything.payload`.
   The C7 CLI test checks those fields and the citations for both versions.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
