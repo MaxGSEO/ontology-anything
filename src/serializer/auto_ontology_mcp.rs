@@ -515,10 +515,28 @@ fn type_concepts(ir: &OntologyIR) -> Vec<Value> {
     out
 }
 
+/// The entity type a relation type starts from when it names one of the schema's types:
+/// `None` for a relation from any type (`*`), which has no entity Term to ride on.
+fn relation_source_owner<'a>(
+    schema: &'a crate::schema::OntologySchema,
+    rt: &crate::schema::RelationTypeDef,
+) -> Option<&'a str> {
+    let source = rt.source.trim();
+    if source == "*" {
+        return None;
+    }
+    schema
+        .entity_types
+        .iter()
+        .find(|e| e.name == source)
+        .map(|e| e.name.as_str())
+}
+
 /// The entity type whose `define_entity.ontology.constraints` carries relation rule `c`
-/// as given: a `symmetric`, `transitive` or `inverse_of` rule rides on its relation's
-/// source type (as a `foreign_key` does), so `--schema` reads it back. `None` for any other
-/// rule, or a relation whose source is any type (`*`).
+/// as given: a `symmetric`, `transitive`, `inverse_of`, `reflexive`, `irreflexive`,
+/// `asymmetric` or `property_chain` rule rides on its relation's source type (as a
+/// `foreign_key` does), so `--schema` reads it back. `None` for any other rule, or a
+/// relation whose source is any type (`*`).
 fn relation_rule_owner<'a>(
     schema: &'a crate::schema::OntologySchema,
     c: &crate::schema::SchemaConstraint,
@@ -526,7 +544,15 @@ fn relation_rule_owner<'a>(
     use crate::schema::ConstraintKind;
     if !matches!(
         ConstraintKind::parse(&c.kind),
-        Some(ConstraintKind::Symmetric | ConstraintKind::Transitive | ConstraintKind::InverseOf)
+        Some(
+            ConstraintKind::Symmetric
+                | ConstraintKind::Transitive
+                | ConstraintKind::InverseOf
+                | ConstraintKind::Reflexive
+                | ConstraintKind::Irreflexive
+                | ConstraintKind::Asymmetric
+                | ConstraintKind::PropertyChain
+        )
     ) {
         return None;
     }
@@ -534,11 +560,38 @@ fn relation_rule_owner<'a>(
         .relation_types
         .iter()
         .find(|r| r.name == c.target.trim())?;
-    schema
-        .entity_types
-        .iter()
-        .find(|e| e.name == rt.source)
-        .map(|e| e.name.as_str())
+    relation_source_owner(schema, rt)
+}
+
+/// The IRI the user declared on a relation type (not one a builtin vocabulary filled in).
+fn relation_user_iri(rt: &crate::schema::RelationTypeDef) -> Option<&str> {
+    rt.iri
+        .as_deref()
+        .filter(|_| rt.iri_source != Some(crate::schema::IriSource::Builtin))
+}
+
+/// `{kind: "relation_type", target, params}` for a relation type from a concrete entity
+/// type that declares an `iri`, `same_as`, `subclass_of` or `disjoint_with`: the store keeps
+/// the source Term's ontology constraints as given, so `--schema` puts them back on the
+/// relation type (`src/schema/aom.rs`). `None` when it declares none of them.
+fn relation_type_entry(rt: &crate::schema::RelationTypeDef) -> Option<Value> {
+    let mut params = Map::new();
+    if let Some(iri) = relation_user_iri(rt) {
+        params.insert("iri".into(), json!(iri));
+    }
+    if !rt.same_as.is_empty() {
+        params.insert("same_as".into(), json!(rt.same_as));
+    }
+    if let Some(p) = rt.subclass_of.as_deref().filter(|p| !p.trim().is_empty()) {
+        params.insert("subclass_of".into(), json!(p));
+    }
+    if !rt.disjoint_with.is_empty() {
+        params.insert("disjoint_with".into(), json!(rt.disjoint_with));
+    }
+    if params.is_empty() {
+        return None;
+    }
+    Some(json!({"kind": "relation_type", "target": rt.name, "params": params}))
 }
 
 /// One warning per kind of schema rule the store cannot keep, with its count and targets.
@@ -578,13 +631,15 @@ fn store_loss_warnings(ir: &OntologyIR) -> Vec<String> {
             .flat_map(|r| r.properties.keys().map(move |p| format!("{}.{p}", r.name)))
             .collect(),
     ));
+    // A relation type from a concrete entity type keeps these on its source Term
+    // (`kind: "relation_type"`); one from any type (`*`) has no Term to keep them on.
     let mut rel_terms: Vec<String> = Vec::new();
-    for r in &schema.relation_types {
-        if let Some(iri) = r
-            .iri
-            .as_ref()
-            .filter(|_| r.iri_source != Some(crate::schema::IriSource::Builtin))
-        {
+    for r in schema
+        .relation_types
+        .iter()
+        .filter(|r| relation_source_owner(schema, r).is_none())
+    {
+        if let Some(iri) = relation_user_iri(r) {
             rel_terms.push(format!("{} iri {iri}", r.name));
         }
         for s in &r.same_as {
@@ -593,8 +648,14 @@ fn store_loss_warnings(ir: &OntologyIR) -> Vec<String> {
         if let Some(p) = &r.subclass_of {
             rel_terms.push(format!("{} subclass_of {p}", r.name));
         }
+        for d in &r.disjoint_with {
+            rel_terms.push(format!("{} disjoint_with {d}", r.name));
+        }
     }
-    kinds.push(("relation type iri, same_as and subclass_of", rel_terms));
+    kinds.push((
+        "relation type iri, same_as, subclass_of and disjoint_with",
+        rel_terms,
+    ));
     let wildcard_sources: Vec<String> = schema
         .relation_types
         .iter()
@@ -1057,19 +1118,28 @@ pub(crate) fn write(
         // A multi-column foreign key: the store keeps the Term's `ontology.constraints` as
         // given, so the key's pairs and auto-ontology-mcp's name for it travel there.
         let mut entity_constraints = entity_constraints;
-        // So do the symmetric, transitive and inverse_of rules of relations from this type.
-        let relation_rules: Vec<Value> = ir
+        // So do the rules (symmetric, transitive, inverse_of, reflexive, irreflexive,
+        // asymmetric, property_chain) and the declared iri, same_as, subclass_of and
+        // disjoint_with of relations from this type.
+        let mut relation_rules: Vec<Value> = ir
             .schema
             .constraints
             .iter()
             .filter(|c| relation_rule_owner(&ir.schema, c) == Some(type_name))
             .map(|c| constraint_json(c, true))
             .collect();
+        relation_rules.extend(
+            ir.schema
+                .relation_types
+                .iter()
+                .filter(|r| relation_source_owner(&ir.schema, r) == Some(type_name))
+                .filter_map(relation_type_entry),
+        );
         if !relation_rules.is_empty() {
             debug!(
                 entity_type = type_name,
                 rules = relation_rules.len(),
-                "relation characteristics kept in define_entity.ontology.constraints"
+                "relation rules and metadata kept in define_entity.ontology.constraints"
             );
         }
         entity_constraints.extend(relation_rules);

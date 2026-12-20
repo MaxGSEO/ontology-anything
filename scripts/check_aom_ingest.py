@@ -586,6 +586,100 @@ async def check(scratch):
     assert not (b_rts - a_rts), (b_rts, a_rts)
     assert not (b_rels - a_rels), (b_rels, a_rels)
 
+    # OA-304 / issue #282 I->III->I: relation rules (reflexive, irreflexive, asymmetric,
+    # property_chain) and declared iri, same_as, subclass_of and disjoint_with of relation
+    # types from a concrete entity type ride on the source Term's ontology.constraints,
+    # survive the store's export_ontology, and come back under --schema. Only the `*`-source
+    # relation's rule and iri stay reported as lost.
+    rules_schema = scratch / "relation_rules.schema.yaml"
+    rules_schema.write_text(
+        """entity_types:
+  - {name: Staff, properties: {name: {type: string, required: true}}, keys: [name]}
+  - {name: Employee, subclass_of: Staff, properties: {name: {type: string, required: true}, title: {type: string}}, keys: [name]}
+  - {name: Product, properties: {name: {type: string, required: true}}, keys: [name]}
+  - {name: Team, properties: {name: {type: string, required: true}}, keys: [name]}
+relation_types:
+  - {name: WORKS_WITH, source: Employee, target: Employee, iri: "https://example.org/worksWith", same_as: ["http://xmlns.com/foaf/0.1/knows"], subclass_of: RELATED_TO, disjoint_with: [MENTORS]}
+  - {name: MENTORS, source: Employee, target: Employee}
+  - {name: MANAGES, source: Employee, target: Product, cardinality: one_to_one}
+  - {name: MEMBER_OF, source: Employee, target: Team, cardinality: many_to_one}
+  - {name: BUILT_BY, source: Product, target: Team, cardinality: many_to_one}
+  - {name: RELATED_TO, source: "*", target: "*"}
+  - {name: LOCATED_IN, source: "*", target: Team, iri: "https://example.org/locatedIn"}
+constraints:
+  - {kind: irreflexive, target: MANAGES}
+  - {kind: asymmetric, target: MENTORS}
+  - {kind: reflexive, target: WORKS_WITH}
+  - {kind: property_chain, target: BUILT_BY, params: {chain: [MANAGES, BUILT_BY]}}
+  - {kind: asymmetric, target: LOCATED_IN}
+""",
+        encoding="utf-8",
+    )
+    group_b = "tests/fixtures/property_graph/team.csv"
+    strict = ("--offline", "-m", "strict", "--schema")
+
+    def relation_rules(doc):
+        schema = doc["schema"]
+        rts = {
+            (
+                rt["name"],
+                rt["source"],
+                rt["target"],
+                rt.get("iri") if rt.get("iri_source") != "builtin" else None,
+                tuple(rt.get("same_as") or []),
+                rt.get("subclass_of"),
+                tuple(rt.get("disjoint_with") or []),
+            )
+            for rt in schema["relation_types"]
+            if rt["source"] != "*"
+        }
+        kinds = {"reflexive", "irreflexive", "asymmetric", "property_chain"}
+        rules = {
+            (c["kind"], c["target"], json.dumps(c.get("params"), sort_keys=True))
+            for c in schema.get("constraints") or []
+            if c["kind"] in kinds
+        }
+        return rts, rules
+
+    rules_before = oa_extract(group_b, *strict, str(rules_schema), "-f", "property_graph")
+    rules_aom = oa_extract(group_b, *strict, str(rules_schema), "-f", "auto_ontology_mcp")
+    lost = [w for w in rules_aom["meta"]["warnings"] if "the store keeps no" in w]
+    assert any(w.endswith("constraints (1): asymmetric LOCATED_IN") for w in lost), lost
+    assert any("disjoint_with (1): LOCATED_IN iri" in w for w in lost), lost
+    rules_home = scratch / "store_relation_rules"
+    rules_settings = replace(
+        Settings.from_env(),
+        home=rules_home,
+        store_path=rules_home / "ontology.db",
+        vault=None,
+        token=None,
+        semantic_search=False,
+    )
+    async with Client(build_server(rules_settings)) as rules_client:
+        async def call(tool, **args):
+            response = await rules_client.call_tool(tool, args)
+            return json.loads(response.content[0].text)
+
+        await call("ingest_ontology_anything", payload=json.dumps(rules_aom))
+        exported_rules = await call("export_ontology", datasource="knowledge", format="json")
+    rules_export_path = scratch / "relation_rules_export_reply.json"
+    rules_export_path.write_text(json.dumps(exported_rules), encoding="utf-8")
+    rules_after = oa_extract(group_b, *strict, str(rules_export_path), "-f", "property_graph")
+    b_rts, b_rules = relation_rules(rules_before)
+    a_rts, a_rules = relation_rules(rules_after)
+    assert a_rules == {r for r in b_rules if r[1] != "LOCATED_IN"}, (b_rules, a_rules)
+    keep = {rt[0] for rt in b_rts}
+    assert {rt[:3] + rt[4:] for rt in b_rts} <= {rt[:3] + rt[4:] for rt in a_rts if rt[0] in keep}, (b_rts, a_rts)
+    works_with = [rt for rt in a_rts if rt[0] == "WORKS_WITH"]
+    assert works_with == [
+        ("WORKS_WITH", "Employee", "Employee", "https://example.org/worksWith",
+         ("http://xmlns.com/foaf/0.1/knows",), "RELATED_TO", ("MENTORS",))
+    ], works_with
+    assert any(
+        rt["name"] == "RELATED_TO" and rt["source"] == "*" and rt["target"] == "*"
+        for rt in rules_after["schema"]["relation_types"]
+    ), rules_after["schema"]["relation_types"]
+
 
 if __name__ == "__main__":
     asyncio.run(check(Path(sys.argv[1])))
