@@ -249,9 +249,17 @@ fn to_display_name(snake: &str) -> String {
 
 fn pluralize_table(name: &str) -> String {
     let base = ident(name, "entity", 60);
-    if base.ends_with('s') {
+    if base.ends_with("ss") || base.ends_with('x') || base.ends_with("ch") || base.ends_with("sh") {
+        format!("{base}es")
+    } else if base.ends_with('s') {
         base
-    } else if base.ends_with('y') && !base.ends_with("ay") && !base.ends_with("ey") {
+    } else if base.len() >= 2
+        && base.ends_with('y')
+        && !matches!(
+            base.as_bytes()[base.len() - 2],
+            b'a' | b'e' | b'i' | b'o' | b'u'
+        )
+    {
         format!("{}ies", &base[..base.len() - 1])
     } else {
         format!("{base}s")
@@ -267,6 +275,35 @@ fn verified_evidence(p: &crate::ir::Provenance) -> Option<&str> {
     p.evidence.as_deref()
 }
 
+fn is_iso_calendar_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[0..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit)
+        && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+}
+
+fn observed_string_type(v: &Value, s: &str) -> &'static str {
+    if is_iso_calendar_date(s) {
+        return "date";
+    }
+    let b = s.as_bytes();
+    if b.len() > 11
+        && s.is_ascii()
+        && s == s.trim()
+        && is_iso_calendar_date(&s[..10])
+        && matches!(b[10], b'T' | b' ')
+        && !s[11..].starts_with(' ')
+        && normalize_temporal(v).is_some_and(|norm| norm.len() > 10)
+    {
+        return "datetime";
+    }
+    "text"
+}
+
 /// Snake-case column type of a property value seen without a schema definition.
 fn observed_type(values: &[&Value]) -> &'static str {
     let mut t: Option<&'static str> = None;
@@ -276,12 +313,14 @@ fn observed_type(values: &[&Value]) -> &'static str {
             Value::Bool(_) => "boolean",
             Value::Number(n) if n.is_i64() || n.is_u64() => "integer",
             Value::Number(_) => "number",
+            Value::String(s) => observed_string_type(v, s),
             _ => "text",
         };
         t = Some(match (t, x) {
             (None, x) => x,
             (Some(a), b) if a == b => a,
             (Some("integer"), "number") | (Some("number"), "integer") => "number",
+            (Some("date"), "datetime") | (Some("datetime"), "date") => "datetime",
             _ => "text",
         });
     }
@@ -1537,5 +1576,115 @@ mod tests {
         let (out, linked) = version_rows(versions(), &[]);
         assert_eq!(linked, 0);
         assert!(out.iter().all(|r| r.get("_superseded_by").is_none()));
+    }
+
+    #[test]
+    fn pluralize_table_matches_auto_ontology_mcp_pitfalls_forms() {
+        for (entity, want) in [
+            ("Branch", "branches"),
+            ("Box", "boxes"),
+            ("Dish", "dishes"),
+            ("Address", "addresses"),
+            ("Class", "classes"),
+            ("Repairs", "repairs"),
+            ("Orders", "orders"),
+            ("Company", "companies"),
+            ("Copy", "copies"),
+            ("Category", "categories"),
+            ("Day", "days"),
+            ("Survey", "surveys"),
+            ("Biy", "biys"),
+            ("Deploy", "deploys"),
+            ("Guy", "guys"),
+            ("Y", "ys"),
+            ("Member", "members"),
+            ("Hold", "holds"),
+            ("Loan", "loans"),
+            ("Person", "persons"),
+            ("RegionalContract", "regional_contracts"),
+            ("직원", "entity_9fb47775s"),
+        ] {
+            assert_eq!(pluralize_table(entity), want, "{entity}");
+        }
+    }
+
+    #[test]
+    fn observed_type_infers_iso_dates_and_timestamps_only() {
+        let check = |vals: Vec<Value>| -> &'static str {
+            let refs: Vec<&Value> = vals.iter().collect();
+            observed_type(&refs)
+        };
+
+        assert_eq!(check(vec![]), "text");
+        assert_eq!(check(vec![Value::Null, Value::Null]), "text");
+
+        // Exact 10-char ISO calendar dates -> "date"
+        assert_eq!(
+            check(vec![
+                Value::Null,
+                json!("2026-03-15"),
+                json!("2024-02-29"),
+                Value::Null,
+            ]),
+            "date"
+        );
+
+        // ISO timestamps (`YYYY-MM-DD` + `T` or space + valid time) -> "datetime"
+        assert_eq!(
+            check(vec![
+                Value::Null,
+                json!("2026-03-15T09:30:00Z"),
+                json!("2026-03-16 14:05"),
+                json!("2026-03-17T08:00:00.250+09:00"),
+            ]),
+            "datetime"
+        );
+
+        // Mixed "date" and "datetime" -> "datetime"
+        assert_eq!(
+            check(vec![json!("2026-03-15"), json!("2026-03-16T09:30:00Z")]),
+            "datetime"
+        );
+        assert_eq!(
+            check(vec![
+                json!("2026-03-16 09:30:00"),
+                Value::Null,
+                json!("2026-03-15"),
+            ]),
+            "datetime"
+        );
+
+        // Partial dates, non-ISO spellings, invalid calendar dates/times, and mixed types -> "text"
+        for bad in [
+            vec![json!("2026")],
+            vec![json!("2026-03")],
+            vec![json!("2026-3-5")],
+            vec![json!("2026/03/15")],
+            vec![json!("2026.03.15")],
+            vec![json!("March 15, 2026")],
+            vec![json!("2026-02-29")],
+            vec![json!("2026-02-30")],
+            vec![json!("2026-13-01")],
+            vec![json!(" 2026-03-15")],
+            vec![json!("2026-03-15 ")],
+            vec![json!("2026-03-15T24:00:00Z")],
+            vec![json!("2026-02-29T10:00:00Z")],
+            vec![json!("2026-03-15"), json!("2026")],
+            vec![json!("2026-03-15"), json!("2026-03")],
+            vec![json!("2026-03-15"), json!("pending")],
+            vec![json!("2026-03-15"), json!(2026)],
+            vec![json!("2026-03-15T09:30:00Z"), json!("pending")],
+            vec![json!("Naru Sol")],
+        ] {
+            assert_eq!(check(bad.clone()), "text", "{bad:?}");
+        }
+
+        // Scalar numeric and boolean inference stays intact.
+        assert_eq!(check(vec![json!(1), json!(42)]), "integer");
+        assert_eq!(check(vec![json!(1), json!(2.5)]), "number");
+        assert_eq!(
+            check(vec![json!(true), Value::Null, json!(false)]),
+            "boolean"
+        );
     }
 }

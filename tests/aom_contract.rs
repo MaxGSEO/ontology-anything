@@ -3606,3 +3606,145 @@ json.dump({"entities": entities, "relations": []}, sys.stdout)
     assert_eq!(rows[3]["_retracted_reason"], "duplicate filing");
     assert!(rows[3].get("_superseded_by").is_none(), "{rows:#?}");
 }
+
+/// Auto Ontology MCP AOM-290 (`pitfalls._forms`) pluralization parity and undeclared
+/// ISO `date` / `datetime` column inference: `define_entity.table` agrees with
+/// `property_graph` `schema.entity_types[].auto_ontology_mcp.table`, and undeclared
+/// properties observed on records infer `"date"` only for valid 10-char ISO calendar
+/// dates, `"datetime"` for valid ISO timestamps (or mixed date + datetime), and `"text"`
+/// for bare years, year-months, plain strings, or mixed types.
+#[test]
+fn table_pluralization_and_undeclared_temporal_columns_match_aom_290_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema_path = dir.path().join("plural_and_temporal.yaml");
+    std::fs::write(
+        &schema_path,
+        "\
+entity_types:
+  - {name: Branch, keys: [name], properties: {branch_code: {type: string}, name: {type: string, required: true}}}
+  - {name: Box, keys: [name], properties: {name: {type: string}}}
+  - {name: Dish, keys: [name], properties: {name: {type: string}}}
+  - {name: Address, keys: [name], properties: {name: {type: string}}}
+  - {name: Class, keys: [name], properties: {name: {type: string}}}
+  - {name: Repairs, keys: [name], properties: {name: {type: string}}}
+  - {name: Orders, keys: [name], properties: {name: {type: string}}}
+  - {name: Company, keys: [name], properties: {name: {type: string}}}
+  - {name: Copy, keys: [name], properties: {name: {type: string}}}
+  - {name: Survey, keys: [name], properties: {name: {type: string}}}
+  - {name: Deploy, keys: [name], properties: {name: {type: string}}}
+  - {name: Guy, keys: [name], properties: {name: {type: string}}}
+relation_types: []
+",
+    )
+    .unwrap();
+
+    // Hybrid extraction on Branch CSV with declared `branch_code` + `name` plus undeclared temporal/text columns.
+    let csv_path = dir.path().join("branches.csv");
+    std::fs::write(
+        &csv_path,
+        "\
+branch_code,name,curator,opened_on,audited_at,last_event,founded_year,review_month,mixed_note
+BR-1,Central,Naru Sol,2024-02-29,2026-03-01T09:30:00Z,2026-03-01,2026,2026-03,2026-03-01
+BR-2,Harbor,Naru Song,2026-05-12,2026-05-12 14:45:00,2026-05-12T18:00:00+09:00,2025,2026-05,pending
+BR-3,Annex,Naru Sol,,,,,,
+",
+    )
+    .unwrap();
+
+    let aom = json_of(&[
+        csv_path.to_str().unwrap(),
+        "--offline",
+        "-m",
+        "hybrid",
+        "--schema",
+        schema_path.to_str().unwrap(),
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(
+        &aom,
+        "AOM-290 pluralization and undeclared temporal columns",
+    );
+
+    let pg = json_of(&[
+        csv_path.to_str().unwrap(),
+        "--offline",
+        "-m",
+        "hybrid",
+        "--schema",
+        schema_path.to_str().unwrap(),
+        "-f",
+        "property_graph",
+    ]);
+
+    let expected_tables = [
+        ("Branch", "branches"),
+        ("Box", "boxes"),
+        ("Dish", "dishes"),
+        ("Address", "addresses"),
+        ("Class", "classes"),
+        ("Repairs", "repairs"),
+        ("Orders", "orders"),
+        ("Company", "companies"),
+        ("Copy", "copies"),
+        ("Survey", "surveys"),
+        ("Deploy", "deploys"),
+        ("Guy", "guys"),
+    ];
+    for (entity_name, want_table) in expected_tables {
+        let aom_def = aom["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == entity_name)
+            .unwrap_or_else(|| panic!("missing define_entity for {entity_name}"));
+        assert_eq!(aom_def["table"], want_table, "{entity_name}");
+        let pg_def = pg["schema"]["entity_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == entity_name)
+            .unwrap_or_else(|| panic!("missing property_graph type for {entity_name}"));
+        assert_eq!(
+            pg_def["auto_ontology_mcp"]["table"], want_table,
+            "property_graph store_names mismatch for {entity_name}"
+        );
+    }
+
+    let branch_def = aom["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "Branch")
+        .unwrap();
+    let col_types: std::collections::HashMap<&str, &str> = branch_def["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["name"].as_str().unwrap(), c["type"].as_str().unwrap()))
+        .collect();
+    assert_eq!(col_types.get("name"), Some(&"text"), "{col_types:?}");
+    assert_eq!(col_types.get("curator"), Some(&"text"), "{col_types:?}");
+    assert_eq!(col_types.get("opened_on"), Some(&"date"), "{col_types:?}");
+    assert_eq!(
+        col_types.get("audited_at"),
+        Some(&"datetime"),
+        "{col_types:?}"
+    );
+    assert_eq!(
+        col_types.get("last_event"),
+        Some(&"datetime"),
+        "{col_types:?}"
+    );
+    assert_eq!(
+        col_types.get("founded_year"),
+        Some(&"text"),
+        "{col_types:?}"
+    );
+    assert_eq!(
+        col_types.get("review_month"),
+        Some(&"text"),
+        "{col_types:?}"
+    );
+    assert_eq!(col_types.get("mixed_note"), Some(&"text"), "{col_types:?}");
+}
