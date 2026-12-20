@@ -1060,12 +1060,12 @@ fn store_loss_warnings_name_each_kind_with_its_count() {
     let ws = warnings(&out);
     let card = warning(&ws, "cardinality (3)");
     assert!(card.contains("MANAGES one_to_one"), "{card}");
-    // `unique Product.name` is now preserved in `define_entity.columns[].constraints`;
-    // only relation-targeted constraints like `irreflexive MANAGES` remain warned.
-    let cons = warning(&ws, "constraints (1)");
+    // `unique Product.name` is kept in `define_entity.columns[].constraints` and
+    // `irreflexive MANAGES` (from Employee) on the Employee Term, so no constraint is lost.
     assert!(
-        cons.contains("irreflexive MANAGES") && !cons.contains("unique Product.name"),
-        "{cons}"
+        !ws.iter()
+            .any(|w| w.contains("the store keeps no constraints")),
+        "{ws:#?}"
     );
 
     // A schema with nothing the store loses adds no warning.
@@ -4223,4 +4223,236 @@ relation_types: []
         "property_graph",
     ]);
     assert_mol166_iii_to_i_preserved(&lib_from_export, &lib_round2_pg, "library round-2 III->I");
+}
+
+/// Group B with relation rules and declared relation metadata on relation types from a
+/// concrete entity type, plus a relation type from any type (`*`) that has no Term.
+const RELATION_RULES_SCHEMA: &str = r#"entity_types:
+  - name: Staff
+    properties: { name: { type: string, required: true } }
+    keys: [name]
+  - name: Employee
+    subclass_of: Staff
+    properties:
+      name: { type: string, required: true }
+      title: { type: string }
+    keys: [name]
+  - name: Product
+    properties: { name: { type: string, required: true } }
+    keys: [name]
+  - name: Team
+    properties: { name: { type: string, required: true } }
+    keys: [name]
+relation_types:
+  - { name: WORKS_WITH, source: Employee, target: Employee, iri: "https://example.org/worksWith", same_as: ["http://xmlns.com/foaf/0.1/knows"], subclass_of: RELATED_TO, disjoint_with: [MENTORS] }
+  - { name: MENTORS, source: Employee, target: Employee }
+  - { name: MANAGES, source: Employee, target: Product, cardinality: one_to_one }
+  - { name: MEMBER_OF, source: Employee, target: Team, cardinality: many_to_one }
+  - { name: BUILT_BY, source: Product, target: Team, cardinality: many_to_one }
+  - { name: RELATED_TO, source: "*", target: "*" }
+  - { name: LOCATED_IN, source: "*", target: Team, iri: "https://example.org/locatedIn" }
+constraints:
+  - { kind: irreflexive, target: MANAGES }
+  - { kind: asymmetric, target: MENTORS }
+  - { kind: reflexive, target: WORKS_WITH }
+  - { kind: property_chain, target: BUILT_BY, params: { chain: [MANAGES, BUILT_BY] } }
+  - { kind: asymmetric, target: LOCATED_IN }
+"#;
+
+/// The relation types and relation rules of a `property_graph` schema, in a form two
+/// schemas can be compared in.
+fn relation_rules_of(schema: &Value) -> (Vec<String>, Vec<String>) {
+    let mut rts: Vec<String> = schema["relation_types"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["source"] != "*")
+        .map(|r| {
+            format!(
+                "{} {} -> {} iri={} same_as={} subclass_of={} disjoint_with={}",
+                r["name"],
+                r["source"],
+                r["target"],
+                if r["iri_source"] == "builtin" {
+                    &Value::Null
+                } else {
+                    &r["iri"]
+                },
+                r.get("same_as").unwrap_or(&json!([])),
+                r["subclass_of"],
+                r.get("disjoint_with").unwrap_or(&json!([]))
+            )
+        })
+        .collect();
+    rts.sort();
+    let mut rules: Vec<String> = schema["constraints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| {
+            ["irreflexive", "asymmetric", "reflexive", "property_chain"]
+                .contains(&c["kind"].as_str().unwrap_or(""))
+        })
+        .map(|c| format!("{} {} {}", c["kind"], c["target"], c["params"]))
+        .collect();
+    rules.sort();
+    (rts, rules)
+}
+
+#[test]
+fn concrete_source_relation_rules_and_metadata_round_trip_through_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema = dir.path().join("rules.yaml");
+    std::fs::write(&schema, RELATION_RULES_SCHEMA).unwrap();
+    let schema = schema.to_str().unwrap();
+    let original = json_of(&[GROUP_B, "--schema", schema, "--offline", "-m", "strict"]);
+    let (rts, rules) = relation_rules_of(&original["schema"]);
+    assert_eq!(rules.len(), 5, "{rules:#?}");
+
+    let aom = json_of(&[
+        GROUP_B,
+        "--schema",
+        schema,
+        "--offline",
+        "-m",
+        "strict",
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&aom, "relation rules on source Terms");
+    let term = |name: &str| -> Vec<Value> {
+        aom["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["name"] == name)
+            .and_then(|e| e["ontology"]["constraints"].as_array().cloned())
+            .unwrap_or_default()
+    };
+    let employee = term("Employee");
+    for (kind, target) in [
+        ("irreflexive", "MANAGES"),
+        ("asymmetric", "MENTORS"),
+        ("reflexive", "WORKS_WITH"),
+    ] {
+        assert!(
+            employee
+                .iter()
+                .any(|c| c["kind"] == kind && c["target"] == target),
+            "{kind} {target}: {employee:#?}"
+        );
+    }
+    let meta = employee
+        .iter()
+        .find(|c| c["kind"] == "relation_type" && c["target"] == "WORKS_WITH")
+        .expect("WORKS_WITH metadata on the Employee Term");
+    assert_eq!(
+        meta["params"],
+        json!({
+            "iri": "https://example.org/worksWith",
+            "same_as": ["http://xmlns.com/foaf/0.1/knows"],
+            "subclass_of": "RELATED_TO",
+            "disjoint_with": ["MENTORS"]
+        })
+    );
+    assert!(term("Product")
+        .iter()
+        .any(|c| c["kind"] == "property_chain" && c["target"] == "BUILT_BY"));
+    // A relation from any type has no Term: its rule and IRI are not sent anywhere.
+    assert!(!aom["entities"].to_string().contains("LOCATED_IN"));
+
+    // Only what rides on the `*` relation is still reported lost.
+    let ws = warnings(&aom);
+    assert_eq!(
+        warning(&ws, "the store keeps no constraints"),
+        "auto_ontology_mcp: the store keeps no constraints (1): asymmetric LOCATED_IN"
+    );
+    assert_eq!(
+        warning(&ws, "relation type iri"),
+        "auto_ontology_mcp: the store keeps no relation type iri, same_as, subclass_of and disjoint_with (1): LOCATED_IN iri https://example.org/locatedIn"
+    );
+
+    // I -> III -> I: the output read back as a schema restores every rule and link.
+    let p = dir.path().join("aom.json");
+    std::fs::write(&p, aom.to_string()).unwrap();
+    let again = json_of(&[
+        GROUP_B,
+        "--schema",
+        p.to_str().unwrap(),
+        "--offline",
+        "-m",
+        "strict",
+    ]);
+    let (rts2, rules2) = relation_rules_of(&again["schema"]);
+    let lost_rule = "\"asymmetric\" \"LOCATED_IN\" null";
+    assert_eq!(
+        rules2,
+        rules
+            .iter()
+            .filter(|r| *r != lost_rule)
+            .cloned()
+            .collect::<Vec<_>>()
+    );
+    let declared = |rts: &[String]| -> Vec<String> {
+        rts.iter()
+            .filter(|r| !r.contains("LOCATED_IN"))
+            .map(|r| r.replace("\"cardinality\"", ""))
+            .collect()
+    };
+    assert_eq!(declared(&rts2), declared(&rts));
+    // RELATED_TO has no column of its own: it comes back as an open relation type.
+    assert!(again["schema"]["relation_types"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|r| r["name"] == "RELATED_TO" && r["source"] == "*" && r["target"] == "*"));
+    assert!(
+        !warnings(&again).iter().any(|w| w.contains("not read")),
+        "{:#?}",
+        warnings(&again)
+    );
+}
+
+#[test]
+fn loss_report_counts_only_wildcard_source_relation_rules_for_the_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema = dir.path().join("rules.yaml");
+    std::fs::write(&schema, RELATION_RULES_SCHEMA).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ontology-anything"))
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env_remove("OPENROUTER_API_KEY")
+        .env_remove("ONTOLOGY_CONFIG")
+        .env_remove("RUST_LOG")
+        .args(["extract", GROUP_B, "--schema", schema.to_str().unwrap()])
+        .args([
+            "--offline",
+            "-m",
+            "strict",
+            "-f",
+            "auto_ontology_mcp",
+            "--loss-report",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let report: Value = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["format"] == "auto_ontology_mcp")
+        .expect("a loss report on stderr");
+    let losses = report["losses"].as_array().unwrap();
+    let lost = |f: &str| losses.iter().find(|l| l["feature"] == f);
+    let preserved = report["preserved_features"].as_array().unwrap();
+    assert_eq!(report["preserves_inheritance"], true, "{report:#}");
+    for f in ["reflexive", "property_chain", "property_disjoint_with"] {
+        assert!(lost(f).is_none(), "{f}: {report:#}");
+        assert!(preserved.contains(&json!(f)), "{f}: {report:#}");
+    }
+    // MENTORS (from Employee) is kept, LOCATED_IN (from any type) is not.
+    let asym = lost("asymmetric").expect("asymmetric LOCATED_IN lost");
+    assert_eq!(asym["count"], 1);
+    assert!(
+        asym["reason"].as_str().unwrap().contains("1 of 2"),
+        "{asym}"
+    );
 }

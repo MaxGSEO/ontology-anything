@@ -33,7 +33,7 @@
 
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::serializer::auto_ontology_mcp::{ONTOLOGY_HEADING, RELATION_TYPE_PREFIX};
 
@@ -728,6 +728,14 @@ fn read_constraints(schema: &mut OntologySchema, raw: Vec<(String, Value)>, unre
             }
             continue;
         }
+        // A relation type's declared iri, same_as, subclass_of and disjoint_with our output
+        // kept on its source Term: back on the relation type.
+        if opt_str(obj.get("kind")).as_deref() == Some("relation_type") {
+            if !restore_relation_type(schema, &owner, obj) {
+                unread.add("constraints", format!("{owner}: {c}"));
+            }
+            continue;
+        }
         // The partition key our output kept on the Term (AOM-243): back on the type.
         if opt_str(obj.get("kind")).as_deref() == Some("partition_key") {
             let parts = obj
@@ -885,6 +893,87 @@ fn read_constraints(schema: &mut OntologySchema, raw: Vec<(String, Value)>, unre
             }
         }
     }
+}
+
+/// Puts the `iri`, `same_as`, `subclass_of` and `disjoint_with` of a `relation_type`
+/// constraint on the relation type `target` from `owner`; false when there is no such
+/// relation type or the entry declares none of them. A parent or disjoint relation the
+/// export has no column for becomes an open `* -> *` relation type, as for a `ref:` column's
+/// `subclass_of`, so `OntologySchema::validate()` accepts the link.
+fn restore_relation_type(
+    schema: &mut OntologySchema,
+    owner: &str,
+    obj: &serde_json::Map<String, Value>,
+) -> bool {
+    let Some(target) = opt_str(obj.get("target")) else {
+        return false;
+    };
+    let params = obj.get("params").unwrap_or(&Value::Null);
+    let iri = opt_str(params.get("iri"));
+    let same_as = str_or_list(params.get("same_as"));
+    let subclass_of = opt_str(params.get("subclass_of")).filter(|p| *p != target);
+    let disjoint_with: Vec<String> = str_or_list(params.get("disjoint_with"))
+        .into_iter()
+        .filter(|d| *d != target)
+        .collect();
+    if iri.is_none() && same_as.is_empty() && subclass_of.is_none() && disjoint_with.is_empty() {
+        return false;
+    }
+    let Some(rt) = schema
+        .relation_types
+        .iter_mut()
+        .find(|r| r.name == target && (r.source == owner || owner.is_empty()))
+    else {
+        return false;
+    };
+    if let Some(iri) = iri {
+        rt.iri = Some(iri);
+        rt.iri_source = Some(IriSource::User);
+    }
+    for s in same_as {
+        if !rt.same_as.contains(&s) {
+            rt.same_as.push(s);
+        }
+    }
+    if subclass_of.is_some() {
+        rt.subclass_of = subclass_of.clone();
+    }
+    for d in &disjoint_with {
+        if !rt.disjoint_with.contains(d) {
+            rt.disjoint_with.push(d.clone());
+        }
+    }
+    let missing: Vec<String> = subclass_of
+        .into_iter()
+        .chain(disjoint_with)
+        .filter(|n| !n.trim().is_empty())
+        .collect();
+    for name in missing {
+        if schema.relation_types.iter().any(|r| r.name == name) {
+            continue;
+        }
+        debug!(relation_type = %name, "open relation type added for a restored relation_type link");
+        schema.relation_types.push(RelationTypeDef {
+            aliases: Vec::new(),
+            roles: Default::default(),
+            name,
+            description: None,
+            source: "*".into(),
+            target: "*".into(),
+            properties: BTreeMap::new(),
+            cardinality: None,
+            iri: None,
+            iri_source: None,
+            same_as: Vec::new(),
+            subclass_of: None,
+            disjoint_with: Vec::new(),
+            key_columns: Vec::new(),
+            key_name: None,
+            label: None,
+            separator: None,
+        });
+    }
+    true
 }
 
 /// Puts a `foreign_key` constraint's `key_columns` and name (`constraints[0]`) on the
