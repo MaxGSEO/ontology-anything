@@ -17,6 +17,10 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   At AOM-275 (`9ea0a513120e06e446b806ddc4c77acfe2d668ce`), the dump changed only the
   descriptions of `add_records.records` and `ingest_ontology_anything.payload`.
   The C7 CLI test checks those fields and the citations for both versions.
+  At Auto Ontology MCP v0.9.0 (`8351f8e334e4b0b211917b9ba86747c607a270a5`, AOM-278), the
+  dump matched all seven stored tool schemas with no changes. `search_text` added
+  `truncated` and `passage_ref` on passage hits, and `get_source` added `passage_ref` (with
+  a numeric source ID) to reopen the full passage text, `fact_status` and `warnings`.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
   (with `employer: ref:Organization` and `leads: ref:Project`) plus one concept. The
