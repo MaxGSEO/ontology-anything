@@ -130,12 +130,24 @@ pub fn handles(
     if options.pin_models {
         return false;
     }
+    let offline = ctx.provider.name() == crate::provider::offline::OFFLINE_PROVIDER;
+    if !offline
+        && options.read_tables_with_model
+        && options.ontology_schema.is_some()
+        && input.modality == Modality::Text
+    {
+        let text = borrow_full_text(input);
+        if structured_ext::detect_and_parse_extended(&text, &input.detected_mime).is_some()
+            || crate::schema::tree_induce::is_tree_text(&text, &input.detected_mime)
+        {
+            return true;
+        }
+    }
     if let Some(schema) = options.ontology_schema.as_ref() {
         if is_tuned_profile(schema) {
             return false;
         }
     }
-    let offline = ctx.provider.name() == crate::provider::offline::OFFLINE_PROVIDER;
     if input.modality == Modality::Text {
         let text = borrow_full_text(input);
         let has_record_table = options.ontology_schema.as_ref().is_some_and(|s| {
@@ -3727,7 +3739,10 @@ pub async fn extract(
     // Record tables are read without a model; only the text around them goes to one.
     let mut chunks: Vec<MultimodalChunk> = input.chunks.clone();
     let mut known: Vec<(String, String)> = Vec::new();
-    if input.modality == Modality::Text && !schema.entity_types.is_empty() {
+    if input.modality == Modality::Text
+        && !schema.entity_types.is_empty()
+        && (offline || !options.read_tables_with_model)
+    {
         if let Some(tables) = record_table::extract(
             record_table::Source::of(&ctx.filename, input),
             &source,
@@ -3900,12 +3915,14 @@ pub async fn extract(
     run.relations = rels;
     run.hold_conflicts(prop_conflicts, ctx);
     // The calibrated check runs before cardinality, so it cannot drop the one relation a
-    // cardinality clash left.
-    if input.modality == Modality::Text {
+    // cardinality clash left. Pure record tables leave no prose chunks and never call a model.
+    if input.modality == Modality::Text && !chunks.is_empty() {
         verify_relations(&mut run, &source, ctx, &mut usage).await;
     }
     run.enforce_relations(ctx, usage.ai_calls);
-    repair_required(&mut run, &source, ctx, &mut usage).await;
+    if !chunks.is_empty() {
+        repair_required(&mut run, &source, ctx, &mut usage).await;
+    }
 
     if input.modality == Modality::Text
         && (v1_prompt

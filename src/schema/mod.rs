@@ -517,9 +517,9 @@ pub struct ExtractionOptions {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reject_damaged: bool,
     /// Send a table or a nested document (CSV, TSV, spreadsheets, JSON arrays, nested
-    /// JSON, YAML, TOML, XML) read without a schema to the model. Off by default: such
-    /// input is read without a model, whatever the provider, in a few milliseconds with
-    /// line, cell and JSON Pointer sources.
+    /// JSON, YAML, TOML, XML) to the model. Off by default: such input is read without a
+    /// model, with or without a schema and whatever the provider, in a few milliseconds
+    /// with line, cell, JSON Pointer and XML path sources.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_tables_with_model: bool,
     /// The user's Obsidian vault folder. A Markdown note named by its path in the vault
