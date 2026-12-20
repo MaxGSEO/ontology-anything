@@ -3292,6 +3292,67 @@ fn an_obsidian_note_is_a_note_source_with_its_vault_path() {
     assert_eq!(without["meta"]["contract_version"], "1.6");
 }
 
+/// Auto Ontology MCP v0.9.0 (AOM-278) truncates `search_text` passage hits above 600
+/// characters and reopens the full stored passage through `get_source(source, passage_ref)`.
+/// `ontology-anything` must emit the complete verbatim section text (up to
+/// `MAX_PASSAGE_CHARS` = 5,000), heading and `lines A-B` locator without cutting at 600
+/// characters, and the emitted `passages` must pass `save_passages` in `tool_schemas.json`.
+#[test]
+fn markdown_passage_over_600_chars_keeps_full_text_heading_and_line_range() {
+    let dir = tempfile::tempdir().unwrap();
+    let note = dir.path().join("Manual.md");
+    let expected_long = "\
+Step 1: verify the primary telemetry feed in [[Runbook]] before paging the on-call engineer.\n\
+Step 2: capture the failing request identifier, timestamp, payload digest, and retry counter.\n\
+Step 3: compare the recorded schema fingerprint against the active store snapshot first.\n\
+Step 4: isolate the affected queue partition and pause background replay jobs safely.\n\
+Step 5: record the incident timeline, affected endpoints, and customer impact summary.\n\
+Step 6: inspect cross-region replication lag and verify every pending frame stays intact.\n\
+Step 7: confirm recovery across three consecutive health probes before closing the ticket.\n\
+Step 8: archive the signed diagnostic bundle and attach the post-incident audit reference.";
+    let char_count = expected_long.chars().count();
+    assert!(
+        char_count > 600 && char_count < 5000,
+        "expected passage length in (600, 5000), got {char_count}"
+    );
+    let markdown = format!(
+        "---\ntitle: Operations Manual\n---\n\n## Overview\nShort summary by Naru Sol linking to [[Runbook]].\n\n## Escalation Procedure\n{expected_long}\n"
+    );
+    std::fs::write(&note, markdown).unwrap();
+
+    let out = json_of(&[
+        note.to_str().unwrap(),
+        "--offline",
+        "-f",
+        "auto_ontology_mcp",
+        "--source-uri",
+        "https://wiki.example.com/manual",
+    ]);
+    check_contract(&out, "Manual.md with >600-char passage");
+    assert_valid(
+        "save_passages",
+        &json!({"passages": out["passages"], "source": out["source"]}),
+        &tool_schemas(),
+    );
+
+    let passages = out["passages"].as_array().unwrap();
+    assert_eq!(passages.len(), 2, "{passages:#?}");
+    assert_eq!(passages[0]["heading"], "Overview");
+    assert_eq!(passages[0]["locator"], "line 6");
+    assert_eq!(
+        passages[0]["text"],
+        "Short summary by Naru Sol linking to [[Runbook]]."
+    );
+
+    let long = &passages[1];
+    assert_eq!(long["kind"], "quote");
+    assert_eq!(long["heading"], "Escalation Procedure");
+    assert_eq!(long["locator"], "lines 9-16");
+    assert_eq!(long["text"], expected_long);
+    assert!(!long["text"].as_str().unwrap().ends_with('…'));
+    assert_eq!(long["terms"], json!(["Manual"]));
+}
+
 /// `add_records` has no field for who typed a record (`property_graph`'s `by`, for Meta
 /// Ontology Lean's MOL-132): records a model typed still fit the store's tool schema, carry
 /// no `by` column the store would refuse, and the loss report counts them. Records the

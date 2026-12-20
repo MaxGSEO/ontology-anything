@@ -5,11 +5,43 @@ aom=${OA_AOM_ROOT:-../auto-ontology-mcp}
 python=${OA_AOM_PYTHON:-$aom/.venv/bin/python}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-git -C "$aom" archive --output="$scratch/source.tar" 853f707f5a461f47806d9821565fa8b8bdeac801 src
+git -C "$aom" archive --output="$scratch/source.tar" 8351f8e334e4b0b211917b9ba86747c607a270a5 src
 tar -xf "$scratch/source.tar" -C "$scratch"
-mkdir -p "$scratch/notes/Archive"
+mkdir -p "$scratch/notes/Archive" "$scratch/v1" "$scratch/v2"
 echo "See [[Alpha]]." > "$scratch/notes/Meeting.md"
 echo "See [[Beta]]." > "$scratch/notes/Archive/Meeting.md"
+cat > "$scratch/v1/Manual.md" <<'EOF'
+---
+title: Operations Manual
+---
+
+## Overview
+Short summary by Naru Sol linking to [[Runbook]] with token briefmarker.
+
+## Escalation Procedure
+Step 1 (token escalationbeacon): verify the primary telemetry feed in [[Runbook]] before paging the on-call engineer.
+Step 2: capture the failing request identifier, timestamp, payload digest, and retry counter from the edge gateway log.
+Step 3: compare the recorded schema fingerprint against the active store snapshot so transient cache warmups are ruled out.
+Step 4: isolate the affected queue partition and pause background replay jobs while preserving every pending message frame.
+Step 5: record the incident timeline, affected endpoints, and customer impact summary in the operations ledger entry.
+Step 6: confirm recovery across three consecutive health probes before closing the escalation with tailmarkerv1.
+EOF
+cat > "$scratch/v2/Manual.md" <<'EOF'
+---
+title: Operations Manual
+---
+
+## Overview
+Short summary by Naru Sol linking to [[Runbook]] with token briefmarker.
+
+## Escalation Procedure
+Step 1 (token escalationbeacon): verify both primary and standby telemetry feeds in [[Runbook]] before paging on-call.
+Step 2: capture the failing request identifier, timestamp, payload digest, and retry counter from the edge gateway log.
+Step 3: compare the recorded schema fingerprint against the active store snapshot so transient cache warmups are ruled out.
+Step 4: drain the affected queue partition cleanly and pause background replay jobs while keeping every pending message frame.
+Step 5: record the revised timeline, affected endpoints, and customer impact summary in the operations ledger entry.
+Step 6: confirm recovery across five consecutive health probes before closing the escalation with tailmarkerv2.
+EOF
 extract() {
     input=$1
     shift
@@ -20,4 +52,7 @@ extract tests/fixtures/record_time/contracts.csv -m strict --schema tests/fixtur
 uri=https://wiki.example.com/team
 extract "$scratch/notes" --source-uri "$uri" > "$scratch/files.jsonl"
 extract "$scratch/notes" --merge --title Reports --source-uri "$uri" > "$scratch/merged.json"
+manual_uri=https://wiki.example.com/manual
+extract "$scratch/v1/Manual.md" --source-uri "$manual_uri" > "$scratch/manual_v1.json"
+extract "$scratch/v2/Manual.md" --source-uri "$manual_uri" > "$scratch/manual_v2.json"
 PYTHONPATH="$scratch/src" AUTO_ONTOLOGY_HOME="$scratch/store" "$python" scripts/check_aom_ingest.py "$scratch"

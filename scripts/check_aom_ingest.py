@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from auto_ontology_mcp.config import Settings
 from auto_ontology_mcp.server import build_server
 
@@ -67,6 +68,81 @@ async def check(scratch):
         source = await stored_source((scratch / "merged.json").read_text())
         assert (source["title"], source["uri"]) == ("Reports", uri), source
         assert source["id"] not in ids, source
+
+        v1_raw = (scratch / "manual_v1.json").read_text()
+        v2_raw = (scratch / "manual_v2.json").read_text()
+        v1_doc = json.loads(v1_raw)
+        v2_doc = json.loads(v2_raw)
+        v1_by_heading = {p["heading"]: p for p in v1_doc["passages"]}
+        v2_by_heading = {p["heading"]: p for p in v2_doc["passages"]}
+        v1_short = v1_by_heading["Overview"]
+        v1_long = v1_by_heading["Escalation Procedure"]
+        v2_long = v2_by_heading["Escalation Procedure"]
+        assert len(v1_short["text"]) <= 600, v1_short
+        assert len(v1_long["text"]) > 600 and "tailmarkerv1" in v1_long["text"][600:], v1_long
+        assert len(v2_long["text"]) > 600 and "tailmarkerv2" in v2_long["text"][600:], v2_long
+
+        imported_v1 = await call("ingest_ontology_anything", payload=v1_raw)
+        manual_id = imported_v1["source_id"]
+
+        short_search = await call("search_text", query="briefmarker", kinds=["passage"])
+        short_hit, = short_search["hits"]
+        assert short_hit["truncated"] is False, short_hit
+        assert short_hit["text"] == v1_short["text"], short_hit
+        assert short_hit["passage_ref"], short_hit
+
+        long_search = await call("search_text", query="escalationbeacon", kinds=["passage"])
+        long_hit, = long_search["hits"]
+        assert long_hit["truncated"] is True, long_hit
+        assert long_hit["text"] == v1_long["text"][:600] + "…", long_hit
+        assert "tailmarkerv1" not in long_hit["text"], long_hit
+        v1_ref = long_hit["passage_ref"]
+        assert v1_ref, long_hit
+
+        opened = await call("get_source", source=f"source:{manual_id}", passage_ref=v1_ref)
+        passage = opened["passage"]
+        assert passage["text"] == v1_long["text"] and "tailmarkerv1" in passage["text"], opened
+        assert passage["heading"] == "Escalation Procedure", opened
+        assert passage["locator"] == v1_long["locator"] and passage["locator"].startswith("lines "), opened
+        assert passage["passage_kind"] == "quote", opened
+        assert passage["passage_ref"] == v1_ref, opened
+        assert passage["fact_status"] == "unverified", opened
+        assert opened["warnings"] == [], opened
+
+        async def expect_reopen_error(**args):
+            try:
+                await client.call_tool("get_source", args)
+            except ToolError as exc:
+                msg = str(exc)
+                assert "search_text" in msg, msg
+                for fragment in ("escalationbeacon", "tailmarkerv1", "tailmarkerv2"):
+                    assert fragment not in msg, msg
+                return
+            raise AssertionError(f"expected ToolError for {args}")
+
+        await expect_reopen_error(source="Operations Manual", passage_ref=v1_ref)
+
+        imported_v2 = await call("ingest_ontology_anything", payload=v2_raw)
+        assert imported_v2["source_id"] == manual_id, (imported_v2, manual_id)
+        await expect_reopen_error(source=f"source:{manual_id}", passage_ref=v1_ref)
+
+        long_search_v2 = await call("search_text", query="escalationbeacon", kinds=["passage"])
+        long_hit_v2, = long_search_v2["hits"]
+        assert long_hit_v2["truncated"] is True, long_hit_v2
+        assert long_hit_v2["text"] == v2_long["text"][:600] + "…", long_hit_v2
+        assert "tailmarkerv2" not in long_hit_v2["text"], long_hit_v2
+        v2_ref = long_hit_v2["passage_ref"]
+        assert v2_ref and v2_ref != v1_ref, (v2_ref, v1_ref)
+
+        opened_v2 = await call("get_source", source=f"source:{manual_id}", passage_ref=v2_ref)
+        passage_v2 = opened_v2["passage"]
+        assert passage_v2["text"] == v2_long["text"] and "tailmarkerv2" in passage_v2["text"], opened_v2
+        assert passage_v2["heading"] == "Escalation Procedure", opened_v2
+        assert passage_v2["locator"] == v2_long["locator"] and passage_v2["locator"].startswith("lines "), opened_v2
+        assert passage_v2["passage_kind"] == "quote", opened_v2
+        assert passage_v2["passage_ref"] == v2_ref, opened_v2
+        assert passage_v2["fact_status"] == "unverified", opened_v2
+        assert opened_v2["warnings"] == [], opened_v2
 
 
 if __name__ == "__main__":
