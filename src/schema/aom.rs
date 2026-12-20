@@ -27,6 +27,9 @@
 //! type: its pairs in the key's order in `key_columns`, a pair shared by two keys in
 //! both, and a key with a rejected pair dropped. The `foreign_key` rule our own output
 //! keeps on a Term puts `key_columns` back on its relation type.
+//! The export's saved SQL (each Term's `kind: "query"` SQL attributes that are not
+//! deprecated, and the `example_queries` with `sql`) becomes `saved_queries`, each with
+//! its [`sql_fingerprint`], as auto-ontology-mcp grounds `validate_sql` on them (AOM-299).
 //! What the export holds but this reader does not turn into schema (an unknown rule key,
 //! a constraint the schema cannot check, a link to a type that is not there) is listed
 //! in the warnings by kind and count, never dropped quietly.
@@ -38,8 +41,8 @@ use tracing::{debug, info};
 use crate::serializer::auto_ontology_mcp::{ONTOLOGY_HEADING, RELATION_TYPE_PREFIX};
 
 use super::{
-    EntityTypeDef, IriSource, KeyColumn, OntologySchema, PropertyDef, RelationTypeDef,
-    SchemaConstraint,
+    sql_fingerprint, EntityTypeDef, IriSource, KeyColumn, OntologySchema, PropertyDef,
+    RelationTypeDef, SavedQuery, SchemaConstraint,
 };
 
 /// The `format` value of an auto-ontology-mcp export.
@@ -1227,6 +1230,69 @@ fn apply_links(
 }
 
 /// Converts an auto-ontology-mcp export (any shape [`looks_like_aom_schema`] accepts).
+/// SQL text as written, `None` when missing or blank.
+fn raw_sql(v: Option<&Value>) -> Option<String> {
+    v.and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_string)
+}
+
+/// `source` of a saved query read from the export's `example_queries`.
+pub const SAVED_FROM_EXAMPLE: &str = "example_query";
+/// `source` of a saved query read from a Term's `kind: "query"` SQL attribute.
+pub const SAVED_FROM_SQL_ATTRIBUTE: &str = "sql_attribute";
+
+/// The saved SQL queries auto-ontology-mcp grounds `validate_sql` / `run_sql` on (AOM-299):
+/// each Term's `kind: "query"` SQL attributes that are not deprecated, then every example
+/// query with `sql`, in the export's order.
+fn saved_queries_of(terms: &[Value], examples: Option<&Value>) -> Vec<SavedQuery> {
+    let mut out = Vec::new();
+    for t in terms {
+        let Some(term) = opt_str(t.get("name")) else {
+            continue;
+        };
+        for a in t
+            .get("sql_attributes")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if opt_str(a.get("kind")).as_deref() != Some("query")
+                || opt_str(a.get("status")).as_deref() == Some("deprecated")
+            {
+                continue;
+            }
+            let (Some(name), Some(sql)) = (opt_str(a.get("name")), raw_sql(a.get("expression")))
+            else {
+                continue;
+            };
+            out.push(SavedQuery {
+                fingerprint: sql_fingerprint(&sql),
+                name,
+                sql,
+                source: SAVED_FROM_SQL_ATTRIBUTE.into(),
+                term: Some(term.clone()),
+            });
+        }
+    }
+    for e in examples.and_then(Value::as_array).into_iter().flatten() {
+        let Some(sql) = raw_sql(e.get("sql")) else {
+            continue;
+        };
+        let name = opt_str(e.get("question"))
+            .or_else(|| opt_str(e.get("name")))
+            .unwrap_or_default();
+        out.push(SavedQuery {
+            fingerprint: sql_fingerprint(&sql),
+            name,
+            sql,
+            source: SAVED_FROM_EXAMPLE.into(),
+            term: None,
+        });
+    }
+    out
+}
+
 pub fn schema_from_aom(v: &Value) -> Result<OntologySchema, String> {
     schema_from_aom_with_warnings(v).map(|(s, _)| s)
 }
@@ -1252,6 +1318,7 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
     // Table -> entity type, to match a join with the ref column it comes from.
     let mut entity_of_table: HashMap<String, String> = HashMap::new();
     let (mut skipped_builtin, mut skipped_concepts) = (0usize, 0usize);
+    let mut saved_queries: Vec<SavedQuery> = Vec::new();
     let keys_of = |o: &Value| {
         let mut k = str_or_list(o.get("keys"));
         for x in str_or_list(o.get("key")) {
@@ -1485,11 +1552,15 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
                 "auto-ontology-mcp declared keys read as relation types"
             );
         }
+        saved_queries = saved_queries_of(terms, v.get("example_queries"));
         for (key, kind) in [
             ("glossary", "glossary entries"),
-            ("example_queries", "example queries"),
+            ("example_queries", "example queries without sql"),
         ] {
             for g in v.get(key).and_then(Value::as_array).into_iter().flatten() {
+                if key == "example_queries" && opt_str(g.get("sql")).is_some() {
+                    continue;
+                }
                 let label = opt_str(g.get("name"))
                     .or_else(|| opt_str(g.get("term")))
                     .or_else(|| opt_str(g.get("question")))
@@ -1593,13 +1664,25 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
         entity_types,
         relation_types,
         constraints: Vec::new(),
+        saved_queries: Vec::new(),
     };
     read_constraints(&mut schema, constraints, &mut unread);
     let OntologySchema {
         entity_types,
         relation_types,
         constraints,
+        saved_queries: _,
     } = schema;
+    if !saved_queries.is_empty() {
+        info!(
+            saved_queries = saved_queries.len(),
+            example_queries = saved_queries
+                .iter()
+                .filter(|q| q.source == SAVED_FROM_EXAMPLE)
+                .count(),
+            "auto-ontology-mcp saved queries read"
+        );
+    }
     let warnings = unread.warnings();
     info!(
         entity_types = entity_types.len(),
@@ -1625,6 +1708,7 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
             entity_types,
             relation_types,
             constraints,
+            saved_queries,
         },
         warnings,
     ))

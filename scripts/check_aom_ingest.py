@@ -680,6 +680,44 @@ constraints:
         for rt in rules_after["schema"]["relation_types"]
     ), rules_after["schema"]["relation_types"]
 
+    # AOM-299: an example query saved in the store comes back through `export_ontology` and
+    # `--schema` as `schema.saved_queries`, and `validate_sql` on that same SQL grounds it as
+    # `executed`. Our fingerprint hashes the whitespace-collapsed SQL; AOM hashes the sqlglot
+    # canonical form when the SQL parses, so the two are not compared.
+    saved_home = scratch / "store_saved_queries"
+    saved_settings = replace(
+        Settings.from_env(),
+        home=saved_home,
+        store_path=saved_home / "ontology.db",
+        vault=None,
+        token=None,
+        semantic_search=False,
+    )
+    question = "Which repairs are on file?"
+    saved_sql = "SELECT name FROM repairs ORDER BY name"
+    async with Client(build_server(saved_settings)) as saved_client:
+        async def call(tool, **args):
+            response = await saved_client.call_tool(tool, args)
+            return json.loads(response.content[0].text)
+
+        await call("ingest_ontology_anything", payload=(scratch / "repairs.json").read_text())
+        await call("save_example_query", question=question, sql=saved_sql, datasource="knowledge")
+        exported = await call("export_ontology", datasource="knowledge", format="json")
+        export_path = scratch / "saved_queries_export_reply.json"
+        export_path.write_text(json.dumps(exported), encoding="utf-8")
+        pg = oa_extract("tests/fixtures/aom/repairs.csv", "-m", "strict", "--schema", str(export_path),
+                        "-f", "property_graph")
+        saved = pg["schema"].get("saved_queries")
+        assert [(q["source"], q["name"], q["sql"]) for q in saved or []] == [
+            ("example_query", question, saved_sql)
+        ], pg["schema"]
+        result = await call("validate_sql", datasource="knowledge", sql=saved[0]["sql"])
+        grounded = result["grounding"]["saved_queries"]
+        assert grounded and grounded[0]["stage"] == "executed", result["grounding"]
+        assert grounded[0]["source"] == "example_query", grounded
+        print(f"saved query ok: stage={grounded[0]['stage']} aom_fingerprint={grounded[0]['fingerprint']} "
+              f"oa_fingerprint={saved[0]['fingerprint']}")
+
 
 if __name__ == "__main__":
     asyncio.run(check(Path(sys.argv[1])))

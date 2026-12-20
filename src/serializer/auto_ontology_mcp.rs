@@ -27,7 +27,7 @@
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use tracing::debug;
+use tracing::{debug, warn};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::ir::temporal::{self, DayMonthOrder};
@@ -663,6 +663,24 @@ fn store_loss_warnings(ir: &OntologyIR) -> Vec<String> {
         .map(|r| format!("{} * -> {}", r.name, r.target))
         .collect();
     kinds.push(("wildcard-source relation types", wildcard_sources));
+    // No tool in the pinned argument schemas (`tests/fixtures/aom/tool_schemas.json`) takes a
+    // saved SQL query: `define_entity` has no `sql_attributes` and no tool takes
+    // `example_queries`. They stay in `property_graph`'s `schema.saved_queries`.
+    let saved: Vec<String> = schema
+        .saved_queries
+        .iter()
+        .map(|q| match &q.term {
+            Some(t) => format!("{t}.{} ({}) {}", q.name, q.source, q.fingerprint),
+            None => format!("{} ({}) {}", q.name, q.source, q.fingerprint),
+        })
+        .collect();
+    if !saved.is_empty() {
+        warn!(
+            saved_queries = saved.len(),
+            "auto_ontology_mcp: no tool argument takes saved queries; listed in meta.warnings"
+        );
+    }
+    kinds.push(("saved queries", saved));
     kinds
         .into_iter()
         .filter(|(_, items)| !items.is_empty())
