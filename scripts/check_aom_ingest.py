@@ -1,7 +1,10 @@
 """Verify public CLI output through an in-process FastMCP client."""
 import asyncio
+from collections import Counter
 import json
+import os
 import sqlite3
+import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -460,6 +463,128 @@ async def check(scratch):
                 else:
                     assert good["rows"] == right_rows, (label, tool, good)
                 assert good["warnings"] == [], (label, tool, good)
+
+        # MOL-166 / OA-302 III->I re-extraction on live export_ontology from the library store
+        # (duplicate ref columns `member: ref:Member` and `copy: ref:Copy` on Hold and Loan).
+        exported_library = await call("export_ontology", datasource="knowledge", format="json")
+        library_export_path = scratch / "library_export_reply.json"
+        library_export_path.write_text(json.dumps(exported_library), encoding="utf-8")
+
+    def oa_extract(*args):
+        oa_bin = os.environ.get("OA_BIN")
+        cmd = (
+            [oa_bin, "extract", *args]
+            if oa_bin
+            else [
+                "cargo",
+                "run",
+                "--locked",
+                "--offline",
+                "--quiet",
+                "--bin",
+                "ontology-anything",
+                "--",
+                "extract",
+                *args,
+            ]
+        )
+        out = subprocess.check_output(cmd, text=True)
+        return json.loads(out)
+
+    def snapshot_pg(doc, side):
+        schema = doc.get("schema", {})
+        ets = schema.get("entity_types", [])
+        rts_raw = schema.get("relation_types", [])
+        rels_raw = doc.get("relations", [])
+        counts = (len(ets), len(rts_raw), len(rels_raw))
+        rts = {(rt.get("name"), rt.get("source"), rt.get("target")) for rt in rts_raw}
+        type_keys = {et.get("name"): list(et.get("keys") or []) for et in ets}
+        ents = {}
+        for e in doc.get("entities", []):
+            etype = e.get("type")
+            props = e.get("properties") or {}
+            ks = type_keys.get(etype)
+            if ks:
+                kv = tuple(
+                    (k, json.dumps(props.get(k), sort_keys=True, ensure_ascii=False))
+                    for k in ks
+                )
+            elif props:
+                kv = tuple(
+                    (k, json.dumps(props[k], sort_keys=True, ensure_ascii=False))
+                    for k in sorted(props)
+                )
+            else:
+                kv = (("_id", json.dumps(e.get("id"), sort_keys=True, ensure_ascii=False)),)
+            ents[e.get("id")] = (etype, kv)
+        rels = Counter()
+        for r in rels_raw:
+            sid, tid = r.get("source_id"), r.get("target_id")
+            src = ents.get(sid, (f"<missing-{side}>", sid))
+            tgt = ents.get(tid, (f"<missing-{side}>", tid))
+            rels[(r.get("type"), src, tgt)] += 1
+        return counts, rts, rels
+
+    library_reextracted = oa_extract(
+        str(scratch / "library"),
+        "--merge",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        str(library_export_path),
+        "-f",
+        "property_graph",
+    )
+    lib_cnt, lib_rts, lib_rels = snapshot_pg(library_reextracted, "library")
+    assert lib_rts == {
+        ("HOME_BRANCH", "Member", "Branch"),
+        ("BRANCH", "Copy", "Branch"),
+        ("MEMBER", "Hold", "Member"),
+        ("COPY", "Hold", "Copy"),
+        ("MEMBER_LOAN", "Loan", "Member"),
+        ("COPY_LOAN", "Loan", "Copy"),
+    }, lib_rts
+    assert lib_cnt == (5, 6, 18), lib_cnt
+    assert sum(lib_rels.values()) == 18, lib_rels
+
+    # MOL-166 / OA-302 III->I re-extraction on schema-less induced `examples/team.csv`
+    # ingested into a fresh store and exported via `export_ontology`.
+    team_before = oa_extract("examples/team.csv", "--offline", "-f", "property_graph")
+    team_aom = oa_extract("examples/team.csv", "--offline", "-f", "auto_ontology_mcp")
+    team_home = scratch / "store_team_iii_to_i"
+    team_settings = replace(
+        Settings.from_env(),
+        home=team_home,
+        store_path=team_home / "ontology.db",
+        vault=None,
+        token=None,
+        semantic_search=False,
+    )
+    async with Client(build_server(team_settings)) as team_client:
+        async def call(tool, **args):
+            response = await team_client.call_tool(tool, args)
+            return json.loads(response.content[0].text)
+
+        await call("ingest_ontology_anything", payload=json.dumps(team_aom))
+        exported_team = await call("export_ontology", datasource="knowledge", format="json")
+
+    team_export_path = scratch / "team_export_reply.json"
+    team_export_path.write_text(json.dumps(exported_team), encoding="utf-8")
+    team_after = oa_extract(
+        "examples/team.csv",
+        "--offline",
+        "--schema",
+        str(team_export_path),
+        "-f",
+        "property_graph",
+    )
+    b_cnt, b_rts, b_rels = snapshot_pg(team_before, "before")
+    a_cnt, a_rts, a_rels = snapshot_pg(team_after, "after")
+    assert b_cnt == (3, 2, 8), b_cnt
+    assert all(y >= x for x, y in zip(b_cnt, a_cnt)), (b_cnt, a_cnt)
+    assert not (b_rts - a_rts), (b_rts, a_rts)
+    assert not (b_rels - a_rels), (b_rels, a_rels)
 
 
 if __name__ == "__main__":

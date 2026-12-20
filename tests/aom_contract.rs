@@ -3748,3 +3748,479 @@ BR-3,Annex,Naru Sol,,,,,,
     );
     assert_eq!(col_types.get("mixed_note"), Some(&"text"), "{col_types:?}");
 }
+
+/// Converts an `auto_ontology_mcp` bundle (`entities`, `concepts`) into an equivalent
+/// `export_ontology` (`auto-ontology-mcp/v1`) document (`terms` with `spec` and
+/// `term_relations`), so III->I re-extraction is verified against both schema shapes.
+fn aom_bundle_to_export_ontology(aom: &Value) -> Value {
+    let terms: Vec<Value> = aom["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            let mut spec = json!({
+                "table": e["table"],
+                "keys": e.get("keys").cloned().unwrap_or_else(|| json!([])),
+                "columns": e["columns"],
+            });
+            if let Some(ont) = e.get("ontology") {
+                spec["ontology"] = ont.clone();
+            }
+            json!({
+                "name": e["name"],
+                "table": e["table"],
+                "status": "draft",
+                "description": e.get("description").cloned().unwrap_or(Value::Null),
+                "synonyms": e.get("synonyms").cloned().unwrap_or_else(|| json!([])),
+                "columns": [],
+                "sql_attributes": [],
+                "spec": spec,
+            })
+        })
+        .collect();
+
+    let mut term_relations: Vec<Value> = Vec::new();
+    for c in aom["concepts"].as_array().into_iter().flatten() {
+        let Some(src) = c.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        for r in c["relations"].as_array().into_iter().flatten() {
+            let mut tr = json!({
+                "source": src,
+                "relation": r["relation"],
+                "target": r["target"],
+            });
+            if let Some(desc) = r.get("description") {
+                tr["description"] = desc.clone();
+            }
+            term_relations.push(tr);
+        }
+    }
+
+    json!({
+        "format": "auto-ontology-mcp/v1",
+        "terms": terms,
+        "term_relations": term_relations,
+        "relationships": [],
+    })
+}
+
+/// Mirrors Meta Ontology Lean MOL-166 `scripts/trilogy_store.py::compare`: verifies that
+/// entity-type, relation-type and relation counts do not shrink, every
+/// `schema.relation_types` `(name, source, target)` triple is preserved, and every
+/// extracted relation's `(type, (source_type, source_keys), (target_type, target_keys))`
+/// multiset entry is preserved.
+fn assert_mol166_iii_to_i_preserved(before: &Value, after: &Value, ctx: &str) {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    type RelTypeKey = (String, String, String);
+    type EntKey = (String, Vec<(String, String)>);
+    type RelInstKey = (String, EntKey, EntKey);
+
+    let snapshot = |doc: &Value, side: &str| {
+        let ets = doc["schema"]["entity_types"].as_array().unwrap();
+        let rts_raw = doc["schema"]["relation_types"].as_array().unwrap();
+        let rels_raw = doc["relations"].as_array().unwrap();
+        let counts = (ets.len(), rts_raw.len(), rels_raw.len());
+
+        let rts: BTreeSet<RelTypeKey> = rts_raw
+            .iter()
+            .map(|rt| {
+                (
+                    rt["name"].as_str().unwrap().to_string(),
+                    rt["source"].as_str().unwrap().to_string(),
+                    rt["target"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+
+        let mut type_keys: std::collections::HashMap<String, Vec<String>> = Default::default();
+        for et in ets {
+            let ks: Vec<String> = et["keys"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+            type_keys.insert(et["name"].as_str().unwrap().to_string(), ks);
+        }
+
+        let mut ents: std::collections::HashMap<String, EntKey> = Default::default();
+        for e in doc["entities"].as_array().unwrap() {
+            let etype = e["type"].as_str().unwrap().to_string();
+            let props = e["properties"].as_object();
+            let kv: Vec<(String, String)> = match type_keys.get(&etype) {
+                Some(ks) if !ks.is_empty() => ks
+                    .iter()
+                    .map(|k| {
+                        let v = props.and_then(|m| m.get(k)).unwrap_or(&Value::Null);
+                        (k.clone(), serde_json::to_string(v).unwrap())
+                    })
+                    .collect(),
+                _ => match props {
+                    Some(m) if !m.is_empty() => m
+                        .iter()
+                        .map(|(k, v)| (k.clone(), serde_json::to_string(v).unwrap()))
+                        .collect(),
+                    _ => vec![("_id".to_string(), serde_json::to_string(&e["id"]).unwrap())],
+                },
+            };
+            ents.insert(e["id"].as_str().unwrap().to_string(), (etype, kv));
+        }
+
+        let mut rels: BTreeMap<RelInstKey, usize> = BTreeMap::new();
+        for r in rels_raw {
+            let sid = r["source_id"].as_str().unwrap();
+            let tid = r["target_id"].as_str().unwrap();
+            let src = ents.get(sid).cloned().unwrap_or_else(|| {
+                (
+                    format!("<missing-{side}>"),
+                    vec![("_id".into(), sid.into())],
+                )
+            });
+            let tgt = ents.get(tid).cloned().unwrap_or_else(|| {
+                (
+                    format!("<missing-{side}>"),
+                    vec![("_id".into(), tid.into())],
+                )
+            });
+            let key = (r["type"].as_str().unwrap().to_string(), src, tgt);
+            *rels.entry(key).or_insert(0) += 1;
+        }
+        (counts, rts, rels)
+    };
+
+    let (b_cnt, b_rts, b_rels) = snapshot(before, "before");
+    let (a_cnt, a_rts, a_rels) = snapshot(after, "after");
+    assert!(
+        a_cnt.0 >= b_cnt.0 && a_cnt.1 >= b_cnt.1 && a_cnt.2 >= b_cnt.2,
+        "{ctx}: counts shrank from {b_cnt:?} to {a_cnt:?}"
+    );
+    let miss_rts: Vec<_> = b_rts.difference(&a_rts).collect();
+    assert!(
+        miss_rts.is_empty(),
+        "{ctx}: missing relation_types {miss_rts:?} (after: {a_rts:?})"
+    );
+    for (rel_key, &want_n) in &b_rels {
+        let got_n = a_rels.get(rel_key).copied().unwrap_or(0);
+        assert!(
+            got_n >= want_n,
+            "{ctx}: relation {rel_key:?} occurred {want_n} times before, {got_n} times after\nafter rels: {a_rels:#?}"
+        );
+    }
+}
+
+/// Meta Ontology Lean MOL-166 (`scripts/trilogy_store.py::compare` III->I):
+/// 1. Schema-less extraction of `examples/team.csv` (8 relations) and a multi-table folder
+///    (9 relations) preserves every `(name, source, target)` relation type, every relation's
+///    endpoint entity types and key values, and row scalar properties when re-extracted with
+///    `--schema` set to either `auto_ontology_mcp` or `export_ontology`.
+/// 2. Multiple entity types (`Hold`, `Loan`) declaring `member: ref:Member` and `copy: ref:Copy`
+///    disambiguate duplicate relation names by source (`MEMBER_LOAN`, `COPY_LOAN` instead of
+///    `MEMBER_MEMBER`, `COPY_COPY`) and preserve all 18 relations across III->I re-extraction.
+#[test]
+fn mol166_iii_to_i_preserves_induced_and_ref_relations() {
+    let dir = tempfile::tempdir().unwrap();
+
+    // 1a. Single-table schema-less induction (`examples/team.csv`: 8 relations -> 8).
+    let team_before = json_of(&["examples/team.csv", "--offline", "-f", "property_graph"]);
+    assert_eq!(team_before["relations"].as_array().unwrap().len(), 8);
+    let team_aom = json_of(&["examples/team.csv", "--offline", "-f", "auto_ontology_mcp"]);
+    check_contract(&team_aom, "MOL-166 team.csv auto_ontology_mcp");
+    let team_aom_path = dir.path().join("team_aom.json");
+    std::fs::write(
+        &team_aom_path,
+        serde_json::to_string_pretty(&team_aom).unwrap(),
+    )
+    .unwrap();
+    let team_export_path = dir.path().join("team_export.json");
+    std::fs::write(
+        &team_export_path,
+        serde_json::to_string_pretty(&aom_bundle_to_export_ontology(&team_aom)).unwrap(),
+    )
+    .unwrap();
+
+    for (kind, schema_path) in [
+        ("auto_ontology_mcp", &team_aom_path),
+        ("export_ontology", &team_export_path),
+    ] {
+        let team_after = json_of(&[
+            "examples/team.csv",
+            "--offline",
+            "--schema",
+            schema_path.to_str().unwrap(),
+            "-f",
+            "property_graph",
+        ]);
+        assert_eq!(
+            team_after["relations"].as_array().unwrap().len(),
+            8,
+            "team.csv ({kind})"
+        );
+        assert_mol166_iii_to_i_preserved(&team_before, &team_after, &format!("team.csv ({kind})"));
+        let naru = team_after["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["type"] == "Person" && e["properties"]["name"] == "Naru Sol")
+            .expect("Naru Sol Person entity");
+        assert_eq!(naru["properties"]["role"], "Product Designer");
+        assert_eq!(naru["properties"]["project"], "Review Console");
+        assert_eq!(naru["properties"]["language"], "TypeScript");
+        assert_eq!(naru["properties"]["organization"], "Developer Experience");
+    }
+
+    // 1b. Multi-table folder schema-less induction (9 relations -> 9).
+    let folder = dir.path().join("workspace");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("departments.csv"),
+        "name,city,floor\nEngineering,Seoul,3\nResearch,Seoul,5\nDesign,Busan,2\n",
+    )
+    .unwrap();
+    std::fs::write(
+        folder.join("projects.csv"),
+        "name,language,department\nOntology Engine,Rust,Engineering\nEvidence Verifier,Rust,Research\nReview Console,TypeScript,Design\n",
+    )
+    .unwrap();
+    let folder_before = json_of(&[
+        folder.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-f",
+        "property_graph",
+    ]);
+    assert_eq!(folder_before["relations"].as_array().unwrap().len(), 9);
+    let folder_aom = json_of(&[
+        folder.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&folder_aom, "MOL-166 multi-table folder auto_ontology_mcp");
+    let folder_aom_path = dir.path().join("folder_aom.json");
+    std::fs::write(
+        &folder_aom_path,
+        serde_json::to_string_pretty(&folder_aom).unwrap(),
+    )
+    .unwrap();
+    let folder_export_path = dir.path().join("folder_export.json");
+    std::fs::write(
+        &folder_export_path,
+        serde_json::to_string_pretty(&aom_bundle_to_export_ontology(&folder_aom)).unwrap(),
+    )
+    .unwrap();
+
+    for (kind, schema_path) in [
+        ("auto_ontology_mcp", &folder_aom_path),
+        ("export_ontology", &folder_export_path),
+    ] {
+        let folder_after = json_of(&[
+            folder.to_str().unwrap(),
+            "--merge",
+            "--offline",
+            "--schema",
+            schema_path.to_str().unwrap(),
+            "-f",
+            "property_graph",
+        ]);
+        assert_eq!(
+            folder_after["relations"].as_array().unwrap().len(),
+            9,
+            "folder ({kind})"
+        );
+        assert_mol166_iii_to_i_preserved(
+            &folder_before,
+            &folder_after,
+            &format!("multi-table folder ({kind})"),
+        );
+    }
+
+    // 2. Duplicate ref columns (`Hold` and `Loan` both having `member: ref:Member` and
+    //    `copy: ref:Copy`): source-based relation names (`MEMBER_LOAN`, `COPY_LOAN`) and
+    //    full 18-relation preservation across III->I re-extraction.
+    let lib_dir = dir.path().join("library");
+    std::fs::create_dir_all(&lib_dir).unwrap();
+    let lib_yaml = dir.path().join("library.yaml");
+    std::fs::write(
+        &lib_yaml,
+        "\
+entity_types:
+  - name: Branch
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      city: {type: string}
+  - name: Member
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      home_branch: {type: ref:Branch}
+  - name: Copy
+    keys: [copy_code]
+    properties:
+      copy_code: {type: string, required: true}
+      title: {type: string}
+      branch: {type: ref:Branch}
+  - name: Hold
+    keys: [hold_code]
+    properties:
+      hold_code: {type: string, required: true}
+      member: {type: ref:Member}
+      copy: {type: ref:Copy}
+  - name: Loan
+    keys: [loan_code]
+    properties:
+      loan_code: {type: string, required: true}
+      member: {type: ref:Member}
+      copy: {type: ref:Copy}
+      loan_date: {type: date}
+      ready_date: {type: date}
+      fine_amount: {type: integer}
+relation_types: []
+",
+    )
+    .unwrap();
+    std::fs::write(
+        lib_dir.join("branches.csv"),
+        "name,city\nCentral,Seoul\nHarbor,Busan\n",
+    )
+    .unwrap();
+    std::fs::write(
+        lib_dir.join("members.csv"),
+        "name,home_branch\nNaru Sol,Central\nNaru Song,Harbor\nMina Park,Central\n",
+    )
+    .unwrap();
+    std::fs::write(
+        lib_dir.join("copies.csv"),
+        "copy_code,title,branch\nCP-1,Rust in Action,Central\nCP-2,Lean Proofs,Harbor\nCP-3,Graph Algorithms,Central\n",
+    )
+    .unwrap();
+    std::fs::write(
+        lib_dir.join("holds.csv"),
+        "hold_code,member,copy\nHD-1,Mina Park,CP-1\nHD-2,Naru Song,CP-2\n",
+    )
+    .unwrap();
+    std::fs::write(
+        lib_dir.join("loans.csv"),
+        "loan_code,member,copy,loan_date,ready_date,fine_amount\nLN-1,Naru Sol,CP-2,2026-04-28,2026-05-03,50\nLN-2,Naru Sol,CP-1,2026-05-10,2026-05-12,80\nLN-3,Naru Song,CP-3,2026-05-15,2026-06-02,30\nLN-4,Naru Song,CP-1,2026-05-20,2026-06-05,20\n",
+    )
+    .unwrap();
+
+    let lib_aom = json_of(&[
+        lib_dir.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        lib_yaml.to_str().unwrap(),
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&lib_aom, "MOL-166 library ref schema auto_ontology_mcp");
+    let lib_aom_path = dir.path().join("lib_aom.json");
+    std::fs::write(
+        &lib_aom_path,
+        serde_json::to_string_pretty(&lib_aom).unwrap(),
+    )
+    .unwrap();
+    let lib_export_path = dir.path().join("lib_export.json");
+    std::fs::write(
+        &lib_export_path,
+        serde_json::to_string_pretty(&aom_bundle_to_export_ontology(&lib_aom)).unwrap(),
+    )
+    .unwrap();
+
+    let lib_from_aom = json_of(&[
+        lib_dir.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        lib_aom_path.to_str().unwrap(),
+        "-f",
+        "property_graph",
+    ]);
+    let lib_from_export = json_of(&[
+        lib_dir.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        lib_export_path.to_str().unwrap(),
+        "-f",
+        "property_graph",
+    ]);
+    for (kind, doc) in [
+        ("auto_ontology_mcp", &lib_from_aom),
+        ("export_ontology", &lib_from_export),
+    ] {
+        let rts: Vec<(&str, &str, &str)> = doc["schema"]["relation_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                (
+                    r["name"].as_str().unwrap(),
+                    r["source"].as_str().unwrap(),
+                    r["target"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rts,
+            [
+                ("HOME_BRANCH", "Member", "Branch"),
+                ("BRANCH", "Copy", "Branch"),
+                ("COPY", "Hold", "Copy"),
+                ("MEMBER", "Hold", "Member"),
+                ("COPY_LOAN", "Loan", "Copy"),
+                ("MEMBER_LOAN", "Loan", "Member"),
+            ],
+            "library ({kind})"
+        );
+        assert_eq!(
+            doc["relations"].as_array().unwrap().len(),
+            18,
+            "library ({kind})"
+        );
+    }
+    assert_mol166_iii_to_i_preserved(&lib_from_aom, &lib_from_export, "library aom vs export");
+
+    // Re-export the extracted graph back to `auto_ontology_mcp` and re-extract once more.
+    let lib_round2_aom = json_of(&[
+        lib_dir.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        lib_export_path.to_str().unwrap(),
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&lib_round2_aom, "MOL-166 library round-2 auto_ontology_mcp");
+    let lib_round2_path = dir.path().join("lib_round2_aom.json");
+    std::fs::write(
+        &lib_round2_path,
+        serde_json::to_string_pretty(&lib_round2_aom).unwrap(),
+    )
+    .unwrap();
+    let lib_round2_pg = json_of(&[
+        lib_dir.to_str().unwrap(),
+        "--merge",
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        lib_round2_path.to_str().unwrap(),
+        "-f",
+        "property_graph",
+    ]);
+    assert_mol166_iii_to_i_preserved(&lib_from_export, &lib_round2_pg, "library round-2 III->I");
+}
