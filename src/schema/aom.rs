@@ -1420,16 +1420,40 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
     let before = relation_types.len();
     relation_types.retain(|r| r.target == "*" || entity_types.iter().any(|e| e.name == r.target));
     let dangling_refs = before - relation_types.len();
-    // Two entities may share an English relation name with different ends; keep the
-    // first and suffix the rest with the target, then the source (three tables pointing
-    // at `customers` all have `HAS_CUSTOMER`), then a number, so names stay unique.
+    // Two entities may share an English relation name: when a preceding relation with the
+    // same base name points to the same target, or `base` already equals or ends with the
+    // target's relation name (`COPY` -> `Copy`, `HAS_CUSTOMER` -> `Customer`), disambiguate
+    // with the source type first (`COPY_LOAN`, `MEMBER_LOAN`, `HAS_CUSTOMER_SESSION`),
+    // otherwise with the target first, then the other end, then a number.
     let mut seen: Vec<String> = Vec::new();
+    let mut prior_bases: Vec<(String, String)> = Vec::new();
     for r in &mut relation_types {
-        if seen.contains(&r.name) {
-            let base = r.name.clone();
-            let mut name = format!("{base}_{}", relation_name(&r.target));
+        let base = r.name.clone();
+        if seen.contains(&base) {
+            let target_suf = relation_name(&r.target);
+            let source_suf = relation_name(&r.source);
+            let same_target = prior_bases
+                .iter()
+                .any(|(b, t)| *b == base && *t == r.target);
+            let redundant_target = base == target_suf || base.ends_with(&format!("_{target_suf}"));
+            let (first, second) = if same_target || redundant_target {
+                (
+                    format!("{base}_{source_suf}"),
+                    (!redundant_target).then(|| format!("{base}_{target_suf}")),
+                )
+            } else {
+                (
+                    format!("{base}_{target_suf}"),
+                    Some(format!("{base}_{source_suf}")),
+                )
+            };
+            let mut name = first;
             if seen.contains(&name) {
-                name = format!("{base}_{}", relation_name(&r.source));
+                if let Some(alt) = second {
+                    if !seen.contains(&alt) {
+                        name = alt;
+                    }
+                }
             }
             let mut n = 2usize;
             while seen.contains(&name) {
@@ -1438,6 +1462,7 @@ pub fn schema_from_aom_with_warnings(v: &Value) -> Result<(OntologySchema, Vec<S
             }
             r.name = name;
         }
+        prior_bases.push((base, r.target.clone()));
         seen.push(r.name.clone());
     }
     // A `ref:` column may declare `subclass_of` naming a super-relation that has no
@@ -1644,6 +1669,151 @@ mod tests {
                 .any(|msg| msg.contains("overlaps class mappings not read (1)")
                     && msg.contains("Employee overlaps Contractor")),
             "expected overlaps class mapping warning, got: {w:#?}"
+        );
+    }
+
+    #[test]
+    fn duplicate_ref_columns_disambiguate_by_source_instead_of_repeating_target() {
+        let define_entities = json!({
+            "entities": [
+                {
+                    "name": "Branch",
+                    "table": "branches",
+                    "keys": ["name"],
+                    "columns": [
+                        {"name": "name", "type": "text", "required": true},
+                        {"name": "city", "type": "text"}
+                    ]
+                },
+                {
+                    "name": "Member",
+                    "table": "members",
+                    "keys": ["name"],
+                    "columns": [
+                        {"name": "name", "type": "text", "required": true},
+                        {"name": "home_branch", "type": "ref:Branch"}
+                    ]
+                },
+                {
+                    "name": "Copy",
+                    "table": "copies",
+                    "keys": ["copy_code"],
+                    "columns": [
+                        {"name": "copy_code", "type": "text", "required": true},
+                        {"name": "branch", "type": "ref:Branch"}
+                    ]
+                },
+                {
+                    "name": "Hold",
+                    "table": "holds",
+                    "keys": ["hold_code"],
+                    "columns": [
+                        {"name": "hold_code", "type": "text", "required": true},
+                        {"name": "member", "type": "ref:Member"},
+                        {"name": "copy", "type": "ref:Copy"},
+                        {"name": "requested_by", "type": "ref:Member"}
+                    ]
+                },
+                {
+                    "name": "Loan",
+                    "table": "loans",
+                    "keys": ["loan_code"],
+                    "columns": [
+                        {"name": "loan_code", "type": "text", "required": true},
+                        {"name": "member", "type": "ref:Member"},
+                        {"name": "copy", "type": "ref:Copy"},
+                        {"name": "requested_by", "type": "ref:Member"}
+                    ]
+                }
+            ]
+        });
+        let export_doc = json!({
+            "format": "auto-ontology-mcp/v1",
+            "terms": define_entities["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| json!({
+                    "name": e["name"],
+                    "table": e["table"],
+                    "spec": {
+                        "table": e["table"],
+                        "keys": e["keys"],
+                        "columns": e["columns"]
+                    }
+                }))
+                .collect::<Vec<_>>(),
+            "relationships": [
+                {"source": "members.home_branch_id", "target": "branches.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "copies.branch_id", "target": "branches.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "holds.member_id", "target": "members.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "holds.copy_id", "target": "copies.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "holds.requested_by_id", "target": "members.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "loans.member_id", "target": "members.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "loans.copy_id", "target": "copies.id", "status": "accepted", "cardinality": "many_to_one"},
+                {"source": "loans.requested_by_id", "target": "members.id", "status": "accepted", "cardinality": "many_to_one"}
+            ]
+        });
+
+        for (label, doc) in [
+            ("auto_ontology_mcp", &define_entities),
+            ("export_ontology", &export_doc),
+        ] {
+            let (s, ws) = schema_from_aom_with_warnings(doc).unwrap();
+            s.validate().unwrap();
+            assert!(ws.is_empty(), "{label}: unexpected warnings {ws:#?}");
+            let rels: Vec<(&str, &str, &str)> = s
+                .relation_types
+                .iter()
+                .map(|r| (r.name.as_str(), r.source.as_str(), r.target.as_str()))
+                .collect();
+            assert_eq!(
+                rels,
+                [
+                    ("HOME_BRANCH", "Member", "Branch"),
+                    ("BRANCH", "Copy", "Branch"),
+                    ("MEMBER", "Hold", "Member"),
+                    ("COPY", "Hold", "Copy"),
+                    ("REQUESTED_BY", "Hold", "Member"),
+                    ("MEMBER_LOAN", "Loan", "Member"),
+                    ("COPY_LOAN", "Loan", "Copy"),
+                    ("REQUESTED_BY_LOAN", "Loan", "Member"),
+                ],
+                "{label}"
+            );
+            assert!(
+                !s.relation_types
+                    .iter()
+                    .any(|r| r.name == "COPY_COPY" || r.name == "MEMBER_MEMBER"),
+                "{label}: {rels:?}"
+            );
+        }
+
+        // Different targets whose base name does not end with the target still disambiguate by target first.
+        let diff_targets = json!([
+            {"name": "Project", "keys": ["name"], "columns": [{"name": "name", "type": "text"}]},
+            {"name": "Account", "keys": ["name"], "columns": [{"name": "name", "type": "text"}]},
+            {"name": "Person", "keys": ["name"], "columns": [
+                {"name": "name", "type": "text"},
+                {"name": "lead", "type": "ref:Project"}
+            ]},
+            {"name": "Deal", "keys": ["name"], "columns": [
+                {"name": "name", "type": "text"},
+                {"name": "lead", "type": "ref:Account"}
+            ]}
+        ]);
+        let s = schema_from_aom(&diff_targets).unwrap();
+        let rels: Vec<(&str, &str, &str)> = s
+            .relation_types
+            .iter()
+            .map(|r| (r.name.as_str(), r.source.as_str(), r.target.as_str()))
+            .collect();
+        assert_eq!(
+            rels,
+            [
+                ("LEAD", "Person", "Project"),
+                ("LEAD_ACCOUNT", "Deal", "Account")
+            ]
         );
     }
 }
