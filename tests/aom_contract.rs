@@ -3398,3 +3398,211 @@ fn who_typed_a_record_is_reported_lost_and_never_sent() {
     assert_eq!(lost(&ir("gpt", "exact_quote_verifier")), Some(2));
     assert_eq!(lost(&ir("deterministic", "symbolic_parser")), None);
 }
+
+/// Auto Ontology MCP AOM-281 (`_discover_cross_source_joins` and cross-source `Validator` over
+/// `_VirtualCatalog`): offline `auto_ontology_mcp` extraction preserves snake_case table and
+/// column identifiers (never leading `_`), declared natural keys (`keys` and column `key: true`),
+/// exact column types (`text`, `integer`, `number`), and `add_records` ordering where current
+/// rows precede superseded and retracted rows (`_status`, `_retracted_reason`,
+/// `_superseded_by: {"keys": ...}`), with every emitted object passing `tool_schemas.json`.
+#[test]
+fn cross_source_join_keys_types_and_retired_rows_match_aom_281_contract() {
+    let dir = tempfile::tempdir().unwrap();
+    let schema_path = dir.path().join("regional_contracts.yaml");
+    std::fs::write(
+        &schema_path,
+        "\
+entity_types:
+  - name: RegionalContract
+    description: Regional billing contract joined across datasources by contract_code
+    keys: [contract_code]
+    properties:
+      contract_code: {type: string, required: true}
+      seat_count: {type: integer, required: true}
+      amount_usd: {type: number, required: true}
+      valid_from: {type: date}
+      valid_until: {type: date}
+relation_types: []
+",
+    )
+    .unwrap();
+
+    // 1) Offline deterministic table extraction with temporal supersession (`valid_until` -> `valid_from`).
+    let csv_path = dir.path().join("regional_contracts.csv");
+    std::fs::write(
+        &csv_path,
+        "\
+contract_code,seat_count,amount_usd,valid_from,valid_until
+C7,10,100.5,2026-01-01,2026-02-10
+C7,12,120.75,2026-02-10,
+C8,5,80.25,2026-01-15,
+",
+    )
+    .unwrap();
+
+    let csv_out = json_of(&[
+        csv_path.to_str().unwrap(),
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        schema_path.to_str().unwrap(),
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&csv_out, "AOM-281 cross-source CSV contract");
+
+    let assert_entity_def = |out: &Value, ctx: &str| {
+        let entities = out["entities"].as_array().unwrap();
+        assert_eq!(entities.len(), 1, "{ctx}: {entities:#?}");
+        let def = &entities[0];
+        assert_eq!(def["name"], "RegionalContract", "{ctx}");
+        let table = def["table"].as_str().unwrap();
+        assert_eq!(table, "regional_contracts", "{ctx}");
+        assert!(
+            is_ident(table, 63) && !table.starts_with('_'),
+            "{ctx}: {table}"
+        );
+        assert_eq!(def["keys"], json!(["contract_code"]), "{ctx}");
+
+        let cols = def["columns"].as_array().unwrap();
+        let mut by_col = std::collections::HashMap::new();
+        for col in cols {
+            let cname = col["name"].as_str().unwrap();
+            assert!(
+                is_ident(cname, 63) && !cname.starts_with('_') && cname != "id",
+                "{ctx}: column {cname}"
+            );
+            by_col.insert(cname, col);
+        }
+        assert_eq!(by_col["contract_code"]["type"], "text", "{ctx}");
+        assert_eq!(by_col["contract_code"]["key"], json!(true), "{ctx}");
+        assert_eq!(by_col["contract_code"]["required"], json!(true), "{ctx}");
+        assert_eq!(by_col["seat_count"]["type"], "integer", "{ctx}");
+        assert!(by_col["seat_count"].get("key").is_none(), "{ctx}");
+        assert_eq!(by_col["amount_usd"]["type"], "number", "{ctx}");
+        assert!(by_col["amount_usd"].get("key").is_none(), "{ctx}");
+    };
+    assert_entity_def(&csv_out, "CSV define_entity");
+
+    let csv_rows = csv_out["records"][0]["records"].as_array().unwrap();
+    assert_eq!(csv_rows.len(), 3, "{csv_rows:#?}");
+    assert!(csv_rows[0].get("_status").is_none(), "{csv_rows:#?}");
+    assert!(csv_rows[1].get("_status").is_none(), "{csv_rows:#?}");
+    let current_codes: HashSet<&str> = csv_rows[..2]
+        .iter()
+        .map(|r| r["contract_code"].as_str().unwrap())
+        .collect();
+    assert_eq!(current_codes, HashSet::from(["C7", "C8"]));
+    let c7_current = csv_rows[..2]
+        .iter()
+        .find(|r| r["contract_code"] == "C7")
+        .unwrap();
+    assert_eq!(c7_current["seat_count"], json!(12));
+    assert_eq!(c7_current["amount_usd"], json!(120.75));
+    assert_eq!(csv_rows[2]["contract_code"], "C7");
+    assert_eq!(csv_rows[2]["seat_count"], json!(10));
+    assert_eq!(csv_rows[2]["amount_usd"], json!(100.5));
+    assert_eq!(csv_rows[2]["_status"], "superseded");
+    assert_eq!(
+        csv_rows[2]["_superseded_by"],
+        json!({"keys": {"contract_code": "C7"}})
+    );
+
+    // 2) Offline extraction with both superseded and retracted rows via local plugin strategy.
+    let ledger_path = dir.path().join("ledger.txt");
+    std::fs::write(
+        &ledger_path,
+        "Contract C7 initially billed 10 seats at 100.5, withdrawn draft C7 9 seats at 95.0, \
+         corrected to C7 12 seats at 120.75. Contract C8 for 5 seats at 80.25 was retracted as duplicate.",
+    )
+    .unwrap();
+    let plugin_path = dir.path().join("retired_contracts_plugin.py");
+    std::fs::write(
+        &plugin_path,
+        r#"import json, sys
+req = json.load(sys.stdin)
+chunk = req["chunks"][0]
+cid = chunk["chunk_id"]
+def prov(quote):
+    idx = chunk["text"].index(quote)
+    return [{"modality": "text", "chunk_id": cid, "char_start": idx, "char_end": idx + len(quote), "evidence": quote}]
+entities = [
+    {
+        "id": "c7_sup",
+        "type": "RegionalContract",
+        "properties": {"contract_code": "C7", "seat_count": 10, "amount_usd": 100.5},
+        "status": "superseded",
+        "provenance": prov("C7 initially billed 10 seats at 100.5"),
+    },
+    {
+        "id": "c7_ret",
+        "type": "RegionalContract",
+        "properties": {"contract_code": "C7", "seat_count": 9, "amount_usd": 95.0},
+        "status": "retracted",
+        "retracted_reason": "withdrawn draft",
+        "provenance": prov("withdrawn draft C7 9 seats at 95.0"),
+    },
+    {
+        "id": "c7_cur",
+        "type": "RegionalContract",
+        "properties": {"contract_code": "C7", "seat_count": 12, "amount_usd": 120.75},
+        "provenance": prov("C7 12 seats at 120.75"),
+    },
+    {
+        "id": "c8_ret",
+        "type": "RegionalContract",
+        "properties": {"contract_code": "C8", "seat_count": 5, "amount_usd": 80.25},
+        "status": "retracted",
+        "retracted_reason": "duplicate filing",
+        "provenance": prov("Contract C8 for 5 seats at 80.25 was retracted"),
+    },
+]
+json.dump({"entities": entities, "relations": []}, sys.stdout)
+"#,
+    )
+    .unwrap();
+
+    let plugin_out = json_of(&[
+        ledger_path.to_str().unwrap(),
+        "--offline",
+        "-m",
+        "strict",
+        "--schema",
+        schema_path.to_str().unwrap(),
+        "--strategy",
+        plugin_path.to_str().unwrap(),
+        "-f",
+        "auto_ontology_mcp",
+    ]);
+    check_contract(&plugin_out, "AOM-281 cross-source retired rows contract");
+    assert_entity_def(&plugin_out, "plugin define_entity");
+
+    let rows = plugin_out["records"][0]["records"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "{rows:#?}");
+    // Current row comes first; all retired rows (`superseded` and `retracted`) follow.
+    assert_eq!(rows[0]["contract_code"], "C7");
+    assert_eq!(rows[0]["seat_count"], json!(12));
+    assert_eq!(rows[0]["amount_usd"], json!(120.75));
+    assert!(rows[0].get("_status").is_none(), "{rows:#?}");
+
+    assert_eq!(rows[1]["_status"], "superseded");
+    assert_eq!(rows[1]["amount_usd"], json!(100.5));
+    assert_eq!(
+        rows[1]["_superseded_by"],
+        json!({"keys": {"contract_code": "C7"}})
+    );
+
+    assert_eq!(rows[2]["_status"], "retracted");
+    assert_eq!(rows[2]["amount_usd"], json!(95.0));
+    assert_eq!(rows[2]["_retracted_reason"], "withdrawn draft");
+    assert_eq!(
+        rows[2]["_superseded_by"],
+        json!({"keys": {"contract_code": "C7"}})
+    );
+
+    assert_eq!(rows[3]["contract_code"], "C8");
+    assert_eq!(rows[3]["_status"], "retracted");
+    assert_eq!(rows[3]["_retracted_reason"], "duplicate filing");
+    assert!(rows[3].get("_superseded_by").is_none(), "{rows:#?}");
+}
