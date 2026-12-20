@@ -5,7 +5,7 @@ aom=${OA_AOM_ROOT:-../auto-ontology-mcp}
 python=${OA_AOM_PYTHON:-$aom/.venv/bin/python}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-git -C "$aom" archive --output="$scratch/source.tar" 11ef290aa25fec908a95948caaa1760e9268c2a1 src
+git -C "$aom" archive --output="$scratch/source.tar" eb55c392d7dc8a016625aefc5b7f2415811eb55b src
 tar -xf "$scratch/source.tar" -C "$scratch"
 mkdir -p "$scratch/notes/Archive" "$scratch/v1" "$scratch/v2"
 echo "See [[Alpha]]." > "$scratch/notes/Meeting.md"
@@ -72,4 +72,70 @@ extract "$scratch/notes" --merge --title Reports --source-uri "$uri" > "$scratch
 manual_uri=https://wiki.example.com/manual
 extract "$scratch/v1/Manual.md" --source-uri "$manual_uri" > "$scratch/manual_v1.json"
 extract "$scratch/v2/Manual.md" --source-uri "$manual_uri" > "$scratch/manual_v2.json"
+mkdir -p "$scratch/library"
+cat > "$scratch/library.yaml" <<'EOF'
+entity_types:
+  - name: Branch
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      city: {type: string}
+  - name: Member
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      home_branch: {type: ref:Branch}
+  - name: Copy
+    keys: [copy_code]
+    properties:
+      copy_code: {type: string, required: true}
+      title: {type: string}
+      branch: {type: ref:Branch}
+  - name: Hold
+    keys: [hold_code]
+    properties:
+      hold_code: {type: string, required: true}
+      member: {type: ref:Member}
+      copy: {type: ref:Copy}
+  - name: Loan
+    keys: [loan_code]
+    properties:
+      loan_code: {type: string, required: true}
+      member: {type: ref:Member}
+      copy: {type: ref:Copy}
+      loan_date: {type: date}
+      ready_date: {type: date}
+      fine_amount: {type: integer}
+relation_types: []
+EOF
+cat > "$scratch/library/branches.csv" <<'EOF'
+name,city
+Central,Seoul
+Harbor,Busan
+EOF
+cat > "$scratch/library/members.csv" <<'EOF'
+name,home_branch
+Naru Sol,Central
+Naru Song,Harbor
+Mina Park,Central
+EOF
+cat > "$scratch/library/copies.csv" <<'EOF'
+copy_code,title,branch
+CP-1,Rust in Action,Central
+CP-2,Lean Proofs,Harbor
+CP-3,Graph Algorithms,Central
+EOF
+cat > "$scratch/library/holds.csv" <<'EOF'
+hold_code,member,copy
+HD-1,Mina Park,CP-1
+HD-2,Naru Song,CP-2
+EOF
+cat > "$scratch/library/loans.csv" <<'EOF'
+loan_code,member,copy,loan_date,ready_date,fine_amount
+LN-1,Naru Sol,CP-2,2026-04-28,2026-05-03,50
+LN-2,Naru Sol,CP-1,2026-05-10,2026-05-12,80
+LN-3,Naru Song,CP-3,2026-05-15,2026-06-02,30
+LN-4,Naru Song,CP-1,2026-05-20,2026-06-05,20
+EOF
+extract "$scratch/library" --merge -m strict --schema "$scratch/library.yaml" > "$scratch/library.json"
 PYTHONPATH="$scratch/src" AUTO_ONTOLOGY_HOME="$scratch/store" "$python" scripts/check_aom_ingest.py "$scratch"

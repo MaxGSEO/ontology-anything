@@ -293,6 +293,174 @@ async def check(scratch):
             for w in ran_empty["warnings"]
         ), ran_empty
 
+    # AOM-290 five question-guided SQL checks (English and Korean) on an OA-extracted library payload.
+    library_raw = (scratch / "library.json").read_text()
+    library_doc = json.loads(library_raw)
+    tables_by_entity = {e["name"]: e["table"] for e in library_doc["entities"]}
+    assert tables_by_entity == {
+        "Branch": "branches",
+        "Member": "members",
+        "Copy": "copies",
+        "Hold": "holds",
+        "Loan": "loans",
+    }, tables_by_entity
+
+    lib_home = scratch / "store_library"
+    lib_settings = replace(
+        Settings.from_env(),
+        home=lib_home,
+        store_path=lib_home / "ontology.db",
+        vault=None,
+        token=None,
+        semantic_search=False,
+    )
+    async with Client(build_server(lib_settings)) as lib_client:
+        async def call(tool, **args):
+            response = await lib_client.call_tool(tool, args)
+            return json.loads(response.content[0].text)
+
+        ingested = await call("ingest_ontology_anything", payload=library_raw)
+        assert set(ingested["entities_defined"]) == {"Branch", "Member", "Copy", "Hold", "Loan"}, ingested
+
+        pitfall_cases = [
+            # 1. boundary_operator (EN + KO)
+            (
+                "boundary_operator_en",
+                "How many loans have a fine amount of more than 50?",
+                "SELECT COUNT(*) FROM loans WHERE fine_amount >= 50",
+                "SELECT COUNT(*) FROM loans WHERE fine_amount > 50",
+                ("operator", "fine_amount > 50"),
+                [[2]],
+                [[1]],
+            ),
+            (
+                "boundary_operator_ko",
+                "벌금이 50 이상인 대출은 몇 건인가?",
+                "SELECT COUNT(*) FROM loans WHERE fine_amount > 50",
+                "SELECT COUNT(*) FROM loans WHERE fine_amount >= 50",
+                ("operator", "fine_amount >= 50"),
+                [[1]],
+                [[2]],
+            ),
+            # 2. date_column_choice (EN + KO)
+            (
+                "date_column_choice_en",
+                "How many loans have a ready date in May 2026?",
+                "SELECT COUNT(*) FROM loans WHERE loan_date >= '2026-05-01' AND loan_date < '2026-06-01'",
+                "SELECT COUNT(*) FROM loans WHERE ready_date >= '2026-05-01' AND ready_date < '2026-06-01'",
+                ("ready_date", "loans.loan_date"),
+                [[3]],
+                [[2]],
+            ),
+            (
+                "date_column_choice_ko",
+                "준비일이 2026년 5월인 대출은 몇 건인가?",
+                "SELECT COUNT(*) FROM loans WHERE loan_date >= '2026-05-01' AND loan_date < '2026-06-01'",
+                "SELECT COUNT(*) FROM loans WHERE ready_date >= '2026-05-01' AND ready_date < '2026-06-01'",
+                ("ready_date", "loans.loan_date"),
+                [[3]],
+                [[2]],
+            ),
+            # 3a. target_table count aggregation (EN + KO)
+            (
+                "target_table_count_en",
+                "How many copies are at branches in Seoul?",
+                "SELECT COUNT(*) FROM branches WHERE city = 'Seoul'",
+                "SELECT COUNT(*) FROM copies c JOIN branches b ON b.id = c.branch_id WHERE b.city = 'Seoul'",
+                ("table", "copies"),
+                [[1]],
+                [[2]],
+            ),
+            (
+                "target_table_count_ko",
+                "Seoul 지점의 사본은 몇 권인가?",
+                "SELECT COUNT(*) FROM branches WHERE city = 'Seoul'",
+                "SELECT COUNT(*) FROM copies c JOIN branches b ON b.id = c.branch_id WHERE b.city = 'Seoul'",
+                ("table", "copies"),
+                [[1]],
+                [[2]],
+            ),
+            # 3b. target_table NOT EXISTS anti-join (EN + KO)
+            (
+                "target_table_antijoin_en",
+                "Which members have no loans?",
+                "SELECT m.name FROM members m WHERE NOT EXISTS (SELECT 1 FROM holds h WHERE h.member_id = m.id) ORDER BY m.name",
+                "SELECT m.name FROM members m WHERE NOT EXISTS (SELECT 1 FROM loans l WHERE l.member_id = m.id) ORDER BY m.name",
+                ("holds", "loans"),
+                [["Naru Sol"]],
+                [["Mina Park"]],
+            ),
+            (
+                "target_table_antijoin_ko",
+                "대출 기록이 한 건도 없는 회원의 이름을 구하라.",
+                "SELECT m.name FROM members m WHERE NOT EXISTS (SELECT 1 FROM holds h WHERE h.member_id = m.id) ORDER BY m.name",
+                "SELECT m.name FROM members m WHERE NOT EXISTS (SELECT 1 FROM loans l WHERE l.member_id = m.id) ORDER BY m.name",
+                ("holds", "loans"),
+                [["Naru Sol"]],
+                [["Mina Park"]],
+            ),
+            # 4. join_path (EN + KO)
+            (
+                "join_path_en",
+                "How many loans borrowed a copy from the Central branch?",
+                "SELECT COUNT(*) FROM loans l JOIN members m ON m.id = l.member_id JOIN branches b ON b.id = m.home_branch_id WHERE b.name = 'Central'",
+                "SELECT COUNT(*) FROM loans l JOIN copies c ON c.id = l.copy_id JOIN branches b ON b.id = c.branch_id WHERE b.name = 'Central'",
+                ("members.home_branch_id", "copies.branch_id"),
+                [[2]],
+                [[3]],
+            ),
+            (
+                "join_path_ko",
+                "Central 지점의 사본을 빌린 대출은 몇 건인가?",
+                "SELECT COUNT(*) FROM loans l JOIN members m ON m.id = l.member_id JOIN branches b ON b.id = m.home_branch_id WHERE b.name = 'Central'",
+                "SELECT COUNT(*) FROM loans l JOIN copies c ON c.id = l.copy_id JOIN branches b ON b.id = c.branch_id WHERE b.name = 'Central'",
+                ("members.home_branch_id", "copies.branch_id"),
+                [[2]],
+                [[3]],
+            ),
+            # 5. name_prefix (EN + KO, LIKE 'Naru%' collides across Naru Sol and Naru Song)
+            (
+                "name_prefix_en",
+                "How many loans did Naru Sol borrow?",
+                "SELECT COUNT(*) FROM loans l JOIN members m ON m.id = l.member_id WHERE m.name LIKE 'Naru%'",
+                "SELECT COUNT(*) FROM loans l JOIN members m ON m.id = l.member_id WHERE m.name = 'Naru Sol'",
+                ("LIKE 'Naru%'", "= 'Naru Sol'"),
+                [[4]],
+                [[2]],
+            ),
+            (
+                "name_prefix_ko",
+                "회원 Naru Sol이 빌린 대출은 몇 건인가?",
+                "SELECT COUNT(*) FROM loans l JOIN members m ON m.id = l.member_id WHERE m.name LIKE 'Naru%'",
+                "SELECT COUNT(*) FROM loans l JOIN members m ON m.id = l.member_id WHERE m.name = 'Naru Sol'",
+                ("LIKE 'Naru%'", "= 'Naru Sol'"),
+                [[4]],
+                [[2]],
+            ),
+        ]
+
+        for label, question, wrong_sql, right_sql, needles, wrong_rows, right_rows in pitfall_cases:
+            for tool in ("validate_sql", "run_sql"):
+                bad = await call(tool, datasource="knowledge", sql=wrong_sql, question=question)
+                if tool == "validate_sql":
+                    assert bad["valid"] is True and bad["errors"] == [], (label, tool, bad)
+                    if label.startswith("name_prefix_"):
+                        assert any("2 different values of members.name" in w for w in bad["warnings"]), (
+                            label,
+                            tool,
+                            bad,
+                        )
+                else:
+                    assert bad["rows"] == wrong_rows, (label, tool, bad)
+                assert any(all(n in w for n in needles) for w in bad["warnings"]), (label, tool, needles, bad)
+
+                good = await call(tool, datasource="knowledge", sql=right_sql, question=question)
+                if tool == "validate_sql":
+                    assert good["valid"] is True and good["errors"] == [], (label, tool, good)
+                else:
+                    assert good["rows"] == right_rows, (label, tool, good)
+                assert good["warnings"] == [], (label, tool, good)
+
 
 if __name__ == "__main__":
     asyncio.run(check(Path(sys.argv[1])))

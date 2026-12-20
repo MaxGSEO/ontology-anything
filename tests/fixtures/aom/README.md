@@ -25,6 +25,10 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   stored tool schemas with no changes; only the `datasource` argument on `search_ontology`,
   `check_answerable` and `get_query_context` expanded to accept `"*"` and comma-separated
   datasource lists.
+  At main `eb55c392d7dc8a016625aefc5b7f2415811eb55b` (PR #226: AOM-290 question-guided SQL
+  warnings, AOM-292 split guides under `docs/`, and AOM-296 Meta Ontology Lean `9d39ed8cab4a`
+  parity review), the dump matched all seven stored tool schemas with no changes, and
+  `CONTRACT_VERSION` stays `"1.6"`.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
   (with `employer: ref:Organization` and `leads: ref:Project`) plus one concept. The
