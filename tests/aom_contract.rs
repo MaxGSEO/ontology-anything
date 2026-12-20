@@ -2156,6 +2156,7 @@ fn trilogy_audit_rules_pattern() {
             target: "Customer.email".to_string(),
             params: json!({"pattern": "^[^@]+@[^@]+$"}),
         }],
+        saved_queries: Vec::new(),
     };
     schema.validate().unwrap();
 
@@ -2456,6 +2457,7 @@ fn rust_unicode_pattern_constraints_serialize_and_roundtrip() {
         }],
         relation_types: vec![],
         constraints,
+        saved_queries: Vec::new(),
     };
     schema.validate().unwrap();
 
@@ -2699,6 +2701,7 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
             separator: None,
         }],
         constraints: vec![],
+        saved_queries: Vec::new(),
     };
 
     let mut p_props = BTreeMap::new();
@@ -2902,6 +2905,7 @@ fn wildcard_target_relation_roundtrips_and_wildcard_source_warns() {
             },
         ],
         constraints: vec![],
+        saved_queries: Vec::new(),
     };
     schema.validate().unwrap();
 
@@ -2992,6 +2996,7 @@ fn empty_passages_source_fallback_uri_only_and_concept_bodies_pass_contract() {
         }],
         relation_types: vec![],
         constraints: vec![],
+        saved_queries: Vec::new(),
     };
 
     let mut ent_props = BTreeMap::new();
@@ -3126,6 +3131,7 @@ fn on_conflict_policies_and_create_missing_refs_pass_aom_schemas() {
         }],
         relation_types: vec![],
         constraints: vec![],
+        saved_queries: Vec::new(),
     };
     let mut ent_props = BTreeMap::new();
     ent_props.insert("name".into(), json!("Alice"));
@@ -4454,5 +4460,140 @@ fn loss_report_counts_only_wildcard_source_relation_rules_for_the_store() {
     assert!(
         asym["reason"].as_str().unwrap().contains("1 of 2"),
         "{asym}"
+    );
+}
+
+/// `export_with_saved_queries.json` holds one example query with `sql`, one `kind: "query"`
+/// SQL attribute and one deprecated one (AOM-299 grounds `validate_sql` on the first two).
+/// The fingerprints below were computed apart from this crate, with Python's
+/// `hashlib.sha256(" ".join(sql.split()).encode()).hexdigest()`.
+const LARGE_ORDERS_SHA256: &str =
+    "19c8c01d8a3eb3236c20195e7cd10683a325623149e947195badb99a9b7841e7";
+const COUNT_ORDERS_SHA256: &str =
+    "43ae9889ebeda610c00b9a69ee62223309416f4be6927b66deea1bd3f5ef9608";
+
+fn orders_csv(dir: &Path) -> String {
+    let csv = dir.join("orders.csv");
+    std::fs::write(&csv, "order_id,amount\nO-1,120\nO-2,40\n").unwrap();
+    csv.to_str().unwrap().to_string()
+}
+
+fn extract_orders(csv: &str, schema: &str, format: &str) -> Vec<u8> {
+    cli(&[
+        csv,
+        "--schema",
+        schema,
+        "--offline",
+        "-m",
+        "strict",
+        "-f",
+        format,
+    ])
+}
+
+#[test]
+fn saved_queries_from_an_export_reach_property_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = orders_csv(dir.path());
+    let schema = format!("{FIXTURES}/export_with_saved_queries.json");
+    let pg: Value =
+        serde_json::from_slice(&extract_orders(&csv, &schema, "property_graph")).unwrap();
+    assert_eq!(
+        pg["schema"]["saved_queries"],
+        json!([
+            {
+                "name": "large_orders",
+                "sql": "SELECT  order_id,\n  amount\nFROM orders\nWHERE amount > 100",
+                "source": "sql_attribute",
+                "term": "Order",
+                "fingerprint": LARGE_ORDERS_SHA256,
+            },
+            {
+                "name": "How many orders are there?",
+                "sql": "SELECT count(*) AS n FROM orders",
+                "source": "example_query",
+                "fingerprint": COUNT_ORDERS_SHA256,
+            },
+        ]),
+        "the deprecated `legacy_total` is left out: {:#}",
+        pg["schema"]
+    );
+    // Example queries with `sql` are read now, so they are no longer reported as unread.
+    let warnings = pg["meta"]["warnings"].to_string();
+    assert!(!warnings.contains("example queries"), "{warnings}");
+    // The `property_graph` schema reads back as a schema with the same saved queries.
+    let back: OntologySchema = serde_json::from_value(pg["schema"].clone()).unwrap();
+    assert_eq!(back.saved_queries.len(), 2);
+    assert_eq!(back.saved_queries[0].fingerprint, LARGE_ORDERS_SHA256);
+    assert_eq!(
+        ontology_engine::schema::sql_fingerprint("  SELECT count(*)\tAS n\n FROM orders "),
+        COUNT_ORDERS_SHA256
+    );
+}
+
+#[test]
+fn saved_queries_have_no_tool_argument_so_aom_output_lists_them_in_warnings() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = orders_csv(dir.path());
+    let schema = format!("{FIXTURES}/export_with_saved_queries.json");
+    let aom: Value =
+        serde_json::from_slice(&extract_orders(&csv, &schema, "auto_ontology_mcp")).unwrap();
+    check_contract(&aom, "orders.csv, export with saved queries");
+    let raw = aom.to_string();
+    for key in ["saved_queries", "sql_attributes", "example_queries"] {
+        assert!(
+            !raw.contains(&format!("\"{key}\"")),
+            "{key} was sent: {raw}"
+        );
+    }
+    let warnings: Vec<&str> = aom["meta"]["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|w| w.contains("the store keeps no saved queries (2)"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{:#}", aom["meta"]);
+    assert!(warnings[0].contains(LARGE_ORDERS_SHA256), "{}", warnings[0]);
+    assert!(warnings[0].contains(COUNT_ORDERS_SHA256), "{}", warnings[0]);
+    assert!(!warnings[0].contains("legacy_total"), "{}", warnings[0]);
+}
+
+#[test]
+fn without_saved_queries_the_property_graph_output_is_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let csv = orders_csv(dir.path());
+    let raw =
+        std::fs::read_to_string(format!("{FIXTURES}/export_with_saved_queries.json")).unwrap();
+    let mut export: Value = serde_json::from_str(&raw).unwrap();
+    export["terms"][0]["sql_attributes"] = json!([]);
+    export["example_queries"] = json!([]);
+    let plain = dir.path().join("export_without_saved_queries.json");
+    std::fs::write(&plain, export.to_string()).unwrap();
+    let with: Value = serde_json::from_slice(&extract_orders(
+        &csv,
+        &format!("{FIXTURES}/export_with_saved_queries.json"),
+        "property_graph",
+    ))
+    .unwrap();
+    let bytes = extract_orders(&csv, plain.to_str().unwrap(), "property_graph");
+    assert!(
+        !String::from_utf8_lossy(&bytes).contains("saved_queries"),
+        "an export without saved queries writes no `saved_queries` key"
+    );
+    let without: Value = serde_json::from_slice(&bytes).unwrap();
+    let mut expected = with["schema"].clone();
+    expected.as_object_mut().unwrap().remove("saved_queries");
+    // Same schema bytes as before the saved queries existed: key order included.
+    assert_eq!(
+        serde_json::to_string(&without["schema"]).unwrap(),
+        serde_json::to_string(&expected).unwrap()
+    );
+    assert_eq!(without["entities"], with["entities"]);
+    // An empty list is not serialized either, so older schemas round-trip byte for byte.
+    let empty = OntologySchema::default();
+    assert_eq!(
+        serde_json::to_string(&empty).unwrap(),
+        r#"{"entity_types":[],"relation_types":[],"constraints":[]}"#
     );
 }

@@ -3,9 +3,13 @@ set -eu
 cd "$(dirname "$0")/.."
 aom=${OA_AOM_ROOT:-../auto-ontology-mcp}
 python=${OA_AOM_PYTHON:-$aom/.venv/bin/python}
+if [ ! -x "$python" ] || ! git -C "$aom" cat-file -e 69de83eb695bfa0b0aab8032d3a267fe3a964bbb^{commit} 2>/dev/null; then
+    echo "check-aom-ingest: skipped, no auto-ontology-mcp checkout with 69de83eb and a Python environment at $aom (set OA_AOM_ROOT / OA_AOM_PYTHON)" >&2
+    exit 0
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-git -C "$aom" archive --output="$scratch/source.tar" eb55c392d7dc8a016625aefc5b7f2415811eb55b src
+git -C "$aom" archive --output="$scratch/source.tar" 69de83eb695bfa0b0aab8032d3a267fe3a964bbb src
 tar -xf "$scratch/source.tar" -C "$scratch"
 mkdir -p "$scratch/notes/Archive" "$scratch/v1" "$scratch/v2"
 echo "See [[Alpha]]." > "$scratch/notes/Meeting.md"
