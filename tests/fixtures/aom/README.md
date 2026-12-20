@@ -21,6 +21,10 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   dump matched all seven stored tool schemas with no changes. `search_text` added
   `truncated` and `passage_ref` on passage hits, and `get_source` added `passage_ref` (with
   a numeric source ID) to reopen the full passage text, `fact_status` and `warnings`.
+  At main `11ef290aa25fec908a95948caaa1760e9268c2a1` (AOM-281), the dump matched all seven
+  stored tool schemas with no changes; only the `datasource` argument on `search_ontology`,
+  `check_answerable` and `get_query_context` expanded to accept `"*"` and comma-separated
+  datasource lists.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
   (with `employer: ref:Organization` and `leads: ref:Project`) plus one concept. The

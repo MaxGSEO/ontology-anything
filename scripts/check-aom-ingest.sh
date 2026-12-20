@@ -5,7 +5,7 @@ aom=${OA_AOM_ROOT:-../auto-ontology-mcp}
 python=${OA_AOM_PYTHON:-$aom/.venv/bin/python}
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-git -C "$aom" archive --output="$scratch/source.tar" 8351f8e334e4b0b211917b9ba86747c607a270a5 src
+git -C "$aom" archive --output="$scratch/source.tar" 11ef290aa25fec908a95948caaa1760e9268c2a1 src
 tar -xf "$scratch/source.tar" -C "$scratch"
 mkdir -p "$scratch/notes/Archive" "$scratch/v1" "$scratch/v2"
 echo "See [[Alpha]]." > "$scratch/notes/Meeting.md"
@@ -49,6 +49,23 @@ extract() {
 }
 extract tests/fixtures/aom/repairs.csv -m strict --schema tests/fixtures/aom/repairs.yaml > "$scratch/repairs.json"
 extract tests/fixtures/record_time/contracts.csv -m strict --schema tests/fixtures/record_time/schema.yaml > "$scratch/contracts.json"
+cat > "$scratch/xs_contracts.csv" <<'EOF'
+name,amount,valid_from,valid_until
+C7,100,2026-01-01,2026-02-10
+C7,120,2026-02-10,
+EOF
+cat > "$scratch/xs_contracts.yaml" <<'EOF'
+entity_types:
+  - name: Contract
+    keys: [name]
+    properties:
+      name: {type: string, required: true}
+      amount: {type: integer}
+      valid_from: {type: date}
+      valid_until: {type: date}
+relation_types: []
+EOF
+extract "$scratch/xs_contracts.csv" -m strict --schema "$scratch/xs_contracts.yaml" > "$scratch/xs_contracts.json"
 uri=https://wiki.example.com/team
 extract "$scratch/notes" --source-uri "$uri" > "$scratch/files.jsonl"
 extract "$scratch/notes" --merge --title Reports --source-uri "$uri" > "$scratch/merged.json"
