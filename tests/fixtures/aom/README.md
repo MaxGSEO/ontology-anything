@@ -37,6 +37,9 @@ keep their rows through the round trip). `tests/aom_contract.rs` checks the
   At main `73259dce66bf8ad9fbf625e0e1477d948a2a0706` (PR #229: AOM-304 export JSON
   Schema, AOM-303 fan-out `corrected_sql`, AOM-308 store-loss warnings in the ingest
   reply), the dump matched all seven stored tool schemas with no changes.
+  At main `f9fe2564` (PR #230 and #231, AOM-314: the store-loss prefix narrowed to
+  `auto_ontology_mcp: the store keeps no ` and each copied line kept whole), the dump
+  matched all seven stored tool schemas with no changes.
 - `export_ontology.json`: an `export_ontology(format="json")` document from a knowledge
   store holding `Organization`, `Project` (with `owner: ref:Organization`) and `Person`
   (with `employer: ref:Organization` and `leads: ref:Project`) plus one concept. The

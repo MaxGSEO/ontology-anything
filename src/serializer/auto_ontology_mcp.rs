@@ -686,7 +686,7 @@ fn store_loss_warnings(ir: &OntologyIR) -> Vec<String> {
         .filter(|(_, items)| !items.is_empty())
         .map(|(kind, items)| {
             format!(
-                "auto_ontology_mcp: the store keeps no {kind} ({}): {}",
+                "{STORE_LOSS_PREFIX}{kind} ({}): {}",
                 items.len(),
                 items.join("; ")
             )
@@ -695,35 +695,52 @@ fn store_loss_warnings(ir: &OntologyIR) -> Vec<String> {
 }
 
 /// The line prefix auto-ontology-mcp's `ingest_ontology_anything` copies from
-/// `meta.warnings` into its reply's `warnings` (AOM-308, `trilogy._store_loss_warnings`).
-/// Every line this output writes with it is something the store did not receive.
-pub const STORE_LOSS_PREFIX: &str = "auto_ontology_mcp:";
+/// `meta.warnings` into its reply's `warnings` (`trilogy._STORE_LOSS_PREFIX`, narrowed in
+/// AOM-314 at `f9fe2564`). Every line this output writes with it is something the store did
+/// not receive, in the shape `<prefix><kind> (<count>)[: <items>]`; no other line starts with it.
+pub const STORE_LOSS_PREFIX: &str = "auto_ontology_mcp: the store keeps no ";
 
-/// How many prefixed lines auto-ontology-mcp copies; it drops the rest.
+/// How many prefixed lines auto-ontology-mcp copies; it drops the rest. Since AOM-314 it
+/// keeps each copied line whole, so no line is cut to a character limit here.
 pub const STORE_LOSS_MAX_LINES: usize = 20;
 
-/// How many characters of each prefixed line auto-ontology-mcp keeps.
-pub const STORE_LOSS_MAX_CHARS: usize = 500;
-
 /// Keeps the store-loss lines within what auto-ontology-mcp copies: past
-/// [`STORE_LOSS_MAX_LINES`], the first 19 stay and the rest fold into one last line that
-/// names each folded line's head, so none is dropped without a trace.
+/// [`STORE_LOSS_MAX_LINES`] lines that start with [`STORE_LOSS_PREFIX`], the first 19 stay
+/// and the rest fold into one line at the end, `<prefix>more kinds (<n>): <heads>`, that
+/// names each folded line's kind, so none is dropped without a trace. Lines without the
+/// prefix stay where they are.
 pub fn fold_store_loss_lines(lines: Vec<String>) -> Vec<String> {
-    if lines.len() <= STORE_LOSS_MAX_LINES {
+    let total = lines
+        .iter()
+        .filter(|l| l.starts_with(STORE_LOSS_PREFIX))
+        .count();
+    if total <= STORE_LOSS_MAX_LINES {
         debug!(
-            lines = lines.len(),
+            lines = total,
             "auto_ontology_mcp: store-loss lines fit the store's 20-line limit"
         );
         return lines;
     }
     let keep = STORE_LOSS_MAX_LINES - 1;
-    let rest = &lines[keep..];
+    let mut out = Vec::with_capacity(lines.len() - (total - keep) + 1);
+    let mut rest = Vec::with_capacity(total - keep);
+    let mut seen = 0usize;
+    for l in lines {
+        if l.starts_with(STORE_LOSS_PREFIX) {
+            seen += 1;
+            if seen > keep {
+                rest.push(l);
+                continue;
+            }
+        }
+        out.push(l);
+    }
     warn!(
-        lines = lines.len(),
+        lines = total,
         folded = rest.len(),
         "auto_ontology_mcp: store-loss lines folded to fit the store's 20-line limit"
     );
-    // The head of each folded line: what was lost, up to its `(count)`.
+    // The kind of each folded line: what was lost, up to its `(count)`.
     let heads: Vec<&str> = rest
         .iter()
         .map(|l| {
@@ -731,19 +748,11 @@ pub fn fold_store_loss_lines(lines: Vec<String>) -> Vec<String> {
             body.find(" (").map_or(body, |i| &body[..i])
         })
         .collect();
-    let mut folded = format!(
-        "{STORE_LOSS_PREFIX} {} more store-loss line(s): {}",
+    let folded = format!(
+        "{STORE_LOSS_PREFIX}more kinds ({}): {}",
         rest.len(),
         heads.join("; ")
     );
-    if folded.chars().count() > STORE_LOSS_MAX_CHARS {
-        folded = folded
-            .chars()
-            .take(STORE_LOSS_MAX_CHARS - 4)
-            .collect::<String>()
-            + " ...";
-    }
-    let mut out = lines[..keep].to_vec();
     out.push(folded);
     out
 }
@@ -1423,22 +1432,31 @@ pub(crate) fn write(
         let mut extra_warnings = store_loss_warnings(&ir);
         if !omitted_temporal.is_empty() {
             extra_warnings.push(format!(
-                "auto_ontology_mcp: omitted invalid temporal metadata ({}): {}",
+                "{STORE_LOSS_PREFIX}invalid temporal metadata ({}): {}",
                 omitted_temporal.len(),
                 omitted_temporal.join("; ")
             ));
         }
         if omitted_glossary > 0 {
             extra_warnings.push(format!(
-                "auto_ontology_mcp: omitted {omitted_glossary} blank glossary entry(ies)"
+                "{STORE_LOSS_PREFIX}blank glossary entries ({omitted_glossary})"
             ));
         }
-        let extra_warnings = fold_store_loss_lines(extra_warnings);
-        if !extra_warnings.is_empty() {
-            let w = m.entry("warnings").or_insert_with(|| json!([]));
-            if let Some(a) = w.as_array_mut() {
-                a.extend(extra_warnings.into_iter().map(Value::String));
-            }
+        // AOM copies the first 20 prefixed lines of the whole list, so lines that already
+        // carry the prefix count toward the fold too.
+        let inherited = ir
+            .meta
+            .warnings
+            .iter()
+            .any(|w| w.starts_with(STORE_LOSS_PREFIX));
+        if !extra_warnings.is_empty() || inherited {
+            let mut all = ir.meta.warnings.clone();
+            all.extend(extra_warnings);
+            let all = fold_store_loss_lines(all);
+            m.insert(
+                "warnings".into(),
+                Value::Array(all.into_iter().map(Value::String).collect()),
+            );
         }
     }
     out.write_all(b",\"meta\":")?;
