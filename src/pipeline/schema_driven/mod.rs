@@ -1407,6 +1407,8 @@ fn locate_quote(hay: &str, quote: &str) -> Option<(usize, usize)> {
 }
 
 struct Grounded {
+    // Status checks use the original sentence boundary, even when evidence is trimmed.
+    context_end: Option<usize>,
     prov: Provenance,
     found: bool,
     /// The quote is in the source and its sentences name one end, but nothing in them
@@ -1436,6 +1438,7 @@ fn ground(
             prov,
             found: true,
             weak: false,
+            context_end: None,
         };
     };
     let base = chunk.provenance.char_start.unwrap_or(0);
@@ -1461,6 +1464,7 @@ fn ground(
                 prov,
                 found: true,
                 weak: false,
+                context_end: None,
             }
         }
         None => {
@@ -1469,6 +1473,7 @@ fn ground(
                 prov,
                 found: false,
                 weak: false,
+                context_end: None,
             }
         }
     }
@@ -1534,6 +1539,16 @@ fn sentences_around(chars: &[char], s: usize, e: usize, extra: usize) -> (usize,
     (a.min(b), b.min(chars.len()))
 }
 
+// Keep the reported end aligned with the evidence without changing sentence traversal.
+fn set_trimmed_span(g: &mut Grounded, start: usize, end: usize, text: &str) {
+    g.context_end = Some(end);
+    let prov = &mut g.prov;
+    let evidence = text.trim_end();
+    prov.char_start = Some(start);
+    prov.char_end = Some(start + evidence.chars().count());
+    prov.evidence = Some(evidence.to_string());
+}
+
 /// Provenance for a relation: its quote must be in the source and name both ends (by name,
 /// alias, or the pronoun the chunk used for them). A quote that misses an end is widened
 /// to its sentence, or, when it refers to an end by pronoun, to the sentences around it;
@@ -1581,9 +1596,7 @@ fn ground_relation(
     let (a, b) = sentences_around(&chars, s, e, 0);
     let sentence: String = chars[a..b].iter().collect();
     if names_one_of(&sentence, src) && names_one_of(&sentence, dst) {
-        g.prov.char_start = Some(base + a);
-        g.prov.char_end = Some(base + b);
-        g.prov.evidence = Some(sentence.trim_end().to_string());
+        set_trimmed_span(&mut g, base + a, base + b, &sentence);
         return g;
     }
     let refers = refers_by_pronoun(&quote);
@@ -1607,9 +1620,7 @@ fn ground_relation(
         (src_near && names_one_of(text, dst)) || (dst_near && names_one_of(text, src));
     if other_in_chunk {
         debug!(quote = %quote, both_near = src_near && dst_near, "relation quote names one end only; kept as weak for the calibrated check");
-        g.prov.char_start = Some(base + a);
-        g.prov.char_end = Some(base + b);
-        g.prov.evidence = Some(window.trim_end().to_string());
+        set_trimmed_span(&mut g, base + a, base + b, &window);
         g.weak = true;
         return g;
     }
@@ -1739,10 +1750,8 @@ fn in_one_sentence(
         if names_one_of(&sentence, src) && names_one_of(&sentence, dst) {
             debug!(quote = ?evidence, sentence = %sentence.trim_end(), "relation grounded on the sentence that names both ends");
             g.found = true;
-            g.prov.char_start = Some(base + a);
-            g.prov.char_end = Some(base + b);
+            set_trimmed_span(&mut g, base + a, base + b, &sentence);
             g.prov.verified = Some(true);
-            g.prov.evidence = Some(sentence.trim_end().to_string());
             return g;
         }
         start = b;
@@ -2578,7 +2587,7 @@ impl<'a> Run<'a> {
                 0.7
             };
             local.insert(model_id, Some(id.clone()));
-            let (status, retracted_reason) = check_claim(claim, claimed_reason, chunk, &g.prov);
+            let (status, retracted_reason) = check_claim(claim, claimed_reason, chunk, &g);
             if let Some(st) = status {
                 let entity_name = display.as_str();
                 info!(file = %ctx.filename, ty = %type_name, entity = entity_name, status = st.as_str(), "entity marked by its source");
@@ -2746,7 +2755,7 @@ impl<'a> Run<'a> {
             self.hold_values(&type_name, &label, rejects, Some(&g.prov), ctx);
             let id = format!("xr{}", self.next_id);
             self.next_id += 1;
-            let (status, retracted_reason) = check_claim(claim, claimed_reason, chunk, &g.prov);
+            let (status, retracted_reason) = check_claim(claim, claimed_reason, chunk, &g);
             if let Some(st) = status {
                 info!(file = %ctx.filename, relation = %type_name, %label, status = st.as_str(), "relation marked by its source");
             }
@@ -2774,11 +2783,12 @@ fn check_claim(
     claim: Option<FactStatus>,
     reason: Option<String>,
     chunk: &MultimodalChunk,
-    prov: &Provenance,
+    g: &Grounded,
 ) -> (Option<FactStatus>, Option<String>) {
     if claim.is_none() {
         return (None, None);
     }
+    let prov = &g.prov;
     let mut contexts: Vec<String> = prov.evidence.iter().cloned().collect();
     let mut reason_quote: Option<String> = None;
     if let Some(text) = chunk
@@ -2787,7 +2797,7 @@ fn check_claim(
         .filter(|_| chunk.modality == Modality::Text)
     {
         let base = chunk.provenance.char_start.unwrap_or(0);
-        if let (Some(s), Some(e)) = (prov.char_start, prov.char_end) {
+        if let (Some(s), Some(e)) = (prov.char_start, g.context_end.or(prov.char_end)) {
             contexts.push(fact_status::sentence_around(
                 text,
                 s.saturating_sub(base),
@@ -4921,6 +4931,68 @@ mod tests {
         assert!(locate_quote(hay, "Tomasz Wilk is a member of the Billing Team.").is_some());
         assert!(locate_quote(hay, "It\u{2019}s \u{201c}ready\u{201d} \u{2013} ok").is_some());
         assert!(locate_quote(hay, "Tomasz Wilk leads the Billing Team.").is_none());
+    }
+
+    #[test]
+    fn trimmed_relation_keeps_the_following_retraction_in_context() {
+        let quote = "Alice Park works for Acme Robotics";
+        let chunk = MultimodalChunk {
+            chunk_id: 0,
+            modality: Modality::Text,
+            text: Some(format!("{quote}\r\n\nThis statement was retracted.")),
+            images: Vec::new(),
+            audio: None,
+            provenance: Provenance::empty(Modality::Text),
+        };
+        let g = ground_relation(
+            &chunk,
+            None,
+            &["Alice Park".into()],
+            &["Acme Robotics".into()],
+            false,
+        );
+        assert!(g.found);
+        let (status, _) = check_claim(Some(FactStatus::Retracted), None, &chunk, &g);
+        assert_eq!(status, Some(FactStatus::Retracted));
+        assert_eq!(g.prov.evidence.as_deref(), Some(quote));
+        assert_eq!(g.prov.char_end, Some(quote.chars().count()));
+    }
+
+    #[test]
+    fn expanded_relation_offsets_exclude_trimmed_whitespace() {
+        for (text, expected, weak) in [
+            ("Été. Acme sells Desk\u{2003}\r\n", "Acme sells Desk", false),
+            (
+                "Acme. Orders follow. Desk ready\n",
+                "Orders follow. Desk ready",
+                true,
+            ),
+        ] {
+            let mut prov = Provenance::empty(Modality::Text);
+            prov.char_start = Some(80);
+            let chunk = MultimodalChunk {
+                chunk_id: 0,
+                modality: Modality::Text,
+                text: Some(text.into()),
+                images: Vec::new(),
+                audio: None,
+                provenance: prov,
+            };
+            let g = ground_relation(
+                &chunk,
+                Some("Desk"),
+                &["Acme".into()],
+                &["Desk".into()],
+                false,
+            );
+            assert!(g.found);
+            assert_eq!(g.weak, weak);
+            assert_eq!(g.prov.evidence.as_deref(), Some(expected));
+            let start = g.prov.char_start.unwrap() - 80;
+            let end = g.prov.char_end.unwrap() - 80;
+            let slice: String = text.chars().skip(start).take(end - start).collect();
+            assert_eq!(slice, expected);
+        }
     }
 
     #[test]
