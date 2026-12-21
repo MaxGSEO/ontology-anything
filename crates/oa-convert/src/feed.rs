@@ -10,7 +10,7 @@ use crate::xml::{walk, Ev};
 use crate::Locator;
 
 pub(crate) fn sniff_feed(head: &str) -> bool {
-    let probe = &head[..head.len().min(2048)];
+    let probe = crate::structured::head_probe(head, 2048);
     let lower = probe.to_ascii_lowercase();
     lower.contains("<rss")
         || lower.contains("<feed")

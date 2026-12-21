@@ -16,19 +16,19 @@ type Ring = Vec<(f64, f64)>;
 const MAX_CONTAINMENT_PAIRS: usize = 2_000_000;
 
 pub(crate) fn sniff_geojson(head: &str) -> bool {
-    let probe = &head[..head.len().min(2048)];
+    let probe = crate::structured::head_probe(head, 2048);
     head.starts_with('{')
         && (probe.contains("\"FeatureCollection\"") || probe.contains("\"Feature\""))
         && (probe.contains("\"features\"") || probe.contains("\"geometry\""))
 }
 
 pub(crate) fn sniff_gpx(head: &str) -> bool {
-    let probe = &head[..head.len().min(1024)];
+    let probe = crate::structured::head_probe(head, 1024);
     probe.contains("<gpx")
 }
 
 pub(crate) fn sniff_kml(head: &str) -> bool {
-    let probe = &head[..head.len().min(2048)];
+    let probe = crate::structured::head_probe(head, 2048);
     let low = probe.to_ascii_lowercase();
     low.contains("<kml") || (low.contains("<placemark") && low.contains("opengis.net/kml"))
 }
