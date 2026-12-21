@@ -1044,19 +1044,27 @@ pub(crate) fn declared_unit(def: &PropertyDef) -> Option<&'static units::Unit> {
         .and_then(units::lookup)
 }
 
-/// The number of `v` (`3 lb` -> 3) for a number property that declares a unit this engine
-/// does not know (`unit: widgets`), when `v` is a number beside a unit it does know.
-/// Anything else (`10~20 widgets`, `3x4`) reads by the declared type alone.
+/// The number of `v` (`3.5 h` -> 3.5, `3 lb` -> 3) for a number property with no unit this
+/// engine converts to (none declared, or `unit: widgets`), when `v` is no plain number but
+/// a number beside a unit this engine knows. A one-letter unit glued to the digits is left
+/// out: `4B` may be bytes as well as billions. Anything else (`10~20 h`, `3x4`) reads by the
+/// declared type alone.
 fn unconverted_measure(def: &PropertyDef, v: &Value) -> Option<f64> {
     let numeric = matches!(
         def.prop_type.to_lowercase().as_str(),
         "number" | "float" | "integer" | "int"
     );
-    if !numeric || def.unit.is_none() {
+    let s = v.as_str()?;
+    if !numeric || read_number(s, false).is_some() {
         return None;
     }
-    let m = units::read_measure(v.as_str()?, false)?;
-    units::lookup(m.unit?)?;
+    let m = units::read_measure(s, false)?;
+    let unit = m.unit?;
+    units::lookup(unit)?;
+    if unit.chars().count() < 2 && !s.trim().contains(char::is_whitespace) {
+        return None;
+    }
+    debug!(property = ?def.unit, unit, "number read beside a unit; no conversion");
     Some(m.value)
 }
 
@@ -1125,8 +1133,8 @@ fn normalize_properties_in(
                         }
                     }
                 } else if let Some(n) = unconverted_measure(def, &v) {
-                    // The schema names a unit this engine does not know: the number is
-                    // kept as written and a warning says nothing was converted.
+                    // No unit to convert to (none declared, or one this engine does not
+                    // know): the number beside a known unit is kept as written.
                     read = json!(n);
                 }
                 match coerce_checked(read.clone(), def) {
@@ -4779,6 +4787,17 @@ mod tests {
             Some(("integer", "not_integer"))
         );
         assert_eq!(unread_number("number", &json!("1.5")), None);
+        let plain = prop("number", false, None);
+        for (text, want) in [
+            ("3.5 h", Some(3.5)),
+            ("3 lb", Some(3.0)),
+            ("3lb", Some(3.0)),
+            ("4B", None),
+            ("10~20 h", None),
+            ("12", None),
+        ] {
+            assert_eq!(unconverted_measure(&plain, &json!(text)), want, "{text}");
+        }
         assert_eq!(
             unread_number("number", &json!("10~20")),
             Some(("number", "range"))
