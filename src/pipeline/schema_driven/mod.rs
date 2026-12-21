@@ -1454,9 +1454,9 @@ fn ground(
             prov.char_start = Some(base + s);
             prov.char_end = Some(base + e);
             prov.verified = Some(true);
-            if prov.evidence.is_none() || evidence.and_then(find_ev).is_none() {
-                prov.evidence = Some(text.chars().skip(s).take(e - s).collect());
-            }
+            // Matching may normalize whitespace, case or punctuation. Keep the
+            // original characters so the evidence agrees with its source span.
+            prov.evidence = Some(text.chars().skip(s).take(e - s).collect());
             Grounded {
                 prov,
                 found: true,
@@ -4810,6 +4810,32 @@ mod tests {
         assert_eq!(coerce(json!("In Stock"), &p), Some(json!("in_stock")));
         assert_eq!(coerce(json!("back order"), &p), Some(json!("Back-Order")));
         assert_eq!(coerce(json!("sold out"), &p), None);
+    }
+
+    #[test]
+    fn grounded_evidence_round_trips_to_the_original_text() {
+        let mut prov = Provenance::empty(Modality::Text);
+        prov.char_start = Some(80);
+        let chunk = MultimodalChunk {
+            chunk_id: 0,
+            modality: Modality::Text,
+            text: Some("\u{c9}t\u{e9}. Acme Desk\nships today.".into()),
+            images: Vec::new(),
+            audio: None,
+            provenance: prov,
+        };
+        for (quote, relaxed) in [
+            ("Acme Desk ships today", false),
+            ("Acme Desk\nships today", false),
+            ("Acme Desk ships today!", true),
+        ] {
+            let g = ground(&chunk, Some(quote), &[], relaxed);
+            assert!(g.found);
+            assert_eq!(g.prov.verified, Some(true));
+            assert_eq!(g.prov.char_start, Some(85));
+            assert_eq!(g.prov.char_end, Some(106));
+            assert_eq!(g.prov.evidence.as_deref(), Some("Acme Desk\nships today"));
+        }
     }
 
     #[test]
