@@ -1690,7 +1690,7 @@ fn temporal_metadata_normalizes_valid_formats_on_records_and_relations() {
     assert!(
         !warnings(&out)
             .iter()
-            .any(|w| w.contains("omitted invalid temporal metadata")),
+            .any(|w| w.contains("the store keeps no invalid temporal metadata (")),
         "unexpected temporal warnings: {:#?}",
         warnings(&out)
     );
@@ -1853,7 +1853,7 @@ fn temporal_metadata_omits_invalid_values_preserves_raw_and_warns() {
     }
 
     let ws = warnings(&out);
-    let w = warning(&ws, "omitted invalid temporal metadata");
+    let w = warning(&ws, "the store keeps no invalid temporal metadata (");
     for needle in [
         "true",
         "\"2020-13\"",
@@ -2802,7 +2802,8 @@ fn blank_glossary_and_empty_relation_targets_are_filtered_to_pass_contract() {
     );
     let ws = warnings(&out);
     assert!(
-        ws.iter().any(|w| w.contains("omitted 2 blank glossary")),
+        ws.iter()
+            .any(|w| w == "auto_ontology_mcp: the store keeps no blank glossary entries (2)"),
         "expected omitted glossary warning, got: {ws:#?}"
     );
 }
@@ -4775,19 +4776,35 @@ fn a_broken_export_fails_both_the_official_schema_and_the_reader_check() {
     );
 }
 
-// ---- AOM-308: `ingest_ontology_anything` copies `auto_ontology_mcp:` lines ----
+// ---- AOM-308 / AOM-314: `ingest_ontology_anything` copies store-loss lines ----
 
 use ontology_engine::serializer::auto_ontology_mcp::{
-    fold_store_loss_lines, STORE_LOSS_MAX_CHARS, STORE_LOSS_MAX_LINES, STORE_LOSS_PREFIX,
+    fold_store_loss_lines, STORE_LOSS_MAX_LINES, STORE_LOSS_PREFIX,
 };
 
-/// The lines this output writes with [`STORE_LOSS_PREFIX`]; each says what the store did
-/// not receive.
-const STORE_LOSS_HEADS: &[&str] = &[
-    "auto_ontology_mcp: the store keeps no ",
-    "auto_ontology_mcp: omitted invalid temporal metadata (",
-    "auto_ontology_mcp: omitted ",
-];
+/// The prefix auto-ontology-mcp matches, written out as in `trilogy._STORE_LOSS_PREFIX` at
+/// `f9fe2564` (AOM-314) rather than read from this crate, so a drift on either side fails.
+const AOM_STORE_LOSS_PREFIX: &str = "auto_ontology_mcp: the store keeps no ";
+
+/// `trilogy._store_loss_warnings` at `f9fe2564`: the first 20 string lines of
+/// `meta.warnings` that start with the prefix, each kept whole.
+fn aom_store_loss_warnings(meta: &Value) -> Vec<String> {
+    meta["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|w| w.starts_with(AOM_STORE_LOSS_PREFIX))
+        .take(20)
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn store_loss_prefix_matches_aom() {
+    assert_eq!(STORE_LOSS_PREFIX, AOM_STORE_LOSS_PREFIX);
+    assert_eq!(STORE_LOSS_MAX_LINES, 20);
+}
 
 #[test]
 fn store_loss_lines_are_the_only_lines_with_the_prefix_aom_copies() {
@@ -4822,11 +4839,7 @@ fn store_loss_lines_are_the_only_lines_with_the_prefix_aom_copies() {
         &aom,
         "orders.csv, saved queries and a rule the store cannot keep",
     );
-    let ws = warnings(&aom);
-    let copied: Vec<&String> = ws
-        .iter()
-        .filter(|w| w.starts_with(STORE_LOSS_PREFIX))
-        .collect();
+    let copied = aom_store_loss_warnings(&aom["meta"]);
     assert!(
         copied
             .iter()
@@ -4839,13 +4852,13 @@ fn store_loss_lines_are_the_only_lines_with_the_prefix_aom_copies() {
             .any(|w| w.starts_with("auto_ontology_mcp: the store keeps no constraints (1): ")),
         "{copied:#?}"
     );
-    for w in &copied {
-        assert!(
-            STORE_LOSS_HEADS.iter().any(|h| w.starts_with(h)),
-            "a prefixed line that is no delivery loss reaches the store's warnings: {w}"
-        );
+    // Every other line stays out of the store's reply.
+    for w in warnings(&aom) {
+        if !copied.contains(&w) {
+            assert!(!w.starts_with(AOM_STORE_LOSS_PREFIX), "{w}");
+        }
     }
-    assert!(copied.len() <= STORE_LOSS_MAX_LINES, "{copied:#?}");
+    assert!(copied.len() <= 20, "{copied:#?}");
 }
 
 #[test]
@@ -4858,13 +4871,12 @@ fn more_than_twenty_store_loss_lines_fold_into_the_last_one() {
     assert_eq!(folded[..19], lines[..19]);
     assert_eq!(
         folded[19],
-        "auto_ontology_mcp: 6 more store-loss line(s): the store keeps no kind 20; \
-         the store keeps no kind 21; the store keeps no kind 22; the store keeps no kind 23; \
-         the store keeps no kind 24; the store keeps no kind 25"
+        "auto_ontology_mcp: the store keeps no more kinds (6): kind 20; kind 21; kind 22; \
+         kind 23; kind 24; kind 25"
     );
     // Twenty or fewer stay as they are.
     assert_eq!(fold_store_loss_lines(lines[..20].to_vec()), lines[..20]);
-    // A fold of many long heads stays within the 500 characters the store keeps.
+    // AOM keeps each line whole since AOM-314, so a fold of many long kinds is not cut.
     let long: Vec<String> = (0..60)
         .map(|i| {
             format!(
@@ -4875,9 +4887,149 @@ fn more_than_twenty_store_loss_lines_fold_into_the_last_one() {
         .collect();
     let folded = fold_store_loss_lines(long);
     assert_eq!(folded.len(), 20);
-    assert!(folded[19].chars().count() <= STORE_LOSS_MAX_CHARS);
-    assert!(folded[19].starts_with("auto_ontology_mcp: 41 more store-loss line(s): "));
-    assert!(folded[19].ends_with(" ..."));
+    assert!(folded[19].starts_with("auto_ontology_mcp: the store keeps no more kinds (41): "));
+    assert!(
+        folded[19].ends_with(&format!("{} 59", "k".repeat(40))),
+        "{}",
+        folded[19]
+    );
+    assert!(folded[19].chars().count() > 500);
+    // Lines without the prefix stay where they are and do not count toward the 20.
+    let mut mixed = vec!["note: first".to_string()];
+    mixed.extend(lines.iter().cloned());
+    mixed.insert(10, "note: middle".to_string());
+    let folded = fold_store_loss_lines(mixed);
+    assert_eq!(folded.len(), 22);
+    assert_eq!(folded[0], "note: first");
+    assert_eq!(folded[10], "note: middle");
+    assert!(folded[21].starts_with("auto_ontology_mcp: the store keeps no more kinds (6): "));
+}
+
+/// A serialized IR read through AOM's own filter: more than 20 store-loss lines (lines that
+/// already carry the prefix, plus this output's schema losses), invalid temporal metadata
+/// and blank glossary entries. The fold line, the temporal line and the glossary line all
+/// reach the store's reply whole, and no other line does.
+#[test]
+fn store_loss_lines_pass_aom_filter_with_fold_temporal_and_glossary() {
+    use ontology_engine::ir::{
+        Entity, GlossaryItem, OntologyIR, ProposedExtensions, SourceMetadata,
+    };
+    use std::collections::BTreeMap;
+
+    let mut meta = temporal_test_meta();
+    meta.warnings.push("rows 3-4: header row repeated".into());
+    for i in 1..=20 {
+        meta.warnings.push(format!(
+            "auto_ontology_mcp: the store keeps no upstream kind {i} (1): item {i}"
+        ));
+    }
+    meta.warnings
+        .push("auto_ontology_mcp: a note that is no store loss".into());
+    let mut schema = temporal_test_schema();
+    schema.relation_types[0].cardinality = Some("many_to_one".into());
+    let mut props = BTreeMap::new();
+    props.insert("name".into(), json!("Ann"));
+    props.insert("valid_from".into(), json!("2020-13"));
+    let ir = OntologyIR {
+        meta,
+        schema,
+        entities: vec![Entity {
+            typed_by_source: false,
+            lineage: None,
+            status: None,
+            retracted_reason: None,
+            id: "p1".into(),
+            entity_type: "Person".into(),
+            properties: props,
+            aliases: vec![],
+            provenance: vec![],
+            confidence: Some(1.0),
+        }],
+        relations: vec![],
+        proposed_extensions: ProposedExtensions::default(),
+        source: SourceMetadata {
+            title: "Store loss".into(),
+            kind: "note".into(),
+            ..Default::default()
+        },
+        passages: vec![],
+        glossary: vec![
+            GlossaryItem {
+                name: " ".into(),
+                definition: "no name".into(),
+            },
+            GlossaryItem {
+                name: "ARR".into(),
+                definition: "".into(),
+            },
+            GlossaryItem {
+                name: "MRR".into(),
+                definition: "monthly revenue".into(),
+            },
+        ],
+        held: vec![],
+    };
+
+    let out = ontology_engine::serializer::auto_ontology_mcp::serialize(&ir);
+    check_contract(&out, "more than 20 store-loss lines");
+    let all = warnings(&out);
+    let prefixed = all
+        .iter()
+        .filter(|w| w.starts_with(AOM_STORE_LOSS_PREFIX))
+        .count();
+    assert_eq!(prefixed, 20, "{all:#?}");
+    let copied = aom_store_loss_warnings(&out["meta"]);
+    assert_eq!(copied.len(), 20, "{copied:#?}");
+    assert_eq!(
+        copied[0],
+        "auto_ontology_mcp: the store keeps no upstream kind 1 (1): item 1"
+    );
+    let fold = copied.last().unwrap();
+    assert_eq!(
+        fold,
+        "auto_ontology_mcp: the store keeps no more kinds (4): upstream kind 20; cardinality; \
+         invalid temporal metadata; blank glossary entries"
+    );
+    let ser = ontology_engine::serializer::auto_ontology_mcp::serialize;
+    // The temporal and glossary lines pass the filter whole when nothing is folded.
+    let mut small = ir.clone();
+    small.meta.warnings.clear();
+    let small_out = ser(&small);
+    let copied_small = aom_store_loss_warnings(&small_out["meta"]);
+    let temporal = copied_small
+        .iter()
+        .find(|w| {
+            w.starts_with("auto_ontology_mcp: the store keeps no invalid temporal metadata (1): ")
+        })
+        .unwrap_or_else(|| panic!("{copied_small:#?}"));
+    assert!(temporal.contains("2020-13"), "{temporal}");
+    assert!(
+        copied_small
+            .iter()
+            .any(|w| w == "auto_ontology_mcp: the store keeps no blank glossary entries (2)"),
+        "{copied_small:#?}"
+    );
+    assert!(
+        copied_small
+            .iter()
+            .any(|w| w
+                == "auto_ontology_mcp: the store keeps no cardinality (1): WORKS_AT many_to_one"),
+        "{copied_small:#?}"
+    );
+    // Lines that are no store loss stay out.
+    for w in &all {
+        if !copied.contains(w) {
+            assert!(!w.starts_with(AOM_STORE_LOSS_PREFIX), "dropped by AOM: {w}");
+        }
+    }
+    assert!(all.contains(&"rows 3-4: header row repeated".to_string()));
+    assert!(!copied
+        .iter()
+        .any(|w| w.contains("a note that is no store loss")));
+    // No line is cut: each copied line is the serializer's line, whole.
+    for w in &copied {
+        assert!(all.contains(w) && !w.ends_with(" ..."), "{w}");
+    }
 }
 
 /// Mission 235 counterexample: an export whose example queries have no `sql` (none is
