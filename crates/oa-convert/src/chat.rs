@@ -228,7 +228,7 @@ fn parse_time(s: &str) -> Option<(u32, u32, Option<u32>)> {
 /// Slack (an array of messages with `ts`) or Discord (an object with `messages` and
 /// `channel`).
 pub(crate) fn sniff_json(head: &str) -> Option<Kind> {
-    let probe = &head[..head.len().min(4096)];
+    let probe = crate::structured::head_probe(head, 4096);
     if probe.starts_with('[') {
         let slackish = probe.contains("\"ts\"")
             && (probe.contains("\"type\": \"message\"")

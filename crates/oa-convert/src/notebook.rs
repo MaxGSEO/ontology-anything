@@ -10,7 +10,7 @@ use crate::structured::{Extracted, Lang};
 use crate::{Locator, Role, Segment};
 
 pub(crate) fn sniff(head: &str) -> bool {
-    let probe = &head[..head.len().min(8192)];
+    let probe = crate::structured::head_probe(head, 8192);
     head.starts_with('{') && probe.contains("\"cells\"") && head.contains("\"nbformat\"")
 }
 

@@ -325,6 +325,16 @@ pub fn sniff_text(text: &str, claimed: Option<&str>) -> Option<Kind> {
     kind
 }
 
+/// The first `max` bytes of `head` at most, cut back to a character boundary: a sniffer
+/// that slices at a fixed byte count panics when a multi-byte character sits across it.
+pub(crate) fn head_probe(head: &str, max: usize) -> &str {
+    let mut end = head.len().min(max);
+    while !head.is_char_boundary(end) {
+        end -= 1;
+    }
+    &head[..end]
+}
+
 fn starts_with_ci(s: &str, prefix: &str) -> bool {
     s.get(..prefix.len())
         .is_some_and(|h| h.eq_ignore_ascii_case(prefix))
@@ -394,4 +404,31 @@ pub fn extract(text: &str, kind: Kind, file: Option<&str>) -> crate::Result<Extr
         "structured input read"
     );
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A French note that opens like JSON or markup, with a two-byte letter across each
+    /// byte count a sniffer probes (1024, 2048, 4096, 8192).
+    #[test]
+    fn a_multibyte_letter_across_a_probe_limit_is_not_a_panic() {
+        for open in ["[", "{", "<"] {
+            // `open` is one byte, so every `é` starts on an odd byte and each even limit
+            // falls inside one.
+            let text = format!("{open}{}", "é".repeat(5000));
+            assert_eq!(sniff_text(&text, None), None, "opened with {open}");
+            assert_eq!(sniff_text(&text, Some("text/plain")), None);
+            assert_eq!(sniff_text(&text, Some("application/json")), None);
+        }
+    }
+
+    #[test]
+    fn head_probe_cuts_back_to_a_character_boundary() {
+        assert_eq!(head_probe("aé", 2), "a");
+        assert_eq!(head_probe("aé", 3), "aé");
+        assert_eq!(head_probe("aé", 10), "aé");
+        assert_eq!(head_probe("", 4), "");
+    }
 }
