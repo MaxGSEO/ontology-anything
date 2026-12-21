@@ -66,7 +66,7 @@ pub(crate) fn walk_at(xml: &str, mut f: impl FnMut(Ev, usize)) -> Result<(), Str
                     .flatten()
                     .map(|a| {
                         let v = a
-                            .unescape_value()
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                             .map(|v| v.into_owned())
                             .unwrap_or_else(|_| String::from_utf8_lossy(&a.value).into_owned());
                         (String::from_utf8_lossy(a.key.as_ref()).into_owned(), v)

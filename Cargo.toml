@@ -108,5 +108,5 @@ bzip2 = "0.6"
 lzma-rs = "0.3"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 http-body-util = "0.1"
-quick-xml = "0.38"
+quick-xml = "0.41"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

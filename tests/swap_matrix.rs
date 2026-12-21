@@ -148,7 +148,11 @@ fn check_graphml(text: &str, want: &Expected, ctx: &str) {
         let attr = |e: &quick_xml::events::BytesStart, name: &[u8]| -> String {
             e.try_get_attribute(name)
                 .unwrap()
-                .map(|a| a.unescape_value().unwrap().into_owned())
+                .map(|a| {
+                    a.normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .unwrap()
+                        .into_owned()
+                })
                 .unwrap_or_default()
         };
         match &ev {
