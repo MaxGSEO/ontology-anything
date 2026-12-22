@@ -113,6 +113,10 @@ impl ModelProvider for BackboneRouter {
         self.inner.endpoint()
     }
 
+    fn serves_pinned_models(&self) -> bool {
+        self.inner.serves_pinned_models()
+    }
+
     fn max_output_tokens(&self) -> u32 {
         self.inner.max_output_tokens()
     }

@@ -160,6 +160,34 @@ ontology-anything extract datasets/sample/files/demo_walkthrough.mp4 -f auto_ont
 
 JSON goes to stdout and logs to stderr (`-v` for progress), so it pipes into `jq`. A folder gives one JSON line per file, or one graph with `--merge`, which links the same person or record across files by name, alias, e-mail or key. A URL is downloaded first, and `-` reads stdin. `ontology-anything extract --help` lists every flag.
 
+### Run it locally
+
+Ollama, vLLM, LM Studio and llama.cpp need no API key. Run one on your own machine, or a server you trust, with local models, and your documents go nowhere else: requests only go to the `base_url` you configure, and the `ollama` kind follows no redirects. A remote `base_url`, a gateway or a cloud-hosted model behind the server sends them wherever that server does. List the server as a `[[providers]]` entry (or pass `--base-url` for a one-off run) and pick it with `--provider`. Two kinds exist:
+
+| Kind | Talks to | Pick it when |
+|---|---|---|
+| `openai_compatible` | the server's `/v1/chat/completions` | you run vLLM, LM Studio, llama.cpp or a gateway, or want the simplest Ollama setup |
+| `ollama` | Ollama's native `/api/chat` | you want `num_ctx`, `keep_alive` and `think`, which the `/v1` endpoint cannot set, or a local System One `decision_model` for relation checks |
+
+```toml
+[[providers]]
+name = "ollama"
+kind = "ollama"                  # or "openai_compatible" with base_url = "http://localhost:11434/v1"
+base_url = "http://localhost:11434"
+text_model = "qwen3.5:4b"
+# vision_model = "qwen2.5vl:7b"  # images and video keyframes; left out: no image input
+# decision_model = "d3"          # System One model; left out: extraction stays LLM-only
+# num_ctx = 16384                # context window; Ollama's own default cuts long prompts
+# keep_alive = "10m"
+# think = false                  # faster on thinking models, but small models lose recall
+```
+
+```bash
+ontology-anything extract notes.md --provider ollama
+```
+
+Both kinds swap the built-in OpenRouter model ids for your `text_model` and never fall back to OpenRouter. `openai_compatible` can list `fallback_models` on the same server; the `ollama` kind has no `fallback_models` and no audio input, refuses `pin_models` (the benchmark models are not local), and a decision model's scores are its own, not TypeSafe Jev's calibration. Every key is in [docs/api.md](docs/api.md).
+
 ### Run it as a service
 
 ```bash

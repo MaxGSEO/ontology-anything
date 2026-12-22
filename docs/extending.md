@@ -70,7 +70,7 @@ Your algorithm doesn't get a free pass. Each `evidence` quote must appear in the
 
 ## Rust traits
 
-Both the AI backend and the pipeline are async traits. Ollama, vLLM, LM Studio and other OpenAI-compatible servers need no code: list them as `[[providers]]` (see Configuration). A native cloud API or a local ONNX/Candle runtime is one `ModelProvider` impl, without touching the server or serializers.
+Both the AI backend and the pipeline are async traits. Ollama (`kind = "ollama"`), vLLM, LM Studio and other OpenAI-compatible servers need no code: list them as `[[providers]]` (see Configuration). A native cloud API or a local ONNX/Candle runtime is one `ModelProvider` impl, without touching the server or serializers.
 
 ```rust
 // src/provider/mod.rs: register with ProviderRegistry

@@ -1,6 +1,7 @@
 pub mod cassette;
 pub mod mock;
 pub mod offline;
+pub mod ollama;
 pub mod openai_compatible;
 pub(crate) mod openai_wire;
 pub mod openrouter;
@@ -229,6 +230,13 @@ pub trait ModelProvider: Send + Sync {
         None
     }
 
+    /// Whether a pinned run (`pin_models`) may use this provider. `false` for a provider
+    /// that would replace the benchmark models with its own, so that run fails with a
+    /// clear error instead of silently running on other models.
+    fn serves_pinned_models(&self) -> bool {
+        true
+    }
+
     /// Output token limit for schema-driven extraction calls (`[provider.openrouter]
     /// max_output_tokens`, env `OPENROUTER_MAX_OUTPUT_TOKENS`).
     fn max_output_tokens(&self) -> u32 {
@@ -396,6 +404,9 @@ impl ModelProvider for TruncationWatch {
     }
     fn decision_model(&self) -> Option<String> {
         self.inner.decision_model()
+    }
+    fn serves_pinned_models(&self) -> bool {
+        self.inner.serves_pinned_models()
     }
     fn max_output_tokens(&self) -> u32 {
         self.inner.max_output_tokens()

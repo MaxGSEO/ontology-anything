@@ -1021,7 +1021,7 @@ async fn provenance_missing_quote_falls_back_to_the_sentence_naming_both_ends() 
         },
         None,
     );
-    let text = "Alice Park has worked for Acme Robotics since 2019. Globex makes widgets.";
+    let text = "Alice Park has worked for Acme Robotics since 2019\r\n\nGlobex makes widgets.";
     let out = run(
         &engine,
         "t.txt",
@@ -1039,11 +1039,14 @@ async fn provenance_missing_quote_falls_back_to_the_sentence_naming_both_ends() 
     );
     let r = &relations(&out)[0];
     let ev = r["provenance"][0]["evidence"].as_str().unwrap_or_default();
-    assert!(
-        ev.starts_with("Alice Park has worked for Acme Robotics"),
+    assert_eq!(r["provenance"][0]["verified"], json!(true), "{r}");
+    assert_eq!(ev, "Alice Park has worked for Acme Robotics since 2019");
+    assert_eq!(r["provenance"][0]["char_start"], json!(0));
+    assert_eq!(
+        r["provenance"][0]["char_end"],
+        json!(ev.chars().count()),
         "{r}"
     );
-    assert_eq!(r["provenance"][0]["verified"], json!(true), "{r}");
     let h = held(&out, "evidence_not_found");
     assert!(h.iter().any(|h| h["type"] == "ACQUIRED"), "{h:?}");
 }
