@@ -130,7 +130,25 @@ text_model = "llama3.1"
 # timeout_secs = 300
 ```
 
-A server that rejects `response_format: json_schema` is asked for `json_object`, then for plain JSON, once; the provider remembers what worked and logs the switch. `doctor` checks that each `[[providers]]` server answers `GET /models` and serves its `text_model`.
+For Ollama's native API, use `kind = "ollama"`. `base_url` is the server root without `/v1`, and these keys are added:
+
+```toml
+[[providers]]
+name = "ollama-native"
+kind = "ollama"
+base_url = "http://localhost:11434"
+text_model = "qwen3.5:4b"
+# vision_model = "qwen2.5vl:7b"     # images; left out: image input fails with a clear error
+# decision_model = "d3"             # local System One model (/v1/systemone); left out: LLM-only
+# num_ctx = 16384                   # options.num_ctx; left out: 16384
+# keep_alive = "10m"                # left out: Ollama's default
+# think = false                     # left out: the model's default
+# api_key_env = "OLLAMA_API_KEY"    # optional, for a gateway in front of Ollama
+```
+
+`audio_model` and `fallback_models` are rejected for this kind, and so are `num_ctx`, `keep_alive`, `think` and `decision_model` on `openai_compatible`. Built-in OpenRouter model ids (`google/gemini-3-flash-preview`, `typesafe/jev-1.14`, ...) are replaced by the configured model, so a strategy's cloud default never reaches Ollama as a 404. `decision_model` answers the same `noul` / `choice` / `score` questions as the Decisions API, and every reply is range- and key-checked; its scores are not calibrated like Jev's. `pin_models` is rejected with this kind, because the benchmark models it pins are not local. Redirects are not followed, so requests stay on `base_url`, and an error names only the HTTP status and the kind of failure, never the server's own text, which can quote the document. `base_url` is trimmed of whitespace and trailing slashes once; the result cache key and `doctor` use that same address. `doctor` checks `GET /api/tags` and that `text_model` is pulled.
+
+For `kind = "openai_compatible"`, a server that rejects `response_format: json_schema` is asked for `json_object`, then for plain JSON, once; the provider remembers what worked and logs the switch. `fallback_models` are tried on that same server. `doctor` checks that each `openai_compatible` server answers `GET /models` and serves its `text_model`.
 
 ## Models
 

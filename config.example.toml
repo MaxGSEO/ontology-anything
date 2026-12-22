@@ -45,7 +45,7 @@ base_backoff_ms = 200
 # entry: `extract notes.md --base-url http://localhost:11434/v1 --model llama3.1`.
 # [[providers]]
 # name = "ollama"                      # unique; not "openrouter" or "offline"
-# kind = "openai_compatible"           # the only kind so far
+# kind = "openai_compatible"           # or "ollama", see below
 # base_url = "http://localhost:11434/v1"
 # text_model = "llama3.1"              # required
 # vision_model = "llava"               # optional; left out: text_model
@@ -54,6 +54,19 @@ base_backoff_ms = 200
 # fallback_models = ["qwen2.5"]        # tried in order, on this same server only
 # timeout_secs = 300
 # max_output_tokens = 16384
+#
+# Ollama's native API (/api/chat) instead of /v1: adds num_ctx, keep_alive, think and a
+# local System One decision_model. base_url has no /v1. Still no key, still no cloud.
+# [[providers]]
+# name = "ollama-native"
+# kind = "ollama"
+# base_url = "http://localhost:11434"
+# text_model = "qwen3.5:4b"
+# vision_model = "qwen2.5vl:7b"        # optional; left out: no image input
+# decision_model = "d3"                # optional; left out: LLM-only
+# num_ctx = 16384                      # left out: 16384
+# keep_alive = "10m"
+# think = false
 
 # Your own extraction algorithms (any language, JSON on stdin/stdout).
 # See examples/plugins/README.md for the protocol.
