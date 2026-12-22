@@ -945,6 +945,59 @@ async fn provenance_relation_quote_must_be_in_the_source_and_name_both_ends() {
     }
 }
 
+#[tokio::test]
+async fn provenance_wrapped_parent_cue_preserves_direction_and_source() {
+    use ontology_engine::schema::ExecutionMode;
+
+    let schema: OntologySchema = serde_json::from_value(json!({
+        "entity_types": [{
+            "name": "Organization",
+            "properties": {"name": {"type": "string", "required": true}},
+            "keys": ["name"]
+        }],
+        "relation_types": [{
+            "name": "PARENT_OF", "source": "Organization", "target": "Organization"
+        }]
+    }))
+    .unwrap();
+    let child = "Acme Robotics";
+    let parent = "Globex Holdings";
+    let (engine, _) = engine_with(
+        move |_| {
+            let quote = "Acme Robotics is a subsidiary of Globex Holdings";
+            facts(
+                vec![
+                    ent("a", "Organization", child, json!({}), child),
+                    ent("b", "Organization", parent, json!({}), parent),
+                ],
+                vec![rel("PARENT_OF", "a", "b", quote, json!({}))],
+            )
+        },
+        None,
+    );
+    for mode in [ExecutionMode::Balanced, ExecutionMode::Verified] {
+        for text in [
+            "Acme Robotics is a subsidiary of Globex Holdings.",
+            "Acme Robotics is a subsidiary\nof Globex Holdings.",
+            "Acme\nRobotics is a subsidiary of Globex\nHoldings.",
+        ] {
+            let mut options = opts(schema.clone(), SchemaMode::Strict);
+            options.execution_mode = Some(mode);
+            let out = run(&engine, "t.txt", text.as_bytes(), options).await;
+            assert_eq!(
+                edges(&out),
+                vec![(parent.into(), "PARENT_OF".into(), child.into())],
+                "{mode:?} {text:?}"
+            );
+            let prov = &relations(&out)[0]["provenance"][0];
+            let expected = text.trim_end_matches('.');
+            assert_eq!(prov["evidence"], expected);
+            assert_eq!(prov["char_start"], 0);
+            assert_eq!(prov["char_end"], expected.chars().count());
+        }
+    }
+}
+
 /// A relation the model returns without a quote, or with an elided one ("A ... B"), is
 /// kept on the one sentence that names both ends, with that sentence as its evidence.
 /// Ends that never share a sentence are still held.

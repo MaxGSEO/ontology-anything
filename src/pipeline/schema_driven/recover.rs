@@ -573,9 +573,16 @@ pub fn recover_relations(
         let (Some(sn), Some(tn)) = (se.display_name(), te.display_name()) else {
             continue;
         };
-        let ev_l = ev.to_lowercase();
-        let sn_l = sn.to_lowercase();
-        let tn_l = tn.to_lowercase();
+        // Fold whitespace only for direction matching. Keep source spans verbatim.
+        let comparison = |s: &str| {
+            s.split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_lowercase()
+        };
+        let ev_l = comparison(ev);
+        let sn_l = comparison(&sn);
+        let tn_l = comparison(&tn);
         let (Some(si), Some(ti)) = (ev_l.find(&sn_l), ev_l.find(&tn_l)) else {
             continue;
         };
