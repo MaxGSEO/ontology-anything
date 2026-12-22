@@ -42,6 +42,8 @@ pub struct OpenAICompatibleProvider {
 impl OpenAICompatibleProvider {
     pub fn new(config: ProviderEntry) -> Result<Self> {
         config.validate()?;
+        let mut config = config;
+        config.base_url = config.server_url();
         let client = Client::builder()
             .timeout(Duration::from_secs(config.timeout_secs.max(1)))
             .build()

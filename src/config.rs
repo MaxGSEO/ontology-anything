@@ -280,16 +280,22 @@ impl Default for ProviderConfig {
     }
 }
 
-/// The only `kind` a `[[providers]]` entry takes so far.
+/// `[[providers]]` kind: a server that speaks the OpenAI chat-completions API.
 pub const OPENAI_COMPATIBLE: &str = "openai_compatible";
+/// `[[providers]]` kind: an Ollama server over its native `/api/chat`.
+pub const OLLAMA: &str = "ollama";
+/// Context window (`num_ctx`) a `kind = "ollama"` entry sends when it sets none: Ollama's
+/// own default is small enough to cut extraction prompts silently.
+pub const DEFAULT_OLLAMA_NUM_CTX: u32 = 16_384;
 
-/// One `[[providers]]` entry: a server that speaks the OpenAI chat-completions API.
+/// One `[[providers]]` entry: a model server, either OpenAI-compatible or a native Ollama.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProviderEntry {
     pub name: String,
     pub kind: String,
-    /// Address up to the API version, e.g. `http://localhost:11434/v1`.
+    /// Address up to the API version, e.g. `http://localhost:11434/v1`. For `kind =
+    /// "ollama"` the server root without `/v1`, e.g. `http://localhost:11434`.
     pub base_url: String,
     /// Env var holding the API key. Left out or empty, no `Authorization` header is sent.
     pub api_key_env: Option<String>,
@@ -304,6 +310,17 @@ pub struct ProviderEntry {
     pub max_output_tokens: u32,
     pub max_retries: usize,
     pub base_backoff_ms: u64,
+    /// `kind = "ollama"` only: context window sent as `options.num_ctx`. Left out:
+    /// [`DEFAULT_OLLAMA_NUM_CTX`].
+    pub num_ctx: Option<u32>,
+    /// `kind = "ollama"` only: how long Ollama keeps the model loaded (`"10m"`). Left
+    /// out: Ollama's default.
+    pub keep_alive: Option<String>,
+    /// `kind = "ollama"` only: sent as `think` on chat calls. Left out: the model's default.
+    pub think: Option<bool>,
+    /// `kind = "ollama"` only: a local System One decision model (`d3`, `nimble`, ...)
+    /// for `noul` / `choice` / `score` questions over `/v1/systemone`. Left out: LLM-only.
+    pub decision_model: Option<String>,
 }
 
 impl Default for ProviderEntry {
@@ -322,11 +339,26 @@ impl Default for ProviderEntry {
             max_output_tokens: crate::provider::DEFAULT_MAX_OUTPUT_TOKENS,
             max_retries: 2,
             base_backoff_ms: 200,
+            num_ctx: None,
+            keep_alive: None,
+            think: None,
+            decision_model: None,
         }
     }
 }
 
 impl ProviderEntry {
+    /// A native Ollama server at `base_url` (no `/v1`) serving `model`, named `name`.
+    pub fn ollama(name: &str, base_url: &str, model: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            kind: OLLAMA.to_string(),
+            base_url: base_url.to_string(),
+            text_model: model.to_string(),
+            ..Self::default()
+        }
+    }
+
     /// An OpenAI-compatible server at `base_url` serving `model`, named `name`.
     pub fn openai_compatible(name: &str, base_url: &str, model: &str) -> Self {
         Self {
@@ -346,25 +378,68 @@ impl ProviderEntry {
         std::env::var(env).ok().filter(|k| !k.trim().is_empty())
     }
 
+    /// `base_url` without surrounding whitespace or trailing slashes: the one address that
+    /// requests, the result cache key and `doctor` use, and the one `validate` checks.
+    pub fn server_url(&self) -> String {
+        self.base_url.trim().trim_end_matches('/').to_string()
+    }
+
     /// Rejects an entry the engine cannot start with.
     pub fn validate(&self) -> Result<()> {
+        let url = self.server_url();
         let name = self.name.trim();
         if name.is_empty() {
             return Err(EngineError::Config(
                 "[[providers]] entry needs a name".to_string(),
             ));
         }
-        if self.kind != OPENAI_COMPATIBLE {
+        if self.kind != OPENAI_COMPATIBLE && self.kind != OLLAMA {
             return Err(EngineError::Config(format!(
-                "[[providers]] '{name}': unknown kind '{}' (supported: {OPENAI_COMPATIBLE})",
+                "[[providers]] '{name}': unknown kind '{}' (supported: {OPENAI_COMPATIBLE}, {OLLAMA})",
                 self.kind
             )));
         }
-        let url = self.base_url.trim();
+        let native_keys = [
+            ("num_ctx", self.num_ctx.is_some()),
+            ("keep_alive", self.keep_alive.is_some()),
+            ("think", self.think.is_some()),
+            ("decision_model", self.decision_model.is_some()),
+        ];
+        if self.kind == OPENAI_COMPATIBLE {
+            if let Some((key, _)) = native_keys.iter().find(|(_, set)| *set) {
+                return Err(EngineError::Config(format!(
+                    "[[providers]] '{name}': {key} only applies to kind = \"{OLLAMA}\""
+                )));
+            }
+        } else {
+            if self.audio_model.is_some() {
+                return Err(EngineError::Config(format!(
+                    "[[providers]] '{name}': kind = \"{OLLAMA}\" has no audio input; remove audio_model"
+                )));
+            }
+            if !self.fallback_models.is_empty() {
+                return Err(EngineError::Config(format!(
+                    "[[providers]] '{name}': kind = \"{OLLAMA}\" has no fallback_models"
+                )));
+            }
+            if url.ends_with("/v1") {
+                return Err(EngineError::Config(format!(
+                    "[[providers]] '{name}': kind = \"{OLLAMA}\" talks to Ollama's native API, so base_url has no /v1 (http://localhost:11434); for the /v1 endpoint use kind = \"{OPENAI_COMPATIBLE}\""
+                )));
+            }
+        }
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             return Err(EngineError::Config(format!(
                 "[[providers]] '{name}': base_url must start with http:// or https://, got '{url}'"
             )));
+        }
+        match reqwest::Url::parse(&url) {
+            Ok(parsed) if parsed.host_str().is_some_and(|h| !h.is_empty()) => {}
+            _ => {
+                return Err(EngineError::Config(format!(
+                "[[providers]] '{name}': base_url '{url}' is not a valid http(s) URL with a host"
+            )))
+            }
         }
         if self.text_model.trim().is_empty() {
             return Err(EngineError::Config(format!(

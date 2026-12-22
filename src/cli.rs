@@ -943,32 +943,40 @@ pub fn doctor() -> Vec<Check> {
     checks
 }
 
-/// One check a `[[providers]]` entry: `GET {base_url}/models` answers and lists its
+/// One check a `[[providers]]` entry: `GET {base_url}/models` (`/api/tags` for
+/// `kind = "ollama"`) answers and lists its
 /// `text_model`. Required only for the default provider.
 pub async fn provider_checks(config: &EngineConfig) -> Vec<Check> {
     let mut checks = Vec::with_capacity(config.providers.len());
     for p in &config.providers {
         let key = p.resolve_api_key();
-        let listed = crate::provider::openai_compatible::list_models(
-            &p.base_url,
-            key.as_deref(),
-            std::time::Duration::from_secs(5),
-        )
-        .await;
+        let timeout = std::time::Duration::from_secs(5);
+        let native = p.kind == crate::config::OLLAMA;
+        // The same normalized address the provider sends its requests to.
+        let url = p.server_url();
+        let listed = if native {
+            crate::provider::ollama::list_models(&url, key.as_deref(), timeout).await
+        } else {
+            crate::provider::openai_compatible::list_models(&url, key.as_deref(), timeout).await
+        };
+        let serves = |models: &[String]| {
+            if native {
+                crate::provider::ollama::lists_model(models, &p.text_model)
+            } else {
+                models.iter().any(|m| m == &p.text_model)
+            }
+        };
         let (ok, detail) = match listed {
-            Ok(models) if models.iter().any(|m| m == &p.text_model) => (
+            Ok(models) if serves(&models) => (
                 true,
-                format!(
-                    "{} at {}: reachable, serves {}",
-                    p.name, p.base_url, p.text_model
-                ),
+                format!("{} at {}: reachable, serves {}", p.name, url, p.text_model),
             ),
             Ok(models) => (
                 false,
                 format!(
                     "{} at {}: reachable, but {} is not among its {} model(s): {}",
                     p.name,
-                    p.base_url,
+                    url,
                     p.text_model,
                     models.len(),
                     models
@@ -979,7 +987,7 @@ pub async fn provider_checks(config: &EngineConfig) -> Vec<Check> {
                         .join(", ")
                 ),
             ),
-            Err(e) => (false, format!("{} at {}: {e}", p.name, p.base_url)),
+            Err(e) => (false, format!("{} at {}: {e}", p.name, url)),
         };
         let check = Check {
             name: "provider",
